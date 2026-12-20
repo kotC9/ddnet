@@ -20,6 +20,12 @@ public:
 	int Type() const { return m_Type; }
 	int Subtype() const { return m_Subtype; }
 
+	// MineTee
+	int m_Amount;
+	int m_Owner;
+	vec2 m_Vel;
+	//
+
 private:
 	int m_Type;
 	int m_Subtype;

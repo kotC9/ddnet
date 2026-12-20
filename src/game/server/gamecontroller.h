@@ -111,6 +111,16 @@ public:
 	virtual void HandleCharacterTiles(class CCharacter *pChr, int MapIndex);
 	virtual void SetArmorProgress(CCharacter *pCharacter, int Progress) {}
 
+	// MineTee
+	virtual bool CheckBlockPosition(ivec2 MapPos) { return true; }
+	virtual void OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID, int BlockFlags, int Reserved) {}
+	virtual void OnPlayerDestroyBlock(int ClientID, ivec2 TilePos) {}
+	virtual bool TakeBlockDamage(vec2 WorldPos, int WeaponItemID, int Dmg, int Owner) { return false; }
+	virtual void OnClientActiveBlock(int ClientID) {}
+	virtual void OnClientMoveCell(int ClientID, int From, int To, unsigned char Qty) {}
+	virtual void SendCellsData(int ClientID, int CellsType) {}
+	//
+
 	/*
 		Function: OnEntity
 			Called when the map is loaded to process an entity

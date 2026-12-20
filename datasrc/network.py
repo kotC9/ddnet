@@ -2,7 +2,7 @@ from datatypes import Enum, Flags, NetArray, NetBool, NetEvent, NetEventEx, NetI
 from datatypes import NetMessage, NetMessageEx, NetObject, NetObjectEx, NetString, NetStringHalfStrict, NetStringStrict, NetTick, NetTickStrict
 
 Emotes = ["NORMAL", "PAIN", "HAPPY", "SURPRISE", "ANGRY", "BLINK"]
-PlayerFlags = ["PLAYING", "IN_MENU", "CHATTING", "SCOREBOARD", "AIM", "SPEC_CAM", "INPUT_ABSOLUTE", "INPUT_MANUAL", "ACTIVE"] # MineTee: last flag added by MineTee
+PlayerFlags = ["PLAYING", "IN_MENU", "CHATTING", "SCOREBOARD", "AIM", "SPEC_CAM", "INPUT_ABSOLUTE", "INPUT_MANUAL", "ACTIVE", "BGPAINT", "FGPAINT"] # MineTee: BGPAINT/FGPAINT added by MineTee
 GameFlags = ["TEAMS", "FLAGS"]
 GameStateFlags = ["GAMEOVER", "SUDDENDEATH", "PAUSED", "RACETIME"]
 CharacterFlags = ["SOLO", "JETPACK", "COLLISION_DISABLED", "ENDLESS_HOOK", "ENDLESS_JUMP", "SUPER",
@@ -224,11 +224,11 @@ Objects = [
 	]),
 
 	NetObject("Character:CharacterCore", [
-		NetIntRange("m_PlayerFlags", 0, 256),
-		NetIntRange("m_Health", 0, 10),
-		NetIntRange("m_Armor", 0, 10),
+		NetIntRange("m_PlayerFlags", 0, 2047), # MineTee: extended for BGPAINT/FGPAINT
+		NetIntRange("m_Health", 0, 999), # MineTee: food can heal above 10
+		NetIntRange("m_Armor", 0, 999), # MineTee: armor can go above 10
 		# -1 is infinite ammo
-		NetIntRange("m_AmmoCount", -1, 10),
+		NetIntRange("m_AmmoCount", -1, 255), # MineTee: items stack up to 255
 		# -1 means "no weapon"
 		NetIntRange("m_Weapon", -1, 'NUM_WEAPONS+255'), # MineTee: upper bound extended for blocks
 		NetIntRange("m_Emote", 0, len(Emotes)),
@@ -729,6 +729,13 @@ Messages = [
 		NetIntRange("m_OpenInventory", 0, 1),
 	], teehistorian=False),
 
+	NetMessageEx("Cl_Release", "release@netmsg.minetee.org", [], teehistorian=False),
+
 	# payload is packed manually (count + CNetObj_Projectile blocks)
 	NetMessageEx("Sv_ExtraProjectile", "extra-projectile@netmsg.minetee.org", [], teehistorian=False),
+
+	NetMessageEx("Sv_Release", "sv-release@netmsg.minetee.org", [], teehistorian=False),
+
+	# payload is packed manually (cells type + Num + CCellData pairs)
+	NetMessageEx("Sv_CellData", "cell-data@netmsg.minetee.org", [], teehistorian=False),
 ]

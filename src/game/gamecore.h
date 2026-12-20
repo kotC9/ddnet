@@ -20,6 +20,9 @@
 class CCollision;
 class CTeamsCore;
 
+// MineTee: maximum build distance from the player (also used by the client when rendering the block cursor)
+#define MAX_CONSTRUCT_DISTANCE 120.0f
+
 class CTuneParam
 {
 	int m_Value;

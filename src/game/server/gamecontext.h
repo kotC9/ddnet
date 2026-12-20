@@ -11,6 +11,7 @@
 #include <base/types.h>
 
 #include <engine/console.h>
+#include <engine/shared/network.h> // MineTee: CCellData
 #include <engine/server.h>
 
 #include <generated/protocol.h>
@@ -131,6 +132,7 @@ class CGameContext : public IGameServer
 	std::vector<std::string> m_vCensorlist;
 
 	bool m_TeeHistorianActive;
+	bool m_IsMineTeeSrv; // MineTee
 	CTeeHistorian m_TeeHistorian;
 	ASYNCIO *m_pTeeHistorianFile;
 	CUuid m_GameUuid;
@@ -318,6 +320,14 @@ public:
 	void SendChatTeam(int Team, const char *pText) const;
 	void SendChat(int ClientId, int Team, const char *pText, int SpamProtectionClientId = -1, int VersionFlags = FLAG_SIX | FLAG_SIXUP);
 	void SendStartWarning(int ClientId, const char *pMessage);
+
+	// MineTee
+	bool IsMineTeeSrv() const { return m_IsMineTeeSrv; }
+	void SendTileModif(int ClientID, ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved);
+	void SendRelease(int ClientID);
+	void SendCellData(int ClientID, CCellData *pData, int Num, int CellsType); // MineTee
+	void CreateTombstone(vec2 Pos, CClientMask Mask = CClientMask().set());
+	void CreateBlockRubble(vec2 Pos, int BlockId, CClientMask Mask = CClientMask().set());
 	void SendEmoticon(int ClientId, int Emoticon, int TargetClientId) const;
 	void SendWeaponPickup(int ClientId, int Weapon) const;
 	void SendMotd(int ClientId) const;

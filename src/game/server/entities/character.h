@@ -7,11 +7,15 @@
 #include <game/server/entity.h>
 #include <game/server/save.h>
 
+#include <engine/shared/network.h> // MineTee: CCellData
+#include <game/gamecore.h> // MineTee: MAX_CONSTRUCT_DISTANCE
+
 #include <bitset>
 
 class CPlayer;
 class CGameTeams;
 class CGameWorld;
+class CProjectile; // MineTee
 class IAntibot;
 struct CAntibotCharacterData;
 
@@ -133,6 +137,14 @@ private:
 
 	int m_LastWeapon;
 	int m_QueuedWeapon;
+
+	// MineTee
+	int m_ActiveInventoryItem;
+	int m_LastInventoryItem;
+	int m_QueuedInventoryItem;
+	int m_TimerFluidDamage;
+	bool m_InWater;
+	//
 
 	int m_ReloadTimer;
 	int m_AttackTick;
@@ -293,6 +305,35 @@ public:
 
 	CSaveTee &GetLastRescueTeeRef(int Mode = RESCUEMODE_AUTO) { return m_aRescueTee[Mode]; }
 	CTuningParams *GetTuning(int Zone) { return &TuningList()[Zone]; }
+
+	// MineTee
+	bool m_NeedSendFastInventory;
+	float m_TimeStuck;
+	int m_ActiveBlockId;
+	int m_LastNoAmmoSound;
+
+	CCellData m_FastInventory[NUM_CELLS_LINE];
+
+	vec2 GetMousePosition() const { return vec2(m_Pos.x + m_LatestInput.m_TargetX, m_Pos.y + m_LatestInput.m_TargetY); }
+	vec2 GetMouseDirection() const { return normalize(vec2(m_LatestInput.m_TargetX, m_LatestInput.m_TargetY)); }
+
+	bool IsInventoryFull();
+	CCellData *InInventory(int ItemID);
+	CCellData *GetFirstEmptyInventoryIndex();
+	CCellData *GiveItem(int ItemID, int Amount);
+	void DropItem(int Index = -1);
+
+	int GetActiveInventoryItem() const { return m_ActiveInventoryItem; }
+	void SetInventoryItem(int Index);
+	void DoInventoryItemSwitch();
+	void HandleInventoryItemSwitch();
+	void Construct();
+	void UseInventoryItem(int Index);
+
+	void MineTeeTick();
+	void MineTeeFireWeapon();
+	void MineTeeSendExtraProjectile(CProjectile **ppProjs, int Num);
+	//
 };
 
 #endif

@@ -38,6 +38,18 @@ CCharacter::CCharacter(CGameWorld *pWorld, CNetObj_PlayerInput LastInput) :
 	m_TriggeredEvents7 = 0;
 	m_StrongWeakId = 0;
 
+	// MineTee
+	m_NeedSendFastInventory = true;
+	m_InWater = false;
+	m_TimerFluidDamage = 0;
+	m_TimeStuck = 0.0f;
+	m_ActiveBlockId = -1;
+	m_ActiveInventoryItem = 0;
+	m_LastInventoryItem = 0;
+	m_QueuedInventoryItem = -1;
+	m_LastNoAmmoSound = 0;
+	//
+
 	m_Input = LastInput;
 	// never initialize both to zero
 	m_Input.m_TargetX = 0;
@@ -82,6 +94,19 @@ bool CCharacter::Spawn(CPlayer *pPlayer, vec2 Pos)
 
 	m_TeleGunTeleport = false;
 	m_IsBlueTeleGunTeleport = false;
+
+	// MineTee
+	mem_zero(m_FastInventory, sizeof(m_FastInventory));
+	m_ActiveInventoryItem = 0;
+	m_LastInventoryItem = 0;
+	m_QueuedInventoryItem = -1;
+	m_LastNoAmmoSound = 0;
+	m_NeedSendFastInventory = true;
+	m_InWater = false;
+	m_TimerFluidDamage = Server()->Tick();
+	m_TimeStuck = (float)Server()->Tick();
+	m_ActiveBlockId = -1;
+	//
 
 	m_pPlayer = pPlayer;
 	m_Pos = Pos;
@@ -270,7 +295,7 @@ bool CCharacter::IsGrounded()
 
 void CCharacter::HandleJetpack()
 {
-	if(m_Core.m_ActiveWeapon < 0)
+	if(m_Core.m_ActiveWeapon < 0 || m_Core.m_ActiveWeapon >= NUM_WEAPONS) // MineTee: block item ids can be active
 		return;
 
 	vec2 Direction = normalize(vec2(m_LatestInput.m_TargetX, m_LatestInput.m_TargetY));
@@ -465,6 +490,14 @@ void CCharacter::HandleWeaponSwitch()
 
 void CCharacter::FireWeapon()
 {
+	// MineTee
+	if(GameServer()->IsMineTeeSrv())
+	{
+		MineTeeFireWeapon();
+		return;
+	}
+	//
+
 	if(m_ReloadTimer != 0)
 	{
 		if(m_LatestInput.m_Fire & 1)
@@ -686,6 +719,645 @@ void CCharacter::HandleWeapons()
 	FireWeapon();
 }
 
+// MineTee
+void CCharacter::SetInventoryItem(int Index)
+{
+	if(Index == m_ActiveInventoryItem)
+		return;
+
+	if(m_FastInventory[Index].m_ItemId != 0)
+	{
+		m_LastInventoryItem = m_ActiveInventoryItem;
+		m_QueuedInventoryItem = -1;
+		m_ActiveInventoryItem = Index;
+		GameServer()->CreateSound(m_Pos, SOUND_WEAPON_SWITCH, TeamMask());
+		m_NeedSendFastInventory = true;
+
+		// keep the core weapon state in sync so that client prediction and
+		// ddnet code reading m_aWeapons keeps working
+		const int ItemId = m_FastInventory[Index].m_ItemId;
+		m_Core.m_ActiveWeapon = ItemId;
+		if(ItemId < NUM_WEAPONS)
+		{
+			m_Core.m_aWeapons[ItemId].m_Got = true;
+			m_Core.m_aWeapons[ItemId].m_Ammo = m_FastInventory[Index].m_Amount;
+		}
+	}
+}
+
+void CCharacter::DoInventoryItemSwitch()
+{
+	// make sure we can switch
+	if(m_ReloadTimer != 0 || m_QueuedInventoryItem == -1)
+		return;
+
+	// switch item
+	SetInventoryItem(m_QueuedInventoryItem);
+}
+
+void CCharacter::HandleInventoryItemSwitch()
+{
+	int WantedInventoryItem = m_ActiveInventoryItem;
+	if(m_QueuedInventoryItem != -1)
+		WantedInventoryItem = m_QueuedInventoryItem;
+
+	// select item
+	int Next = CountInput(m_LatestPrevInput.m_NextInventoryItem, m_LatestInput.m_NextInventoryItem).m_Presses;
+	int Prev = CountInput(m_LatestPrevInput.m_PrevInventoryItem, m_LatestInput.m_PrevInventoryItem).m_Presses;
+
+	if(Next < 128) // make sure we only try sane stuff
+	{
+		while(Next) // next item selection
+		{
+			for(int i = 0; i < NUM_CELLS_LINE; i++)
+			{
+				++WantedInventoryItem;
+				if(WantedInventoryItem > NUM_CELLS_LINE - 1)
+					WantedInventoryItem = 0;
+
+				if(m_FastInventory[WantedInventoryItem].m_ItemId)
+					break;
+			}
+
+			Next--;
+		}
+	}
+
+	if(Prev < 128) // make sure we only try sane stuff
+	{
+		while(Prev) // prev item selection
+		{
+			for(int i = 0; i < NUM_CELLS_LINE; i++)
+			{
+				--WantedInventoryItem;
+				if(WantedInventoryItem < 0)
+					WantedInventoryItem = NUM_CELLS_LINE - 1;
+
+				if(m_FastInventory[WantedInventoryItem].m_ItemId)
+					break;
+			}
+
+			Prev--;
+		}
+	}
+
+	// direct item selection
+	if(m_LatestInput.m_WantedInventoryItem)
+		WantedInventoryItem = m_Input.m_WantedInventoryItem - 1;
+
+	// check for insane values
+	if(WantedInventoryItem != m_ActiveInventoryItem && m_FastInventory[WantedInventoryItem].m_ItemId != 0)
+	{
+		m_QueuedInventoryItem = WantedInventoryItem;
+		m_NeedSendFastInventory = true;
+	}
+
+	DoInventoryItemSwitch();
+}
+
+void CCharacter::Construct()
+{
+	if(m_ReloadTimer != 0)
+		return;
+
+	bool Builded = false;
+	const int ActiveItem = m_FastInventory[m_ActiveInventoryItem].m_ItemId;
+	const int ActiveBlock = ActiveItem - NUM_WEAPONS;
+
+	DoInventoryItemSwitch();
+	vec2 Direction = GetMouseDirection();
+
+	// check if we gonna fire
+	bool WillFire = false;
+	if(CountInput(m_LatestPrevInput.m_Fire, m_LatestInput.m_Fire).m_Presses)
+		WillFire = true;
+
+	if(!WillFire)
+		return;
+
+	vec2 ProjStartPos = m_Pos + Direction * 38.0f;
+	vec2 ColTilePos = ProjStartPos + Direction * MAX_CONSTRUCT_DISTANCE;
+	const float Zoom = 1.35f;
+
+	if(m_pPlayer->m_PlayerFlags & PLAYERFLAG_BGPAINT)
+	{
+		ivec2 TilePos = ivec2((m_Pos.x + m_LatestInput.m_TargetX * Zoom) / 32.0f, (m_Pos.y + m_LatestInput.m_TargetY * Zoom) / 32.0f);
+		if(GameServer()->m_pController->CheckBlockPosition(TilePos))
+		{
+			int Index = TilePos.y * GameServer()->Layers()->MineTeeLayer()->m_Width + TilePos.x;
+			CTile *pMTTiles = (CTile *)GameServer()->Layers()->Map()->GetData(GameServer()->Layers()->MineTeeLayer()->m_Data);
+			CTile *pMTBGTiles = (CTile *)GameServer()->Layers()->Map()->GetData(GameServer()->Layers()->MineTeeBGLayer()->m_Data);
+			if(pMTTiles[Index].m_Index != 0 || pMTBGTiles[Index].m_Index == ActiveBlock)
+				return;
+
+			if(Collision()->ModifTile(TilePos, GameServer()->Layers()->GetMineTeeGroupIndex(), GameServer()->Layers()->GetMineTeeBGLayerIndex(), (ActiveItem == WEAPON_HAMMER) ? 0 : ActiveBlock, 0, 0))
+			{
+				GameServer()->SendTileModif(-1, TilePos, GameServer()->Layers()->GetMineTeeGroupIndex(), GameServer()->Layers()->GetMineTeeBGLayerIndex(), (ActiveItem == WEAPON_HAMMER) ? 0 : ActiveBlock, 0, 0);
+				GameServer()->CreateSound(m_Pos, SOUND_DESTROY_BLOCK, TeamMask());
+				Builded = true;
+			}
+		}
+	}
+	else if(m_pPlayer->m_PlayerFlags & PLAYERFLAG_FGPAINT)
+	{
+		ivec2 TilePos = ivec2((m_Pos.x + m_LatestInput.m_TargetX * Zoom) / 32.0f, (m_Pos.y + m_LatestInput.m_TargetY * Zoom) / 32.0f);
+		if(GameServer()->m_pController->CheckBlockPosition(TilePos))
+		{
+			int Index = TilePos.y * GameServer()->Layers()->MineTeeLayer()->m_Width + TilePos.x;
+			CTile *pMTTiles = (CTile *)GameServer()->Layers()->Map()->GetData(GameServer()->Layers()->MineTeeLayer()->m_Data);
+			CTile *pMTFGTiles = (CTile *)GameServer()->Layers()->Map()->GetData(GameServer()->Layers()->MineTeeFGLayer()->m_Data);
+			if(pMTTiles[Index].m_Index != 0 || pMTFGTiles[Index].m_Index == ActiveBlock)
+				return;
+
+			if(Collision()->ModifTile(TilePos, GameServer()->Layers()->GetMineTeeGroupIndex(), GameServer()->Layers()->GetMineTeeFGLayerIndex(), (ActiveItem == WEAPON_HAMMER) ? 0 : ActiveBlock, 0, 0))
+			{
+				GameServer()->CreateSound(m_Pos, SOUND_DESTROY_BLOCK, TeamMask());
+				GameServer()->SendTileModif(-1, TilePos, GameServer()->Layers()->GetMineTeeGroupIndex(), GameServer()->Layers()->GetMineTeeFGLayerIndex(), (ActiveItem == WEAPON_HAMMER) ? 0 : ActiveBlock, 0, 0);
+				Builded = true;
+			}
+		}
+	}
+	else if(Collision()->IntersectLine(ProjStartPos, ColTilePos, &ColTilePos, nullptr))
+	{
+		vec2 FinishPosPost = ColTilePos - Direction * 8.0f;
+		if(!Collision()->CheckPoint(FinishPosPost))
+		{
+			ivec2 TilePos(FinishPosPost.x / 32, FinishPosPost.y / 32);
+			if(!GameServer()->m_pController->CheckBlockPosition(TilePos))
+				return;
+
+			CBlockManager::CBlockInfo *pBlockInfo = GameServer()->BlockManager()->GetBlockInfo(ActiveBlock);
+			if(!pBlockInfo)
+				return;
+			int TileIndex = pBlockInfo->m_OnPut;
+			if(TileIndex == -1)
+				return;
+
+			// check player stuck
+			for(int i = 0; i < MAX_CLIENTS; i++)
+			{
+				if(!GameServer()->m_apPlayers[i])
+					continue;
+
+				CCharacter *pChar = GameServer()->m_apPlayers[i]->GetCharacter();
+				if(!pChar || !pChar->IsAlive())
+					continue;
+
+				if(distance(ivec2(pChar->m_Pos.x / 32, pChar->m_Pos.y / 32), TilePos) < 2)
+					return;
+			}
+
+			if(distance(m_Pos, FinishPosPost) >= 42.0f)
+			{
+				if(Collision()->ModifTile(TilePos, GameServer()->Layers()->GetMineTeeGroupIndex(), GameServer()->Layers()->GetMineTeeLayerIndex(), TileIndex, 0, pBlockInfo->m_Health))
+				{
+					GameServer()->m_pController->OnPlayerPutBlock(m_pPlayer->GetCid(), TilePos, TileIndex, 0, pBlockInfo->m_Health);
+					Builded = true;
+				}
+			}
+		}
+	}
+
+	if(Builded)
+		UseInventoryItem(m_ActiveInventoryItem);
+}
+
+void CCharacter::UseInventoryItem(int Index)
+{
+	if(m_FastInventory[Index].m_ItemId != 0)
+	{
+		CCellData *pCellData = &m_FastInventory[Index];
+		--pCellData->m_Amount;
+		if(pCellData->m_Amount <= 0)
+		{
+			pCellData->m_ItemId = 0;
+			pCellData->m_Amount = 0;
+		}
+		m_NeedSendFastInventory = true;
+	}
+}
+
+void CCharacter::MineTeeSendExtraProjectile(CProjectile **ppProjs, int Num)
+{
+	// pack the projectiles and send them to the shooter directly, so the
+	// projectiles are rendered without waiting for the next snapshot
+	CMsgPacker Msg(NETMSGTYPE_SV_EXTRAPROJECTILE);
+	Msg.AddInt(Num);
+	for(int i = 0; i < Num; i++)
+	{
+		CNetObj_Projectile Info = ppProjs[i]->NetInfoVanilla();
+		for(int j = 0; j < (int)(sizeof(CNetObj_Projectile) / sizeof(int)); j++)
+			Msg.AddInt(((int *)&Info)[j]);
+	}
+	Server()->SendMsg(&Msg, MSGFLAG_VITAL, m_pPlayer->GetCid());
+}
+
+void CCharacter::MineTeeFireWeapon()
+{
+	if(m_ReloadTimer != 0)
+		return;
+
+	const int ActiveItem = m_FastInventory[m_ActiveInventoryItem].m_ItemId;
+	const int ActiveItemAmount = m_FastInventory[m_ActiveInventoryItem].m_Amount;
+
+	DoInventoryItemSwitch();
+	vec2 MouseTarget = vec2(m_LatestInput.m_TargetX, m_LatestInput.m_TargetY);
+	vec2 Direction = normalize(MouseTarget);
+
+	bool FullAuto = false;
+	if(ActiveItem == WEAPON_GRENADE || ActiveItem == WEAPON_SHOTGUN || ActiveItem == WEAPON_RIFLE
+		|| ActiveItem == WEAPON_HAMMER || ActiveItem == WEAPON_HAMMER_IRON || ActiveItem == WEAPON_HAMMER_STONE)
+		FullAuto = true;
+
+	// check if we gonna fire
+	bool WillFire = false;
+	if(CountInput(m_LatestPrevInput.m_Fire, m_LatestInput.m_Fire).m_Presses)
+		WillFire = true;
+
+	if(FullAuto && (m_LatestInput.m_Fire & 1) && m_FastInventory[m_ActiveInventoryItem].m_Amount)
+		WillFire = true;
+
+	if(!WillFire)
+		return;
+
+	// check for ammo
+	if(!ActiveItemAmount)
+	{
+		// 125ms is a magical limit of how fast a human can click
+		m_ReloadTimer = 125 * Server()->TickSpeed() / 1000;
+		if(m_LastNoAmmoSound + Server()->TickSpeed() <= Server()->Tick())
+		{
+			GameServer()->CreateSound(m_Pos, SOUND_WEAPON_NOAMMO, TeamMask()); // NOLINT(clang-analyzer-unix.Malloc)
+			m_LastNoAmmoSound = Server()->Tick();
+		}
+		return;
+	}
+
+	vec2 ProjStartPos = m_Pos + Direction * GetProximityRadius() * 0.75f;
+	bool Fired = false;
+
+	switch(ActiveItem)
+	{
+	case WEAPON_HAMMER:
+	case WEAPON_HAMMER_STONE:
+	case WEAPON_HAMMER_IRON:
+	{
+		GameServer()->CreateSound(m_Pos, SOUND_HAMMER_FIRE, TeamMask()); // NOLINT(clang-analyzer-unix.Malloc)
+
+		Antibot()->OnHammerFire(m_pPlayer->GetCid());
+
+		// try to damage a block
+		vec2 ColTilePos;
+		if(Collision()->IntersectLine(ProjStartPos, ProjStartPos + Direction * 80.0f, &ColTilePos, nullptr, false))
+		{
+			vec2 FinishPosPost = ColTilePos + Direction * 8.0f;
+			if(Collision()->CheckPoint(FinishPosPost))
+			{
+				CTile *pBlockTile = Collision()->GetMineTeeTileAt(FinishPosPost);
+				if(pBlockTile)
+				{
+					CBlockManager::CBlockInfo *pBlockInfo = GameServer()->BlockManager()->GetBlockInfo(pBlockTile->m_Index);
+					if(pBlockInfo && pBlockInfo->m_Health > 0)
+					{
+						Fired = GameServer()->m_pController->TakeBlockDamage(FinishPosPost, ActiveItem, g_pData->m_Weapons.m_aId[ActiveItem].m_Blockdamage, m_pPlayer->GetCid());
+						m_ReloadTimer = Server()->TickSpeed() / 8;
+					}
+				}
+			}
+		}
+
+		// try to hit other characters
+		CEntity *apEnts[MAX_CLIENTS];
+		int Hits = 0;
+		int Num = GameServer()->m_World.FindEntities(ProjStartPos, GetProximityRadius() * 0.5f, apEnts,
+			MAX_CLIENTS, CGameWorld::ENTTYPE_CHARACTER);
+
+		for(int i = 0; i < Num; ++i)
+		{
+			auto *pTarget = static_cast<CCharacter *>(apEnts[i]);
+
+			if(pTarget == this || (pTarget->IsAlive() && !CanCollide(pTarget->GetPlayer()->GetCid())))
+				continue;
+
+			if(length(pTarget->m_Pos - ProjStartPos) > 0.0f)
+				GameServer()->CreateHammerHit(pTarget->m_Pos - normalize(pTarget->m_Pos - ProjStartPos) * GetProximityRadius() * 0.5f, TeamMask());
+			else
+				GameServer()->CreateHammerHit(ProjStartPos, TeamMask());
+
+			vec2 Dir;
+			if(length(pTarget->m_Pos - m_Pos) > 0.0f)
+				Dir = normalize(pTarget->m_Pos - m_Pos);
+			else
+				Dir = vec2(0.f, -1.f);
+
+			float Strength = GetTuning(m_TuneZone)->m_HammerStrength;
+
+			vec2 Temp = pTarget->m_Core.m_Vel + normalize(Dir + vec2(0.f, -1.1f)) * 10.0f;
+			Temp = ClampVel(pTarget->m_MoveRestrictions, Temp);
+			Temp -= pTarget->m_Core.m_Vel;
+			pTarget->TakeDamage((vec2(0.f, -1.0f) + Temp) * Strength, g_pData->m_Weapons.m_aId[ActiveItem].m_Damage,
+				m_pPlayer->GetCid(), ActiveItem);
+
+			Antibot()->OnHammerHit(m_pPlayer->GetCid(), pTarget->GetPlayer()->GetCid());
+
+			Hits++;
+		}
+
+		// if we hit anything, we have to wait for the reload
+		if(Hits)
+		{
+			Fired = true;
+			m_ReloadTimer = Server()->TickSpeed() / 3;
+		}
+	}
+	break;
+
+	case WEAPON_GUN:
+	{
+		int Lifetime = (int)(Server()->TickSpeed() * GetTuning(m_TuneZone)->m_GunLifetime);
+
+		CProjectile *pProj = new CProjectile(
+			GameWorld(),
+			WEAPON_GUN, //Type
+			m_pPlayer->GetCid(), //Owner
+			ProjStartPos, //Pos
+			Direction, //Dir
+			Lifetime, //Span
+			false, //Freeze
+			false, //Explosive
+			-1, //SoundImpact
+			MouseTarget //InitDir
+		);
+
+		MineTeeSendExtraProjectile(&pProj, 1);
+
+		GameServer()->CreateSound(m_Pos, SOUND_GUN_FIRE, TeamMask()); // NOLINT(clang-analyzer-unix.Malloc)
+		Fired = true;
+	}
+	break;
+
+	case WEAPON_SHOTGUN:
+	{
+		CProjectile *apProjs[5];
+		float Spreading[] = {-0.185f, -0.070f, 0, 0.070f, 0.185f};
+		int Lifetime = (int)(Server()->TickSpeed() * GetTuning(m_TuneZone)->m_ShotgunLifetime);
+
+		for(int i = 0; i < 5; i++)
+		{
+			float a = atan2f(Direction.y, Direction.x) + Spreading[i]; // MineTee: GetAngle does not exist in ddnet
+			apProjs[i] = new CProjectile(
+				GameWorld(),
+				WEAPON_SHOTGUN, //Type
+				m_pPlayer->GetCid(), //Owner
+				ProjStartPos, //Pos
+				vec2(cosf(a), sinf(a)), //Dir
+				Lifetime, //Span
+				false, //Freeze
+				false, //Explosive
+				-1, //SoundImpact
+				MouseTarget //InitDir
+			);
+		}
+
+		MineTeeSendExtraProjectile(apProjs, 5);
+
+		GameServer()->CreateSound(m_Pos, SOUND_SHOTGUN_FIRE, TeamMask()); // NOLINT(clang-analyzer-unix.Malloc)
+		Fired = true;
+	}
+	break;
+
+	case WEAPON_GRENADE:
+	{
+		int Lifetime = (int)(Server()->TickSpeed() * GetTuning(m_TuneZone)->m_GrenadeLifetime);
+
+		CProjectile *pProj = new CProjectile(
+			GameWorld(),
+			WEAPON_GRENADE, //Type
+			m_pPlayer->GetCid(), //Owner
+			ProjStartPos, //Pos
+			Direction, //Dir
+			Lifetime, //Span
+			false, //Freeze
+			true, //Explosive
+			SOUND_GRENADE_EXPLODE, //SoundImpact
+			MouseTarget //MouseTarget
+		);
+
+		MineTeeSendExtraProjectile(&pProj, 1);
+
+		GameServer()->CreateSound(m_Pos, SOUND_GRENADE_FIRE, TeamMask()); // NOLINT(clang-analyzer-unix.Malloc)
+		Fired = true;
+	}
+	break;
+
+	case WEAPON_RIFLE:
+	{
+		float LaserReach = GetTuning(m_TuneZone)->m_LaserReach;
+
+		new CLaser(GameWorld(), m_Pos, Direction, LaserReach, m_pPlayer->GetCid(), WEAPON_RIFLE);
+		GameServer()->CreateSound(m_Pos, SOUND_RIFLE_FIRE, TeamMask()); // NOLINT(clang-analyzer-unix.Malloc)
+		Fired = true;
+	}
+	break;
+
+	case WEAPON_NINJA:
+	{
+		// Reset hit objects for this ninja activation.
+		m_NinjaHitClients.reset();
+
+		m_Core.m_Ninja.m_ActivationDir = Direction;
+		m_Core.m_Ninja.m_CurrentMoveTime = g_pData->m_Weapons.m_Ninja.m_Movetime * Server()->TickSpeed() / 1000;
+
+		// clamp to prevent massive MoveBox calculation lag with SG bug
+		m_Core.m_Ninja.m_OldVelAmount = std::clamp(length(m_Core.m_Vel), 0.0f, 6000.0f);
+
+		GameServer()->CreateSound(m_Pos, SOUND_NINJA_FIRE, TeamMask()); // NOLINT(clang-analyzer-unix.Malloc)
+		Fired = true;
+	}
+	break;
+	}
+
+	m_AttackTick = Server()->Tick();
+
+	if(Fired && ActiveItemAmount > 0) // -1 == unlimited
+		m_FastInventory[m_ActiveInventoryItem].m_Amount--;
+
+	if(m_FastInventory[m_ActiveInventoryItem].m_Amount == 0)
+		m_FastInventory[m_ActiveInventoryItem].m_ItemId = 0;
+
+	m_NeedSendFastInventory = true;
+
+	if(!m_ReloadTimer)
+		m_ReloadTimer = g_pData->m_Weapons.m_aId[ActiveItem].m_Firedelay * Server()->TickSpeed() / 1000;
+}
+
+bool CCharacter::IsInventoryFull()
+{
+	for(int i = 0; i < NUM_CELLS_LINE; i++)
+	{
+		if(m_FastInventory[i].m_ItemId == 0)
+			return false;
+	}
+
+	return true;
+}
+
+void CCharacter::DropItem(int Index)
+{
+	if(Index < 0 || Index >= NUM_CELLS_LINE)
+		Index = m_ActiveInventoryItem;
+
+	int ItemID = m_FastInventory[Index].m_ItemId;
+	if(ItemID > 0)
+	{
+		vec2 Direction = GetMouseDirection();
+
+		CPickup *pPickup = new CPickup(&GameServer()->m_World, POWERUP_DROPITEM, ItemID, 0, 0, 0);
+		pPickup->m_Pos = m_Pos;
+		pPickup->m_Pos.y -= 18.0f;
+		pPickup->m_Vel = vec2(Direction.x * 5.0f, -5);
+		pPickup->m_Amount = m_FastInventory[Index].m_Amount;
+		pPickup->m_Owner = m_pPlayer->GetCid();
+		mem_zero(&m_FastInventory[Index], sizeof(m_FastInventory[Index]));
+
+		for(int i = m_ActiveInventoryItem - 1; i >= 0; i--)
+		{
+			if(m_FastInventory[i].m_ItemId != 0)
+			{
+				m_ActiveInventoryItem = i;
+				break;
+			}
+		}
+
+		m_NeedSendFastInventory = true;
+	}
+}
+
+CCellData *CCharacter::GiveItem(int ItemID, int Amount)
+{
+	const bool IsWeapon = (ItemID < NUM_WEAPONS);
+	if(IsWeapon)
+	{
+		CCellData *pInvItem = GetFirstEmptyInventoryIndex();
+		if(!pInvItem)
+			return nullptr;
+
+		if(pInvItem->m_Amount < g_pData->m_Weapons.m_aId[ItemID].m_Maxammo)
+		{
+			pInvItem->m_Amount = std::clamp(pInvItem->m_Amount + Amount, 0, g_pData->m_Weapons.m_aId[ItemID].m_Maxammo);
+			pInvItem->m_ItemId = ItemID;
+
+			m_NeedSendFastInventory = true;
+			return pInvItem;
+		}
+	}
+	else
+	{
+		bool HasItem = true;
+		CCellData *pInvItem = InInventory(ItemID);
+		if(!pInvItem)
+		{
+			pInvItem = GetFirstEmptyInventoryIndex();
+			HasItem = false;
+		}
+
+		if(!pInvItem)
+			return nullptr;
+
+		pInvItem->m_Amount = std::min(255, pInvItem->m_Amount + Amount);
+		if(!HasItem)
+			pInvItem->m_ItemId = ItemID;
+
+		m_NeedSendFastInventory = true;
+		return pInvItem;
+	}
+
+	return nullptr;
+}
+
+CCellData *CCharacter::InInventory(int ItemID)
+{
+	for(int i = 0; i < NUM_CELLS_LINE; i++)
+	{
+		if(m_FastInventory[i].m_ItemId == ItemID)
+			return &m_FastInventory[i];
+	}
+
+	CPlayer *pPlayer = GetPlayer();
+	for(int i = 0; i < CPlayer::NUM_INVENTORY_CELLS; i++)
+	{
+		if(pPlayer->m_aInventory[i].m_ItemId == ItemID)
+			return &pPlayer->m_aInventory[i];
+	}
+
+	return nullptr;
+}
+
+CCellData *CCharacter::GetFirstEmptyInventoryIndex()
+{
+	for(int i = 0; i < NUM_CELLS_LINE; i++)
+	{
+		if(m_FastInventory[i].m_ItemId <= 0)
+			return &m_FastInventory[i];
+	}
+
+	CPlayer *pPlayer = GetPlayer();
+	for(int i = 0; i < CPlayer::NUM_INVENTORY_CELLS; i++)
+	{
+		if(pPlayer->m_aInventory[i].m_ItemId <= 0)
+			return &pPlayer->m_aInventory[i];
+	}
+
+	return nullptr;
+}
+
+void CCharacter::MineTeeTick()
+{
+	// fluid damages
+	const int BlockID = Collision()->GetMineTeeTileIndexAt(vec2(m_Pos.x + GetProximityRadius() / 3.f, m_Pos.y - GetProximityRadius() / 3.f));
+	if(Server()->Tick() - m_TimerFluidDamage >= Server()->TickSpeed() / 2 && (BlockID >= CBlockManager::LAVA_A && BlockID <= CBlockManager::LAVA_D))
+	{
+		TakeDamage(vec2(0.0f, -1.0f), 1, m_pPlayer->GetCid(), WEAPON_WORLD);
+		m_TimerFluidDamage = Server()->Tick();
+	}
+
+	if(!m_InWater)
+	{
+		if((BlockID >= CBlockManager::WATER_A && BlockID <= CBlockManager::WATER_D) && (Server()->Tick() - m_TimerFluidDamage >= Server()->TickSpeed() * 8))
+		{
+			m_InWater = true;
+			m_TimerFluidDamage = Server()->Tick();
+		}
+	}
+	else
+	{
+		if(BlockID < CBlockManager::WATER_A || BlockID > CBlockManager::WATER_D)
+		{
+			m_InWater = false;
+			m_TimerFluidDamage = Server()->Tick();
+		}
+		else if(Server()->Tick() - m_TimerFluidDamage >= Server()->TickSpeed() * 2)
+		{
+			TakeDamage(vec2(0.0f, -1.0f), 1, m_pPlayer->GetCid(), WEAPON_WORLD);
+			m_TimerFluidDamage = Server()->Tick();
+		}
+	}
+
+	// auto release the activated block when moving too far away
+	if(m_ActiveBlockId >= 0)
+	{
+		const int x = m_ActiveBlockId % Collision()->GetWidth();
+		const int y = m_ActiveBlockId / Collision()->GetWidth();
+		const vec2 BlockPos = vec2(x * 32.0f + 16.0f, y * 32.0f + 16.0f);
+		if(length(m_Pos - BlockPos) > 40.0f)
+		{
+			m_ActiveBlockId = -1;
+			GameServer()->SendRelease(m_pPlayer->GetCid());
+		}
+	}
+}
+//
+
 void CCharacter::GiveNinja()
 {
 	m_Core.m_Ninja.m_ActivationTick = Server()->Tick();
@@ -783,8 +1455,27 @@ void CCharacter::OnDirectInput(const CNetObj_PlayerInput *pNewInput)
 
 	if(m_NumInputs > 1 && m_pPlayer->GetTeam() != TEAM_SPECTATORS)
 	{
-		HandleWeaponSwitch();
-		FireWeapon();
+		// MineTee
+		if(GameServer()->IsMineTeeSrv())
+		{
+			HandleInventoryItemSwitch();
+
+			if(m_ActiveInventoryItem != -1)
+			{
+				const int ActiveItem = m_FastInventory[m_ActiveInventoryItem].m_ItemId;
+				if(ActiveItem >= NUM_WEAPONS
+					|| (ActiveItem == WEAPON_HAMMER && ((m_pPlayer->m_PlayerFlags & PLAYERFLAG_BGPAINT) || (m_pPlayer->m_PlayerFlags & PLAYERFLAG_FGPAINT))))
+					Construct();
+				else
+					FireWeapon();
+			}
+		}
+		else
+		{
+			HandleWeaponSwitch();
+			FireWeapon();
+		}
+		//
 	}
 
 	mem_copy(&m_LatestPrevPrevInput, &m_LatestPrevInput, sizeof(m_LatestInput));
@@ -864,6 +1555,11 @@ void CCharacter::Tick()
 
 	// handle Weapons
 	HandleWeapons();
+
+	// MineTee
+	if(GameServer()->IsMineTeeSrv() && !m_Paused)
+		MineTeeTick();
+	//
 
 	DDRacePostCoreTick();
 
@@ -1006,7 +1702,7 @@ void CCharacter::TickPaused()
 	++m_ReckoningTick;
 	if(m_LastAction != -1)
 		++m_LastAction;
-	if(m_Core.m_ActiveWeapon >= 0 && m_Core.m_aWeapons[m_Core.m_ActiveWeapon].m_AmmoRegenStart > -1)
+	if(m_Core.m_ActiveWeapon >= 0 && m_Core.m_ActiveWeapon < NUM_WEAPONS && m_Core.m_aWeapons[m_Core.m_ActiveWeapon].m_AmmoRegenStart > -1) // MineTee: block item ids can be active
 		++m_Core.m_aWeapons[m_Core.m_ActiveWeapon].m_AmmoRegenStart;
 	if(m_EmoteStop > -1)
 		++m_EmoteStop;
@@ -1014,17 +1710,19 @@ void CCharacter::TickPaused()
 
 bool CCharacter::IncreaseHealth(int Amount)
 {
-	if(m_Health >= 10)
+	// MineTee: health is not capped at 10 (food can raise it up to 999)
+	if(m_Health >= 999)
 		return false;
-	m_Health = std::clamp(m_Health + Amount, 0, 10);
+	m_Health = std::clamp(m_Health + Amount, 0, 999);
 	return true;
 }
 
 bool CCharacter::IncreaseArmor(int Amount)
 {
-	if(m_Armor >= 10)
+	// MineTee: armor is not capped at 10
+	if(m_Armor >= 999)
 		return false;
-	m_Armor = std::clamp(m_Armor + Amount, 0, 10);
+	m_Armor = std::clamp(m_Armor + Amount, 0, 999);
 	return true;
 }
 
@@ -1074,6 +1772,13 @@ void CCharacter::Die(int Killer, int Weapon, bool SendKillMsg)
 	GameServer()->m_World.m_Core.m_apCharacters[m_pPlayer->GetCid()] = nullptr;
 	Teams()->OnCharacterDeath(GetPlayer()->GetCid(), Weapon);
 	CancelSwapRequests();
+
+	// MineTee
+	if(GameServer()->IsMineTeeSrv() && Team() <= TEAM_BLUE)
+	{
+		GameServer()->CreateTombstone(m_Pos);
+	}
+	//
 }
 
 bool CCharacter::TakeDamage(vec2 Force, int Dmg, int From, int Weapon)
@@ -1119,6 +1824,25 @@ void CCharacter::SnapCharacter(int SnappingClient, int MapId)
 	int Weapon = m_Core.m_ActiveWeapon, AmmoCount = 0,
 	    Health = 0, Armor = 0;
 	int Emote = DetermineEyeEmote();
+
+	// MineTee: bed, water and lava emotes
+	if(GameServer()->IsMineTeeSrv())
+	{
+		const int TileIndexD = GameServer()->Collision()->GetMineTeeTileIndexAt(vec2(m_Pos.x, m_Pos.y + 16.0f));
+		const int TileIndex = GameServer()->Collision()->GetMineTeeTileIndexAt(vec2(m_Pos.x, m_Pos.y));
+		int FluidType = 0;
+		if(!m_Core.m_Jumped && ((TileIndexD >= CBlockManager::LARGE_BED_LEFT && TileIndexD <= CBlockManager::LARGE_BED_RIGHT) || TileIndexD == CBlockManager::BED))
+			Emote = EMOTE_BLINK;
+		else if(GameServer()->BlockManager()->IsFluid(TileIndex, &FluidType))
+		{
+			if(FluidType == CBlockManager::FLUID_WATER)
+				Emote = EMOTE_BLINK;
+			else if(FluidType == CBlockManager::FLUID_LAVA)
+				Emote = EMOTE_PAIN;
+		}
+	}
+	//
+
 	int Tick;
 	if(!m_ReckoningTick || GameServer()->m_pController->IsGamePaused())
 	{
@@ -1173,7 +1897,14 @@ void CCharacter::SnapCharacter(int SnappingClient, int MapId)
 	{
 		Health = m_Health;
 		Armor = m_Armor;
-		AmmoCount = (m_FreezeTime == 0 && m_Core.m_ActiveWeapon >= 0) ? m_Core.m_aWeapons[m_Core.m_ActiveWeapon].m_Ammo : 0;
+		if(GameServer()->IsMineTeeSrv()) // MineTee: the fast inventory is the source of truth
+		{
+			Weapon = m_FastInventory[m_ActiveInventoryItem].m_ItemId;
+			if(m_FastInventory[m_ActiveInventoryItem].m_Amount > 0)
+				AmmoCount = m_FastInventory[m_ActiveInventoryItem].m_Amount;
+		}
+		else if(m_Core.m_ActiveWeapon >= 0 && m_Core.m_ActiveWeapon < NUM_WEAPONS)
+			AmmoCount = (m_FreezeTime == 0) ? m_Core.m_aWeapons[m_Core.m_ActiveWeapon].m_Ammo : 0;
 	}
 
 	if(!Server()->IsSixup(SnappingClient))
@@ -1233,6 +1964,22 @@ void CCharacter::SnapCharacter(int SnappingClient, int MapId)
 
 		Server()->SnapNewItem(MapId, Character);
 	}
+
+	// MineTee: send the fast inventory of the owner to the owner
+	if(GameServer()->IsMineTeeSrv() && !Server()->IsSixup(SnappingClient) &&
+		m_pPlayer->GetCid() == SnappingClient && m_NeedSendFastInventory)
+	{
+		CNetObj_Inventory Inventory = {};
+		for(int i = 0; i < NUM_CELLS_LINE; i++)
+		{
+			Inventory.m_aItems[i] = m_FastInventory[i].m_ItemId;
+			Inventory.m_aAmmo[i] = m_FastInventory[i].m_Amount;
+		}
+		Inventory.m_Selected = m_ActiveInventoryItem;
+		Server()->SnapNewItem(m_pPlayer->GetCid(), Inventory);
+		m_NeedSendFastInventory = false;
+	}
+	//
 }
 
 bool CCharacter::CanSnapCharacter(int SnappingClient)
@@ -2418,7 +3165,7 @@ bool CCharacter::Unfreeze()
 	if(m_FreezeTime > 0)
 	{
 		m_Armor = 10;
-		if(m_Core.m_ActiveWeapon >= 0 && !m_Core.m_aWeapons[m_Core.m_ActiveWeapon].m_Got)
+		if(m_Core.m_ActiveWeapon >= NUM_WEAPONS || (m_Core.m_ActiveWeapon >= 0 && !m_Core.m_aWeapons[m_Core.m_ActiveWeapon].m_Got)) // MineTee: active item can be a block
 			m_Core.m_ActiveWeapon = WEAPON_GUN;
 		m_FreezeTime = 0;
 		m_Core.m_FreezeStart = 0;

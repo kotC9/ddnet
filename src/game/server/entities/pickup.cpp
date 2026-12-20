@@ -24,6 +24,12 @@ CPickup::CPickup(CGameWorld *pGameWorld, int Type, int SubType, int Layer, int N
 	m_Number = Number;
 	m_Flags = Flags;
 
+	// MineTee
+	m_Amount = 0;
+	m_Owner = -1;
+	m_Vel = vec2(1.0f, 0.0f);
+	//
+
 	GameWorld()->InsertEntity(this);
 }
 

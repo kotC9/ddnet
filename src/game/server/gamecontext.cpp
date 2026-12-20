@@ -490,6 +490,62 @@ void CGameContext::CreateSound(vec2 Pos, int Sound, CClientMask Mask)
 	}
 }
 
+// MineTee
+void CGameContext::SendTileModif(int ClientID, ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved)
+{
+	CMsgPacker Msg(NETMSGTYPE_SV_TILEMODIF);
+	Msg.AddInt(Pos.x);
+	Msg.AddInt(Pos.y);
+	Msg.AddInt(Group);
+	Msg.AddInt(Layer);
+	Msg.AddInt(Index);
+	Msg.AddInt(Flags);
+	Msg.AddInt(Reserved);
+	Server()->SendMsg(&Msg, MSGFLAG_VITAL, ClientID);
+}
+
+void CGameContext::CreateTombstone(vec2 Pos, CClientMask Mask)
+{
+	CNetEvent_Tombstone *pEvent = m_Events.Create<CNetEvent_Tombstone>(Mask);
+	if(pEvent)
+	{
+		pEvent->m_X = (int)Pos.x;
+		pEvent->m_Y = (int)Pos.y;
+	}
+}
+
+void CGameContext::CreateBlockRubble(vec2 Pos, int BlockId, CClientMask Mask)
+{
+	CNetEvent_BlockRubble *pEvent = m_Events.Create<CNetEvent_BlockRubble>(Mask);
+	if(pEvent)
+	{
+		pEvent->m_X = (int)Pos.x;
+		pEvent->m_Y = (int)Pos.y;
+		pEvent->m_BlockId = BlockId;
+	}
+}
+
+void CGameContext::SendRelease(int ClientID)
+{
+	CMsgPacker Msg(NETMSGTYPE_SV_RELEASE);
+	Server()->SendMsg(&Msg, MSGFLAG_VITAL, ClientID);
+}
+
+// MineTee
+void CGameContext::SendCellData(int ClientID, CCellData *pData, int Num, int CellsType)
+{
+	CMsgPacker Msg(NETMSGTYPE_SV_CELLDATA);
+	Msg.AddInt(CellsType);
+	Msg.AddInt(Num);
+	for(int i = 0; i < Num; i++)
+	{
+		Msg.AddInt(pData[i].m_ItemId);
+		Msg.AddInt(pData[i].m_Amount);
+	}
+	Server()->SendMsg(&Msg, MSGFLAG_VITAL, ClientID);
+}
+//
+
 void CGameContext::CreateSoundGlobal(int Sound, int Target) const
 {
 	if(Sound < 0)
@@ -2291,6 +2347,13 @@ void CGameContext::OnMessage(int MsgId, CUnpacker *pUnpacker, int ClientId)
 		case NETMSGTYPE_CL_ENABLESPECTATORCOUNT:
 			OnEnableSpectatorCountNetMessage(static_cast<CNetMsg_Cl_EnableSpectatorCount *>(pRawMsg), ClientId);
 			break;
+		case NETMSGTYPE_CL_RELEASE: // MineTee
+		{
+			CCharacter *pChar = GetPlayerChar(ClientId);
+			if(pChar)
+				pChar->m_ActiveBlockId = -1;
+			break;
+		}
 		default:
 			break;
 		}
@@ -4297,7 +4360,10 @@ void CGameContext::OnInit(const void *pPersistentData)
 	if(!str_comp(Config()->m_SvGametype, "mod"))
 		m_pController = new CGameControllerMod(this);
 	else if(!str_comp(Config()->m_SvGametype, "minetee")) // MineTee
+	{
 		m_pController = new CGameControllerMineTee(this);
+		m_IsMineTeeSrv = true;
+	}
 	else
 		m_pController = new CGameControllerDDNet(this);
 
