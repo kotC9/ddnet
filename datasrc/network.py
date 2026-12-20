@@ -728,4 +728,7 @@ Messages = [
 		NetIntRange("m_ActiveBlock", 0, 1),
 		NetIntRange("m_OpenInventory", 0, 1),
 	], teehistorian=False),
+
+	# payload is packed manually (count + CNetObj_Projectile blocks)
+	NetMessageEx("Sv_ExtraProjectile", "extra-projectile@netmsg.minetee.org", [], teehistorian=False),
 ]
