@@ -1373,14 +1373,22 @@ void CCollision::InitMineTee(CBlockManager *pBlockManager)
 		if(m_pMineTeeTiles[i].m_MustBe0 == 0)
 			m_pMineTeeTiles[i].m_MustBe0 = pBlockInfo->m_Health;
 
-		if(!pBlockInfo->m_Hookable)
+		// Mirror the block into the game layer exactly like CCollision::ModifTile
+		// does. Air and fluids must not become solid, otherwise reloading a saved
+		// world would fill all air with TILE_SOLID on the next save.
+		if(TileIndex == 0)
+		{
+			m_pTiles[i].m_Index = TILE_AIR;
+			m_pTiles[i].m_Flags = 0;
+		}
+		else if(!pBlockInfo->m_Hookable)
 		{
 			m_pTiles[i].m_Index = TILE_NOHOOK;
 			m_pTiles[i].m_Flags = 0;
 		}
-		else if(!m_pBlockManager->IsFluid(TileIndex))
+		else
 		{
-			m_pTiles[i].m_Index = TILE_SOLID;
+			m_pTiles[i].m_Index = m_pBlockManager->IsFluid(TileIndex) ? TILE_AIR : TILE_SOLID;
 			m_pTiles[i].m_Flags = 0;
 		}
 	}

@@ -202,7 +202,7 @@ const CBlockManager::CBlockInfo *CBlockManager::GetBlockInfo(unsigned char Block
 
 CBlockManager::CBlockInfo *CBlockManager::GetBlockInfo(unsigned char BlockID)
 {
-	return const_cast<CBlockManager *>(this)->GetBlockInfo(static_cast<unsigned char>(BlockID));
+	return const_cast<CBlockInfo *>(const_cast<const CBlockManager *>(this)->GetBlockInfo(BlockID));
 }
 
 bool CBlockManager::IsFluid(int BlockID, int *pType) const

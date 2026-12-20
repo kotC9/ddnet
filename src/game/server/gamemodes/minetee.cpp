@@ -2,6 +2,11 @@
 /* MineTee */
 #include "minetee.h"
 
+#include <base/math.h>
+#include <base/mem.h>
+#include <base/time.h>
+#include <engine/shared/config.h>
+
 #include <game/server/entities/character.h>
 #include <game/server/entities/pickup.h>
 #include <game/server/gamecontext.h>
@@ -24,7 +29,65 @@ CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
 	// MineTee
 	m_MapSpawn = vec2(0.0f, 0.0f);
 	mem_zero(m_aBedPos, sizeof(m_aBedPos));
+	m_AutoSaveTimer = time_get();
 	//
+}
+
+// MineTee
+void CGameControllerMineTee::Tick()
+{
+	IGameController::Tick();
+
+	// periodically save the world so player builds persist (the world file
+	// is always owned by this server, not just after generation)
+	if(g_Config.m_SvMapAutoSave > 0 && time_get() - m_AutoSaveTimer >= g_Config.m_SvMapAutoSave * time_freq())
+	{
+		m_AutoSaveTimer = time_get();
+		GameServer()->SaveWorld();
+	}
+}
+
+void CGameControllerMineTee::GenerateMapSpawn()
+{
+	if(m_MapSpawn.x != 0.0f || m_MapSpawn.y != 0.0f)
+		return;
+
+	// find a random column and drop down to the first solid, non-fluid tile
+	CSpawnEval Eval;
+	bool Found = false;
+	vec2 P = vec2(0.0f, 0.0f);
+	int Attempts = 0;
+	while(!Found && Attempts < 1000)
+	{
+		Attempts++;
+		Found = false;
+		P.x = (rand() % (GameServer()->Collision()->GetWidth() - 8) + 4) * 32.0f + 16.0f;
+		P.y = 16.0f;
+
+		const int TotalH = (GameServer()->Collision()->GetHeight() - 1) * 32;
+		for(int i = (int)P.y; i < TotalH; i += 32)
+		{
+			if(!GameServer()->Collision()->CheckPoint(P.x, (float)i))
+				continue;
+
+			const int TileIndex = GameServer()->Collision()->GetMineTeeTileIndexAt(vec2(P.x, (float)(i - 32)));
+			if(GameServer()->BlockManager()->IsFluid(TileIndex))
+				break;
+
+			P.y = (float)(i - 32);
+			Found = true;
+			break;
+		}
+	}
+
+	if(!Found)
+		return;
+
+	const float S = EvaluateSpawnPos(&Eval, P, -1);
+	Eval.m_Got = true;
+	Eval.m_Score = S;
+	Eval.m_Pos = P - vec2(0.0f, 8.0f); // be secure that not spawn stuck
+	m_MapSpawn = Eval.m_Pos;
 }
 
 // MineTee

@@ -17,6 +17,9 @@
 
 #include <engine/storage.h>
 
+#include <game/gamecore.h>
+#include <game/mapitems.h>
+
 #include <zlib.h>
 
 #include <cstdlib>
@@ -1358,4 +1361,215 @@ void CDataFileWriter::Finish()
 
 	io_close(m_File);
 	m_File = nullptr;
+}
+
+// MineTee: create an empty MineTee world map with the MineTee layers.
+// Ported from the original MineTee (gitlab.com/Tardo/MineTee).
+bool CDataFileWriter::CreateEmptyMineTeeMap(class IStorage *pStorage, const char *pFilename, int Width, int Height)
+{
+	log_trace("mapgen", "Saving empty MineTee map to '%s'", pFilename);
+
+	if(!Open(pStorage, pFilename))
+	{
+		log_error("mapgen", "Failed to open file '%s' for writing", pFilename);
+		return false;
+	}
+
+	CTile *pTiles = (CTile *)malloc((size_t)Width * Height * sizeof(CTile));
+	mem_zero(pTiles, (size_t)Width * Height * sizeof(CTile));
+	int LayerCount = 0;
+	int GroupCount = 0;
+
+	// save version
+	{
+		CMapItemVersion Item;
+		Item.m_Version = 1;
+		AddItem(MAPITEMTYPE_VERSION, 0, sizeof(Item), &Item);
+	}
+
+	// save map info
+	{
+		CMapItemInfo Item;
+		Item.m_Version = 1;
+		Item.m_Author = -1;
+		Item.m_MapVersion = -1;
+		Item.m_Credits = -1;
+		Item.m_License = -1;
+		AddItem(MAPITEMTYPE_INFO, 0, sizeof(Item), &Item);
+	}
+
+	// save image: the MineTee tileset is loaded from mapres/minetee.png
+	{
+		CMapItemImage Item;
+		Item.m_Version = 1;
+		Item.m_Width = 1024;
+		Item.m_Height = 512;
+		Item.m_External = 1;
+		Item.m_ImageName = AddDataString("minetee");
+		Item.m_ImageData = -1;
+		AddItem(MAPITEMTYPE_IMAGE, 0, sizeof(Item), &Item);
+	}
+
+	// background group with a big sky quad
+	{
+		CMapItemGroup GItem;
+		GItem.m_Version = 3;
+		GItem.m_StartLayer = LayerCount;
+		GItem.m_NumLayers = 1;
+		GItem.m_ParallaxX = 0;
+		GItem.m_ParallaxY = 0;
+		GItem.m_OffsetX = 0;
+		GItem.m_OffsetY = 0;
+		GItem.m_UseClipping = 0;
+		GItem.m_ClipX = 0;
+		GItem.m_ClipY = 0;
+		GItem.m_ClipW = 0;
+		GItem.m_ClipH = 0;
+		StrToInts(GItem.m_aName, std::size(GItem.m_aName), "Background");
+
+		CMapItemLayerQuads Item;
+		Item.m_Layer.m_Version = 0;
+		Item.m_Layer.m_Flags = 0;
+		Item.m_Layer.m_Type = LAYERTYPE_QUADS;
+		Item.m_Version = 2;
+		Item.m_Image = -1;
+		Item.m_NumQuads = 1;
+
+		CQuad QuadBkg;
+		mem_zero(&QuadBkg, sizeof(QuadBkg));
+		const int BkgWidth = 1000000;
+		const int BkgHeight = 800000;
+		QuadBkg.m_aPoints[0].x = QuadBkg.m_aPoints[2].x = -BkgWidth;
+		QuadBkg.m_aPoints[1].x = QuadBkg.m_aPoints[3].x = BkgWidth;
+		QuadBkg.m_aPoints[0].y = QuadBkg.m_aPoints[1].y = -BkgHeight;
+		QuadBkg.m_aPoints[2].y = QuadBkg.m_aPoints[3].y = BkgHeight;
+		QuadBkg.m_aColors[0].r = QuadBkg.m_aColors[1].r = 94;
+		QuadBkg.m_aColors[0].g = QuadBkg.m_aColors[1].g = 132;
+		QuadBkg.m_aColors[0].b = QuadBkg.m_aColors[1].b = 174;
+		QuadBkg.m_aColors[0].a = QuadBkg.m_aColors[1].a = 255;
+		QuadBkg.m_aColors[2].r = QuadBkg.m_aColors[3].r = 204;
+		QuadBkg.m_aColors[2].g = QuadBkg.m_aColors[3].g = 232;
+		QuadBkg.m_aColors[2].b = QuadBkg.m_aColors[3].b = 255;
+		QuadBkg.m_aColors[2].a = QuadBkg.m_aColors[3].a = 255;
+		QuadBkg.m_aTexcoords[0].x = 0;
+		QuadBkg.m_aTexcoords[0].y = 0;
+		QuadBkg.m_aTexcoords[1].x = 1 << 10;
+		QuadBkg.m_aTexcoords[1].y = 0;
+		QuadBkg.m_aTexcoords[2].x = 0;
+		QuadBkg.m_aTexcoords[2].y = 1 << 10;
+		QuadBkg.m_aTexcoords[3].x = 1 << 10;
+		QuadBkg.m_aTexcoords[3].y = 1 << 10;
+		QuadBkg.m_PosEnv = -1;
+		QuadBkg.m_PosEnvOffset = 0;
+		QuadBkg.m_ColorEnv = -1;
+		QuadBkg.m_ColorEnvOffset = 0;
+
+		Item.m_Data = AddDataSwapped(sizeof(CQuad), &QuadBkg);
+		StrToInts(Item.m_aName, std::size(Item.m_aName), "Background");
+
+		AddItem(MAPITEMTYPE_LAYER, LayerCount++, sizeof(Item), &Item);
+		AddItem(MAPITEMTYPE_GROUP, GroupCount++, sizeof(GItem), &GItem);
+	}
+
+	// game group with the MineTee layers
+	{
+		CMapItemGroup GItem;
+		GItem.m_Version = 3;
+		GItem.m_StartLayer = LayerCount;
+		GItem.m_NumLayers = 4;
+		GItem.m_ParallaxX = 100;
+		GItem.m_ParallaxY = 100;
+		GItem.m_OffsetX = 0;
+		GItem.m_OffsetY = 0;
+		GItem.m_UseClipping = 0;
+		GItem.m_ClipX = 0;
+		GItem.m_ClipY = 0;
+		GItem.m_ClipW = 0;
+		GItem.m_ClipH = 0;
+		StrToInts(GItem.m_aName, std::size(GItem.m_aName), "Game");
+
+	 auto AddLayer = [&](const char *pName, int Image, int Flags)
+		{
+			CMapItemLayerTilemap Item;
+			Item.m_Layer.m_Version = 0;
+			Item.m_Layer.m_Flags = 0;
+			Item.m_Layer.m_Type = LAYERTYPE_TILES;
+			Item.m_Version = 3;
+			Item.m_Width = Width;
+			Item.m_Height = Height;
+			Item.m_Flags = Flags;
+			Item.m_Color.r = 255;
+			Item.m_Color.g = 255;
+			Item.m_Color.b = 255;
+			Item.m_Color.a = 255;
+			Item.m_ColorEnv = -1;
+			Item.m_ColorEnvOffset = 0;
+			Item.m_Image = Image;
+			Item.m_Tele = -1;
+			Item.m_Speedup = -1;
+			Item.m_Front = -1;
+			Item.m_Switch = -1;
+			Item.m_Tune = -1;
+			Item.m_Data = AddData((size_t)Width * Height * sizeof(CTile), pTiles);
+			StrToInts(Item.m_aName, std::size(Item.m_aName), pName);
+			AddItem(MAPITEMTYPE_LAYER, LayerCount++, sizeof(Item), &Item);
+		};
+
+		AddLayer("mt-bg", 0, 0);
+		AddLayer("Game", -1, TILESLAYERFLAG_GAME);
+		AddLayer("mt-break", 0, 0);
+		AddLayer("mt-fg", 0, 0);
+
+		AddItem(MAPITEMTYPE_GROUP, GroupCount++, sizeof(GItem), &GItem);
+	}
+
+	// light group
+	{
+		CMapItemGroup GItem;
+		GItem.m_Version = 3;
+		GItem.m_StartLayer = LayerCount;
+		GItem.m_NumLayers = 1;
+		GItem.m_ParallaxX = 100;
+		GItem.m_ParallaxY = 100;
+		GItem.m_OffsetX = 0;
+		GItem.m_OffsetY = 0;
+		GItem.m_UseClipping = 0;
+		GItem.m_ClipX = 0;
+		GItem.m_ClipY = 0;
+		GItem.m_ClipW = 0;
+		GItem.m_ClipH = 0;
+		StrToInts(GItem.m_aName, std::size(GItem.m_aName), "Lights");
+
+		CMapItemLayerTilemap Item;
+		Item.m_Layer.m_Version = 0;
+		Item.m_Layer.m_Flags = 0;
+		Item.m_Layer.m_Type = LAYERTYPE_TILES;
+		Item.m_Version = 3;
+		Item.m_Width = Width;
+		Item.m_Height = Height;
+		Item.m_Flags = 0;
+		Item.m_Color.r = 255;
+		Item.m_Color.g = 255;
+		Item.m_Color.b = 255;
+		Item.m_Color.a = 255;
+		Item.m_ColorEnv = -1;
+		Item.m_ColorEnvOffset = 0;
+		Item.m_Image = 0;
+		Item.m_Tele = -1;
+		Item.m_Speedup = -1;
+		Item.m_Front = -1;
+		Item.m_Switch = -1;
+		Item.m_Tune = -1;
+		Item.m_Data = AddData((size_t)Width * Height * sizeof(CTile), pTiles);
+		StrToInts(Item.m_aName, std::size(Item.m_aName), "mt-light");
+		AddItem(MAPITEMTYPE_LAYER, LayerCount++, sizeof(Item), &Item);
+		AddItem(MAPITEMTYPE_GROUP, GroupCount++, sizeof(GItem), &GItem);
+	}
+
+	free(pTiles);
+
+	Finish();
+	log_info("mapgen", "Saved empty MineTee map to '%s'", pFilename);
+
+	return true;
 }

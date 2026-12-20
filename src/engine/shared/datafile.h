@@ -146,6 +146,9 @@ public:
 	int AddDataSwapped(size_t Size, const void *pData);
 	int AddDataString(const char *pStr);
 	void Finish();
+
+	// MineTee
+	[[nodiscard]] bool CreateEmptyMineTeeMap(class IStorage *pStorage, const char *pFilename, int Width, int Height);
 };
 
 #endif

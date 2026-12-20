@@ -141,6 +141,8 @@ CGameContext::CGameContext(bool Resetting) :
 
 	m_aDeleteTempfile[0] = 0;
 	m_TeeHistorianActive = false;
+	m_IsMineTeeSrv = false; // MineTee
+	m_MapGenerated = false; // MineTee
 }
 
 CGameContext::~CGameContext()
@@ -4307,6 +4309,18 @@ void CGameContext::OnInit(const void *pPersistentData)
 		m_Collision.InitMineTee(&m_BlockManager);
 	}
 
+	// MineTee: generate the world if this server start created an empty one.
+	if(!str_comp(Config()->m_SvGametype, "minetee"))
+	{
+		m_IsMineTeeSrv = true;
+		m_MapGen.Init(&m_Layers, &m_Collision, &m_BlockManager);
+		if(m_MapGenerated)
+		{
+			m_MapGen.FillMap(g_Config.m_SvMapGenerationSeed);
+			SaveWorld();
+		}
+	}
+
 	m_World.Init(&m_Collision, m_aTuningList);
 	m_MapBugs = CMapBugs::Create(Map()->BaseName(), Map()->Size(), Map()->Sha256());
 
@@ -4386,7 +4400,6 @@ void CGameContext::OnInit(const void *pPersistentData)
 	else if(!str_comp(Config()->m_SvGametype, "minetee")) // MineTee
 	{
 		m_pController = new CGameControllerMineTee(this);
-		m_IsMineTeeSrv = true;
 	}
 	else
 		m_pController = new CGameControllerDDNet(this);
@@ -4395,6 +4408,9 @@ void CGameContext::OnInit(const void *pPersistentData)
 	{
 		dbg_assert(str_comp(m_pController->m_pGameType, pReservedGameType) != 0, "Using reserved gametype '%s' is not allowed", m_pController->m_pGameType);
 	}
+
+	if(m_IsMineTeeSrv) // MineTee
+		static_cast<CGameControllerMineTee *>(m_pController)->GenerateMapSpawn();
 
 	ReadCensorList();
 
@@ -4594,6 +4610,9 @@ void CGameContext::DeleteTempfile()
 
 bool CGameContext::OnMapChange(char *pNewMapName, int MapNameSize)
 {
+	if(!str_comp(g_Config.m_SvGametype, "minetee")) // MineTee
+		return OnMapChangeMineTee(pNewMapName, MapNameSize);
+
 	char aConfig[IO_MAX_PATH_LENGTH];
 	str_format(aConfig, sizeof(aConfig), "maps/%s.cfg", g_Config.m_SvMap);
 
@@ -4717,6 +4736,245 @@ bool CGameContext::OnMapChange(char *pNewMapName, int MapNameSize)
 	str_copy(pNewMapName, aTemp, MapNameSize);
 	str_copy(m_aDeleteTempfile, aTemp);
 	return true;
+}
+
+// MineTee: generated worlds live in worlds/<name>/<name>.map. If the world
+// does not exist yet, an empty MineTee map is created and filled during OnInit.
+bool CGameContext::OnMapChangeMineTee(char *pNewMapName, int MapNameSize)
+{
+	char aWorldFile[IO_MAX_PATH_LENGTH];
+	str_format(aWorldFile, sizeof(aWorldFile), "worlds/%s/%s.map", g_Config.m_SvMap, g_Config.m_SvMap);
+
+	m_MapGenerated = false;
+	if(!Storage()->FileExists(aWorldFile, IStorage::TYPE_ALL))
+	{
+		char aWorldDir[IO_MAX_PATH_LENGTH];
+		str_format(aWorldDir, sizeof(aWorldDir), "worlds/%s", g_Config.m_SvMap);
+		Storage()->CreateFolder(aWorldDir, IStorage::TYPE_SAVE);
+
+		int Width = 300;
+		int Height = 100;
+		if(!str_comp_nocase(g_Config.m_SvMapGenerationSize, "medium"))
+		{
+			Width = 1500;
+			Height = 200;
+		}
+		else if(!str_comp_nocase(g_Config.m_SvMapGenerationSize, "large"))
+		{
+			Width = 3000;
+			Height = 400;
+		}
+		else if(!str_comp_nocase(g_Config.m_SvMapGenerationSize, "nomemory"))
+		{
+			Width = 10000;
+			Height = 800;
+		}
+
+		CDataFileWriter Writer;
+		if(!Writer.CreateEmptyMineTeeMap(Storage(), aWorldFile, Width, Height))
+			return false;
+
+		m_MapGenerated = true;
+	}
+	else
+	{
+		MigrateWorldFile(aWorldFile);
+	}
+
+	str_copy(pNewMapName, aWorldFile, MapNameSize);
+	return true;
+}
+
+// MineTee: old MineTee worlds store non-zero CTile::m_Skip/m_MustBe0 values in
+// tile layers, which the ddnet map loader rejects. Rewrite the file once with
+// those fields zeroed (block health is reinitialized from blocks.json on load).
+void CGameContext::MigrateWorldFile(const char *pWorldFile)
+{
+	CDataFileReader Reader;
+	if(!Reader.Open(Storage(), pWorldFile, IStorage::TYPE_ALL))
+		return;
+
+	// collect the data indices of all tile layers
+	std::vector<bool> aTileData(Reader.NumData(), false);
+	for(int i = 0; i < Reader.NumItems(); i++)
+	{
+		int Type;
+		int Id;
+		void *pItem = Reader.GetItem(i, &Type, &Id);
+		if(Type != MAPITEMTYPE_LAYER)
+			continue;
+
+		CMapItemLayer *pLayer = static_cast<CMapItemLayer *>(pItem);
+		if(pLayer->m_Type != LAYERTYPE_TILES)
+			continue;
+
+		CMapItemLayerTilemap *pTilemap = reinterpret_cast<CMapItemLayerTilemap *>(pLayer);
+		if(pTilemap->m_Data >= 0 && pTilemap->m_Data < Reader.NumData())
+			aTileData[pTilemap->m_Data] = true;
+	}
+
+	bool Dirty = false;
+	for(int i = 0; i < Reader.NumData() && !Dirty; i++)
+	{
+		if(!aTileData[i])
+			continue;
+
+		const int Size = Reader.GetDataSize(i);
+		const CTile *pTiles = static_cast<const CTile *>(Reader.GetData(i));
+		if(!pTiles || Size % (int)sizeof(CTile) != 0)
+			continue;
+
+		for(int c = 0, Num = Size / (int)sizeof(CTile); c < Num; c++)
+		{
+			if(pTiles[c].m_Skip != 0 || pTiles[c].m_MustBe0 != 0)
+			{
+				Dirty = true;
+				break;
+			}
+		}
+	}
+
+	if(!Dirty)
+		return;
+
+	// Write to a temp file first: the writer would otherwise truncate the
+	// file that the reader is still reading from.
+	char aTemp[IO_MAX_PATH_LENGTH];
+	CDataFileWriter Writer;
+	if(!Writer.Open(Storage(), IStorage::FormatTmpPath(aTemp, sizeof(aTemp), pWorldFile)))
+	{
+		log_error("minetee", "Failed to open temp world file for writing");
+		return;
+	}
+
+	for(int i = 0; i < Reader.NumItems(); i++)
+	{
+		int Type;
+		int Id;
+		void *pItem = Reader.GetItem(i, &Type, &Id);
+		Writer.AddItem(Type, Id, Reader.GetItemSize(i), pItem);
+	}
+
+	for(int i = 0; i < Reader.NumData(); i++)
+	{
+		const int Size = Reader.GetDataSize(i);
+		void *pData = Reader.GetData(i);
+		if(aTileData[i] && pData && Size > 0)
+		{
+			const int Num = Size / (int)sizeof(CTile);
+			CTile *pSanitized = static_cast<CTile *>(malloc((size_t)Num * sizeof(CTile)));
+			memcpy(pSanitized, pData, (size_t)Num * sizeof(CTile));
+			for(int c = 0; c < Num; c++)
+			{
+				pSanitized[c].m_Skip = 0;
+				pSanitized[c].m_MustBe0 = 0;
+			}
+			Writer.AddData((size_t)Num * sizeof(CTile), pSanitized);
+			free(pSanitized);
+		}
+		else if(pData && Size > 0)
+			Writer.AddData(Size, pData);
+		else
+			Writer.AddDataString(""); // keep the data index alignment
+	}
+
+	Writer.Finish();
+	Reader.Close();
+
+	Storage()->RemoveFile(pWorldFile, IStorage::TYPE_SAVE);
+	if(Storage()->RenameFile(aTemp, pWorldFile, IStorage::TYPE_SAVE))
+		log_info("minetee", "Migrated legacy MineTee world '%s'", pWorldFile);
+	else
+	{
+		log_error("minetee", "Failed to replace world file '%s' with the migrated version", pWorldFile);
+		Storage()->RemoveFile(aTemp, IStorage::TYPE_SAVE);
+	}
+}
+
+// MineTee: save the (modified in memory) world map back to its file.
+void CGameContext::SaveWorld()
+{
+	IMap *pMap = Map();
+	if(!pMap)
+		return;
+
+	char aWorldFile[IO_MAX_PATH_LENGTH];
+	str_format(aWorldFile, sizeof(aWorldFile), "worlds/%s/%s.map", g_Config.m_SvMap, g_Config.m_SvMap);
+
+	// The ddnet map format requires CTile::m_Skip and CTile::m_MustBe0 to be
+	// zero in saved tile layers, while MineTee uses them in memory (block
+	// health and tile skip). Collect the data indices of all tile layers so
+	// their data can be sanitized while writing. Block health is reinitialized
+	// from blocks.json on load (CCollision::InitMineTee).
+	std::vector<bool> aSanitize(pMap->NumData(), false);
+	for(int i = 0; i < pMap->NumItems(); i++)
+	{
+		int TypeId;
+		int ItemId;
+		void *pData = pMap->GetItem(i, &TypeId, &ItemId);
+		if(TypeId != MAPITEMTYPE_LAYER)
+			continue;
+
+		CMapItemLayer *pLayer = static_cast<CMapItemLayer *>(pData);
+		if(pLayer->m_Type != LAYERTYPE_TILES)
+			continue;
+
+		CMapItemLayerTilemap *pTilemap = reinterpret_cast<CMapItemLayerTilemap *>(pLayer);
+		if(pTilemap->m_Data >= 0 && pTilemap->m_Data < pMap->NumData())
+			aSanitize[pTilemap->m_Data] = true;
+	}
+
+	// Read all data into memory before opening the file for writing: CMap
+	// loads data lazily and Writer.Open truncates the file, which would make
+	// the remaining lazy loads read from an empty file.
+	const int NumData = pMap->NumData();
+	std::vector<const void *> vpData(NumData);
+	for(int i = 0; i < NumData; i++)
+		vpData[i] = pMap->GetData(i);
+
+	CDataFileWriter Writer;
+	if(!Writer.Open(Storage(), aWorldFile, IStorage::TYPE_SAVE))
+	{
+		log_error("minetee", "Failed to open world file '%s' for writing", aWorldFile);
+		return;
+	}
+
+	// Copy all items and data from the loaded map. Items and data are added in
+	// their original order, so all data references stay valid.
+	for(int i = 0; i < pMap->NumItems(); i++)
+	{
+		int TypeId;
+		int ItemId;
+		void *pData = pMap->GetItem(i, &TypeId, &ItemId);
+		Writer.AddItem(TypeId, ItemId, pMap->GetItemSize(i), pData);
+	}
+
+	static const char s_EmptyData[1] = {'\0'};
+	for(int i = 0; i < NumData; i++)
+	{
+		const void *pData = vpData[i];
+		const int Size = pData ? pMap->GetDataSize(i) : 0;
+		if(aSanitize[i] && Size > 0)
+		{
+			const int Num = Size / (int)sizeof(CTile);
+			CTile *pSanitized = static_cast<CTile *>(malloc((size_t)Num * sizeof(CTile)));
+			memcpy(pSanitized, pData, (size_t)Num * sizeof(CTile));
+			for(int c = 0; c < Num; c++)
+			{
+				pSanitized[c].m_Skip = 0;
+				pSanitized[c].m_MustBe0 = 0;
+			}
+			Writer.AddData((size_t)Num * sizeof(CTile), pSanitized);
+			free(pSanitized);
+		}
+		else if(Size > 0)
+			Writer.AddData((size_t)Size, pData);
+		else
+			Writer.AddData((size_t)1, s_EmptyData); // keep the data index alignment (AddDataString("") would skip the entry)
+	}
+
+	Writer.Finish();
+	log_info("minetee", "World saved to '%s'", aWorldFile);
 }
 
 void CGameContext::OnShutdown(void *pPersistentData)

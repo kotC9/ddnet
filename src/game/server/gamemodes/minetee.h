@@ -19,6 +19,8 @@ public:
 	virtual void OnClientActiveBlock(int ClientID) override;
 	virtual void OnClientMoveCell(int ClientID, int From, int To, unsigned char Qty) override;
 	virtual void SendCellsData(int ClientID, int CellsType) override;
+	virtual void Tick() override;
+	void GenerateMapSpawn(); // MineTee: find a safe spawn position in the generated world
 	//
 
 private:
@@ -27,6 +29,7 @@ private:
 
 	vec2 m_MapSpawn; // MineTee: position protected from block placement
 	vec2 m_aBedPos[MAX_CLIENTS]; // MineTee: home position of each player (set by beds)
+	int64_t m_AutoSaveTimer; // MineTee: time of the last world auto save
 };
 
 #endif

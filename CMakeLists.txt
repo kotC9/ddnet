@@ -3184,6 +3184,9 @@ if(SERVER)
     gameworld.h
     interactions.cpp
     interactions.h
+    mapgen.cpp
+    mapgen.h
+    mapstructures.h
     mutes.cpp
     player.cpp
     player.h
