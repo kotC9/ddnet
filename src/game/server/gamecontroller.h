@@ -113,12 +113,14 @@ public:
 
 	// MineTee
 	virtual bool CheckBlockPosition(ivec2 MapPos) { return true; }
+	virtual bool OnFunctionalBlock(int BlockID, ivec2 TilePos) { return false; }
 	virtual void OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID, int BlockFlags, int Reserved) {}
 	virtual void OnPlayerDestroyBlock(int ClientID, ivec2 TilePos) {}
 	virtual bool TakeBlockDamage(vec2 WorldPos, int WeaponItemID, int Dmg, int Owner) { return false; }
 	virtual void OnClientActiveBlock(int ClientID) {}
 	virtual void OnClientMoveCell(int ClientID, int From, int To, unsigned char Qty) {}
 	virtual void SendCellsData(int ClientID, int CellsType) {}
+	virtual bool OnChat(int ClientId, int Team, const char *pMsg) { return true; }
 	//
 
 	/*

@@ -143,6 +143,8 @@ CGameContext::CGameContext(bool Resetting) :
 	m_TeeHistorianActive = false;
 	m_IsMineTeeSrv = false; // MineTee
 	m_MapGenerated = false; // MineTee
+	for(CMineTeeClientKey &Key : m_aMineTeeKeys) // MineTee
+		Key.m_Valid = false;
 }
 
 CGameContext::~CGameContext()
@@ -545,6 +547,24 @@ void CGameContext::SendCellData(int ClientID, CCellData *pData, int Num, int Cel
 		Msg.AddInt(pData[i].m_Amount);
 	}
 	Server()->SendMsg(&Msg, MSGFLAG_VITAL, ClientID);
+}
+
+// MineTee: ownership key for blocks placed by a client. The key is generated
+// lazily per connection and invalidated on disconnect, so placed chests and
+// signs stay owned by the right player within a server session.
+const unsigned char *CGameContext::MineTeeClientKey(int ClientId)
+{
+	if(ClientId < 0 || ClientId >= MAX_CLIENTS)
+		return nullptr;
+
+	CMineTeeClientKey &Key = m_aMineTeeKeys[ClientId];
+	if(!Key.m_Valid)
+	{
+		for(int i = 0; i < 32; i++)
+			Key.m_aKey[i] = (unsigned char)rand();
+		Key.m_Valid = true;
+	}
+	return Key.m_aKey;
 }
 //
 
@@ -1946,6 +1966,7 @@ void CGameContext::OnClientDrop(int ClientId, const char *pReason)
 	LogEvent("Disconnect", ClientId);
 
 	AbortVoteKickOnDisconnect(ClientId);
+	m_aMineTeeKeys[ClientId].m_Valid = false; // MineTee
 	m_pController->OnPlayerDisconnect(m_apPlayers[ClientId], pReason);
 	delete m_apPlayers[ClientId];
 	m_apPlayers[ClientId] = nullptr;
@@ -2373,6 +2394,12 @@ void CGameContext::OnMessage(int MsgId, CUnpacker *pUnpacker, int ClientId)
 			}
 			break;
 		}
+		case NETMSGTYPE_CL_CELLS: // MineTee
+		{
+			const CNetMsg_Cl_Cells *pMsg = static_cast<CNetMsg_Cl_Cells *>(pRawMsg);
+			m_pController->OnClientMoveCell(ClientId, pMsg->m_From, pMsg->m_To, pMsg->m_Qty);
+			break;
+		}
 		case NETMSGTYPE_CL_RELEASE: // MineTee
 		{
 			CCharacter *pChar = GetPlayerChar(ClientId);
@@ -2442,6 +2469,9 @@ void CGameContext::OnSayNetMessage(const CNetMsg_Cl_Say *pMsg, int ClientId, con
 		Team = ((pPlayer->GetTeam() == TEAM_SPECTATORS) ? TEAM_SPECTATORS : GameTeam);
 	else
 		Team = TEAM_ALL;
+
+	if(!m_pController->OnChat(ClientId, Team, pMsg->m_pMessage)) // MineTee
+		return;
 
 	if(pMsg->m_pMessage[0] == '/')
 	{
@@ -4410,7 +4440,28 @@ void CGameContext::OnInit(const void *pPersistentData)
 	}
 
 	if(m_IsMineTeeSrv) // MineTee
+	{
 		static_cast<CGameControllerMineTee *>(m_pController)->GenerateMapSpawn();
+
+		// give the chests placed by the map generator their random loot;
+		// chests already stored in worlds/<map>/minetee.dat are skipped by
+		// the controller. Player-placed blocks are created when they are put.
+		CMapItemLayerTilemap *pMTTileMap = m_Layers.MineTeeLayer();
+		if(pMTTileMap && pMTTileMap->m_Data >= 0)
+		{
+			CTile *pMTTiles = static_cast<CTile *>(m_Layers.Map()->GetData(pMTTileMap->m_Data));
+			for(int y = 0; y < pMTTileMap->m_Height; y++)
+			{
+				for(int x = 0; x < pMTTileMap->m_Width; x++)
+				{
+					const int Index = pMTTiles[y * pMTTileMap->m_Width + x].m_Index;
+					const CBlockManager::CBlockInfo *pBlockInfo = m_BlockManager.GetBlockInfo(Index);
+					if(pBlockInfo && pBlockInfo->m_Functionality.m_aType[0] != 0)
+						m_pController->OnFunctionalBlock(Index, ivec2(x, y));
+				}
+			}
+		}
+	}
 
 	ReadCensorList();
 

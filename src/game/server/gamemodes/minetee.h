@@ -3,22 +3,85 @@
 #ifndef GAME_SERVER_GAMEMODES_MINETEE_H
 #define GAME_SERVER_GAMEMODES_MINETEE_H
 
+#include <base/mem.h>
+#include <engine/shared/network.h> // CCellData
+
 #include <game/server/gamecontroller.h>
+
+#include <map>
+
+// MineTee
+enum
+{
+	MINETEE_USER_KEY_SIZE = 32, // size of the per-player block ownership key
+	TYPE_CHESTS = 1, // minetee.dat record types
+	TYPE_SIGNS,
+	TYPE_MAP_SPAWN,
+};
+
+class CChest // MineTee: content of a chest block
+{
+public:
+	CChest()
+	{
+		m_apItems = nullptr;
+		m_NumItems = 0;
+		mem_zero(m_aOwnerKey, sizeof(m_aOwnerKey));
+	}
+
+	unsigned m_NumItems;
+	unsigned char m_aOwnerKey[MINETEE_USER_KEY_SIZE];
+	CCellData *m_apItems;
+
+	void Resize(int NumItems)
+	{
+		if(!m_apItems)
+			return;
+
+		const size_t TotalSize = (size_t)NumItems * sizeof(CCellData);
+		CCellData *pNewItems = (CCellData *)malloc(TotalSize);
+		mem_zero(pNewItems, TotalSize);
+		mem_copy(pNewItems, m_apItems, m_NumItems * sizeof(CCellData));
+		free(m_apItems);
+		m_apItems = pNewItems;
+		m_NumItems = NumItems;
+	}
+};
+
+class CSign // MineTee: text of a sign block
+{
+public:
+	CSign(const unsigned char *pOwnerKey)
+	{
+		if(pOwnerKey)
+			mem_copy(m_aOwnerKey, pOwnerKey, sizeof(m_aOwnerKey));
+		else
+			mem_zero(m_aOwnerKey, sizeof(m_aOwnerKey));
+		mem_zero(m_aText, sizeof(m_aText));
+	}
+
+	char m_aText[MAX_INPUT_SIZE];
+	unsigned char m_aOwnerKey[MINETEE_USER_KEY_SIZE];
+};
+//
 
 class CGameControllerMineTee : public IGameController
 {
 public:
 	CGameControllerMineTee(class CGameContext *pGameServer);
+	~CGameControllerMineTee();
 
 	// MineTee
 	virtual bool CanSpawn(int Team, vec2 *pOutPos, int ClientId) override;
 	virtual bool CheckBlockPosition(ivec2 MapPos) override;
+	virtual bool OnFunctionalBlock(int BlockID, ivec2 TilePos) override;
 	virtual void OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID, int BlockFlags, int Reserved) override;
 	virtual void OnPlayerDestroyBlock(int ClientID, ivec2 TilePos) override;
 	virtual bool TakeBlockDamage(vec2 WorldPos, int WeaponItemID, int Dmg, int Owner) override;
 	virtual void OnClientActiveBlock(int ClientID) override;
 	virtual void OnClientMoveCell(int ClientID, int From, int To, unsigned char Qty) override;
 	virtual void SendCellsData(int ClientID, int CellsType) override;
+	virtual bool OnChat(int ClientId, int Team, const char *pMsg) override;
 	virtual void Tick() override;
 	void GenerateMapSpawn(); // MineTee: find a safe spawn position in the generated world
 	//
@@ -26,10 +89,15 @@ public:
 private:
 	void ModifTile(ivec2 MapPos, int TileIndex, int Reserved = -1);
 	void CheckCraft(int ClientID);
+	void CreateChestSingle(int ClientID, ivec2 TilePos, int NumTiles, CCellData *pCellData = nullptr); // MineTee
+	void LoadData(); // MineTee: read worlds/<map>/minetee.dat
+	void SaveData(); // MineTee: write worlds/<map>/minetee.dat
 
 	vec2 m_MapSpawn; // MineTee: position protected from block placement
 	vec2 m_aBedPos[MAX_CLIENTS]; // MineTee: home position of each player (set by beds)
 	int64_t m_AutoSaveTimer; // MineTee: time of the last world auto save
+	std::map<int, CChest *> m_lpChests; // MineTee: chest storage, keyed by y * width + x
+	std::map<int, CSign> m_lpSigns; // MineTee: sign storage, keyed by y * width + x
 };
 
 #endif

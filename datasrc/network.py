@@ -738,4 +738,10 @@ Messages = [
 
 	# payload is packed manually (cells type + Num + CCellData pairs)
 	NetMessageEx("Sv_CellData", "cell-data@netmsg.minetee.org", [], teehistorian=False),
+
+	NetMessageEx("Cl_Cells", "cells@netmsg.minetee.org", [
+		NetIntAny("m_From"),
+		NetIntAny("m_To"),
+		NetIntAny("m_Qty"),
+	], teehistorian=False),
 ]
