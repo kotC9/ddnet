@@ -249,6 +249,7 @@ private:
 	enum { MAX_EXTRA_PROJECTILES = 32 }; // MineTee
 	CNetObj_Projectile m_aExtraProjectiles[MAX_EXTRA_PROJECTILES]; // MineTee: fired projectiles not yet in a snapshot
 	int m_NumExtraProjectiles = 0; // MineTee
+	int m_aFood[MAX_CLIENTS]; // MineTee: food level of each player (hunger system)
 	CUi m_UI;
 	CRaceHelper m_RaceHelper;
 
@@ -288,6 +289,7 @@ private:
 	static void ConDropItem(IConsole::IResult *pResult, void *pUserData); // MineTee
 	static void ConActiveBlock(IConsole::IResult *pResult, void *pUserData); // MineTee
 	static void ConOpenInventory(IConsole::IResult *pResult, void *pUserData); // MineTee
+	static void ConSetAim(IConsole::IResult *pResult, void *pUserData); // MineTee
 
 	static void ConchainMenuMap(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 

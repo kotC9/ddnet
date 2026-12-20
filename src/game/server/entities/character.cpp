@@ -48,6 +48,7 @@ CCharacter::CCharacter(CGameWorld *pWorld, CNetObj_PlayerInput LastInput) :
 	m_LastInventoryItem = 0;
 	m_QueuedInventoryItem = -1;
 	m_LastNoAmmoSound = 0;
+	m_DamageTaken = 0;
 	//
 
 	m_Input = LastInput;
@@ -191,6 +192,21 @@ void CCharacter::SetWeapon(int W)
 
 	if(m_Core.m_ActiveWeapon < 0 || m_Core.m_ActiveWeapon >= NUM_WEAPONS)
 		m_Core.m_ActiveWeapon = 0;
+
+	// MineTee: keep the active fast inventory cell in sync with the weapon
+	// selection, because MineTeeFireWeapon reads the active inventory cell
+	if(GameServer()->IsMineTeeSrv())
+	{
+		for(int i = 0; i < NUM_CELLS_LINE; i++)
+		{
+			if(m_FastInventory[i].m_ItemId == m_Core.m_ActiveWeapon)
+			{
+				m_ActiveInventoryItem = i;
+				m_NeedSendFastInventory = true;
+				break;
+			}
+		}
+	}
 }
 
 void CCharacter::SetJetpack(bool Active)
@@ -1783,10 +1799,101 @@ void CCharacter::Die(int Killer, int Weapon, bool SendKillMsg)
 
 bool CCharacter::TakeDamage(vec2 Force, int Dmg, int From, int Weapon)
 {
-	if(Dmg)
+	// MineTee: apply the damage to armor and health server-side
+	if(GameServer()->IsMineTeeSrv())
+	{
+		// a player only inflicts half damage on themself (knockback-only calls deal 0)
+		if(From == m_pPlayer->GetCid() && Dmg > 0)
+			Dmg = std::max(1, Dmg / 2);
+
+		if(Dmg > 0)
+		{
+			m_DamageTaken++;
+
+			// create the health mod indicator
+			if(Server()->Tick() < m_DamageTakenTick + 25)
+			{
+				// make sure that the damage indicators don't group together
+				GameServer()->CreateDamageInd(m_Pos, m_DamageTaken * 0.25f, Dmg);
+			}
+			else
+			{
+				m_DamageTaken = 0;
+				GameServer()->CreateDamageInd(m_Pos, 0, Dmg);
+			}
+		}
+
+		if(Dmg)
+		{
+			if(m_Armor)
+			{
+				if(Dmg > 1)
+				{
+					m_Health--;
+					Dmg--;
+				}
+
+				if(Dmg > m_Armor)
+				{
+					Dmg -= m_Armor;
+					m_Armor = 0;
+				}
+				else
+				{
+					m_Armor -= Dmg;
+					Dmg = 0;
+				}
+			}
+
+			m_Health -= Dmg;
+		}
+
+		m_DamageTakenTick = Server()->Tick();
+
+		// do damage hit sound for the attacker and the spectators following them
+		if(From >= 0 && From != m_pPlayer->GetCid() && GameServer()->m_apPlayers[From])
+		{
+			CClientMask Mask;
+			Mask.set(From);
+			for(int i = 0; i < MAX_CLIENTS; i++)
+			{
+				if(GameServer()->m_apPlayers[i] && GameServer()->m_apPlayers[i]->GetTeam() == TEAM_SPECTATORS && GameServer()->m_apPlayers[i]->SpectatorId() == From)
+					Mask.set(i);
+			}
+			GameServer()->CreateSound(GameServer()->m_apPlayers[From]->m_ViewPos, SOUND_HIT, Mask);
+		}
+
+		// check for death
+		if(m_Health <= 0)
+		{
+			Die(From, Weapon);
+
+			// set the attacker's face to happy (taunt!)
+			if(From >= 0 && From != m_pPlayer->GetCid() && GameServer()->m_apPlayers[From])
+			{
+				CCharacter *pAttacker = GameServer()->m_apPlayers[From]->GetCharacter();
+				if(pAttacker)
+					pAttacker->SetEmote(EMOTE_HAPPY, Server()->Tick() + Server()->TickSpeed());
+			}
+
+			return false;
+		}
+
+		if(Dmg > 0)
+		{
+			if(Dmg > 2)
+				GameServer()->CreateSound(m_Pos, SOUND_PLAYER_PAIN_LONG);
+			else
+				GameServer()->CreateSound(m_Pos, SOUND_PLAYER_PAIN_SHORT);
+
+			SetEmote(EMOTE_PAIN, Server()->Tick() + 500 * Server()->TickSpeed() / 1000);
+		}
+	}
+	else if(Dmg) // MineTee: upstream behavior (knockback and emote only)
 	{
 		SetEmote(EMOTE_PAIN, Server()->Tick() + 500 * Server()->TickSpeed() / 1000);
 	}
+	//
 
 	vec2 Temp = m_Core.m_Vel + Force;
 	m_Core.m_Vel = ClampVel(m_MoveRestrictions, Temp);
@@ -2162,6 +2269,10 @@ void CCharacter::PostGlobalSnap()
 
 bool CCharacter::CanCollide(int ClientId)
 {
+	// MineTee: FFA - every tee collides with every other tee, otherwise
+	// projectiles and hammers pass straight through opponents on other teams
+	if(GameServer()->IsMineTeeSrv())
+		return true;
 	return Teams()->m_Core.CanCollide(GetPlayer()->GetCid(), ClientId);
 }
 bool CCharacter::SameTeam(int ClientId)

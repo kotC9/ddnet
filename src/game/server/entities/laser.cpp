@@ -8,6 +8,7 @@
 #include <engine/shared/protocol.h>
 
 #include <generated/protocol.h>
+#include <generated/server_data.h> // MineTee
 
 #include <game/mapitems.h>
 #include <game/server/gamecontext.h>
@@ -97,7 +98,11 @@ bool CLaser::HitCharacter(vec2 From, vec2 To)
 	{
 		pHit->Unfreeze();
 	}
-	pHit->TakeDamage(vec2(0, 0), 0, m_Owner, m_Type);
+	// MineTee: lasers deal the weapon's damage on MineTee servers
+	int Dmg = 0;
+	if(GameServer()->IsMineTeeSrv())
+		Dmg = g_pData->m_Weapons.m_aId[m_Type].m_Damage;
+	pHit->TakeDamage(vec2(0, 0), Dmg, m_Owner, m_Type);
 	return true;
 }
 

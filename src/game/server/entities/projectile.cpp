@@ -7,6 +7,7 @@
 #include <engine/shared/config.h>
 
 #include <generated/protocol.h>
+#include <generated/server_data.h> // MineTee
 
 #include <game/mapitems.h>
 #include <game/server/gamecontext.h>
@@ -155,7 +156,13 @@ void CProjectile::Tick()
 			}
 		}
 		else if(pTargetChr)
-			pTargetChr->TakeDamage(vec2(0, 0), 0, m_Owner, m_Type);
+		{
+			// MineTee: projectiles deal the weapon's damage on MineTee servers
+			int Dmg = 0;
+			if(GameServer()->IsMineTeeSrv())
+				Dmg = g_pData->m_Weapons.m_aId[m_Type].m_Damage;
+			pTargetChr->TakeDamage(vec2(0, 0), Dmg, m_Owner, m_Type);
+		}
 
 		if(pOwnerChar && !GameLayerClipped(ColPos) &&
 			((m_Type == WEAPON_GRENADE && pOwnerChar->HasTelegunGrenade()) || (m_Type == WEAPON_GUN && pOwnerChar->HasTelegunGun())))

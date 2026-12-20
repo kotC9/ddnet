@@ -204,6 +204,7 @@ void CGameClient::OnConsoleInit()
 	Console()->Register("drop", "?i", CFGFLAG_CLIENT, ConDropItem, this, "Drop the selected inventory item, or the item with the given id");
 	Console()->Register("active_block", "", CFGFLAG_CLIENT, ConActiveBlock, this, "Activate the block the player is looking at");
 	Console()->Register("open_inventory", "", CFGFLAG_CLIENT, ConOpenInventory, this, "Open the inventory");
+	Console()->Register("set_aim", "i[x] i[y]", CFGFLAG_CLIENT, ConSetAim, this, "Set the aim offset directly (testing aid)");
 	//
 
 	for(auto &pComponent : m_vpAll)
@@ -1211,6 +1212,13 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 	{
 		// the server released the active block (e.g. the character died);
 		// the UI state is reset together with the next snapshot
+		return;
+	}
+	else if(MsgId == NETMSGTYPE_SV_FOOD) // MineTee: hunger system
+	{
+		const CNetMsg_Sv_Food *pMsg = static_cast<const CNetMsg_Sv_Food *>(pRawMsg);
+		if(pMsg->m_ClientID >= 0 && pMsg->m_ClientID < MAX_CLIENTS)
+			m_aFood[pMsg->m_ClientID] = pMsg->m_Food;
 		return;
 	}
 	//
@@ -4399,6 +4407,12 @@ void CGameClient::ConOpenInventory(IConsole::IResult *pResult, void *pUserData)
 	((CGameClient *)pUserData)->SendMTInput(false, true);
 }
 
+void CGameClient::ConSetAim(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameClient *pClient = (CGameClient *)pUserData;
+	pClient->m_Controls.m_aMousePos[g_Config.m_ClDummy] = vec2(pResult->GetInteger(0), pResult->GetInteger(1));
+}
+
 void CGameClient::SendMTInput(bool ActiveBlock, bool OpenInventory)
 {
 	CNetMsg_Cl_MTInput Msg;
@@ -4466,6 +4480,8 @@ void CGameClient::ResetMineTeeState()
 	m_NumLatestCells = 0;
 	m_LatestCellsType = 0;
 	m_NumExtraProjectiles = 0;
+	for(int i = 0; i < MAX_CLIENTS; i++)
+		m_aFood[i] = MINETEE_FOOD_MAX; // MineTee: hunger system
 }
 //
 

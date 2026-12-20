@@ -17,6 +17,7 @@ enum
 	TYPE_CHESTS = 1, // minetee.dat record types
 	TYPE_SIGNS,
 	TYPE_MAP_SPAWN,
+	TYPE_FOOD, // MineTee: persisted food levels of all player slots
 };
 
 class CChest // MineTee: content of a chest block
@@ -82,6 +83,8 @@ public:
 	virtual void OnClientMoveCell(int ClientID, int From, int To, unsigned char Qty) override;
 	virtual void SendCellsData(int ClientID, int CellsType) override;
 	virtual bool OnChat(int ClientId, int Team, const char *pMsg) override;
+	virtual void OnCharacterSpawn(class CCharacter *pChr) override; // MineTee: sync the food level
+	virtual int OnCharacterDeath(class CCharacter *pVictim, class CPlayer *pKiller, int Weapon) override; // MineTee: food for kills
 	virtual void Tick() override;
 	void GenerateMapSpawn(); // MineTee: find a safe spawn position in the generated world
 	//
@@ -92,10 +95,16 @@ private:
 	void CreateChestSingle(int ClientID, ivec2 TilePos, int NumTiles, CCellData *pCellData = nullptr); // MineTee
 	void LoadData(); // MineTee: read worlds/<map>/minetee.dat
 	void SaveData(); // MineTee: write worlds/<map>/minetee.dat
+	void UpdateFood(); // MineTee: hunger decay and starvation damage
+	void SendFood(int ClientID); // MineTee: send the food level of a player to that player
+	void DoEat(int ClientID); // MineTee: "/eat" chat command
 
 	vec2 m_MapSpawn; // MineTee: position protected from block placement
 	vec2 m_aBedPos[MAX_CLIENTS]; // MineTee: home position of each player (set by beds)
 	int64_t m_AutoSaveTimer; // MineTee: time of the last world auto save
+	int m_aFood[MAX_CLIENTS]; // MineTee: current food level of each player
+	int64_t m_aLastFoodTick[MAX_CLIENTS]; // MineTee: tick of the last food loss
+	int64_t m_aLastStarveTick[MAX_CLIENTS]; // MineTee: tick of the last starvation damage
 	std::map<int, CChest *> m_lpChests; // MineTee: chest storage, keyed by y * width + x
 	std::map<int, CSign> m_lpSigns; // MineTee: sign storage, keyed by y * width + x
 };

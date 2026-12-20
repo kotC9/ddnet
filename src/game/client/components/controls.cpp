@@ -121,6 +121,14 @@ void CControls::ConKeyInputNextPrevWeapon(IConsole::IResult *pResult, void *pUse
 	CInputSet *pSet = (CInputSet *)pUserData;
 	ConKeyInputCounter(pResult, pSet);
 	pSet->m_pControls->m_aInputData[g_Config.m_ClDummy].m_WantedWeapon = 0;
+
+	// MineTee: mirror the weapon switch presses to the fast inventory cell
+	// switch, because MineTeeFireWeapon picks the item from the inventory
+	int *pInvVar = pSet->m_apVariables[g_Config.m_ClDummy] == &pSet->m_pControls->m_aInputData[g_Config.m_ClDummy].m_NextWeapon
+		? &pSet->m_pControls->m_aInputData[g_Config.m_ClDummy].m_NextInventoryItem
+		: &pSet->m_pControls->m_aInputData[g_Config.m_ClDummy].m_PrevInventoryItem;
+	(*pInvVar)++;
+	*pInvVar &= INPUT_STATE_MASK;
 }
 
 void CControls::OnConsoleInit()

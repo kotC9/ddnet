@@ -695,4 +695,8 @@ struct CCellData
 	unsigned char m_Amount;
 };
 
+// MineTee: maximum food level of the hunger system. Players lose food over
+// time, eat food items at home and gain food for kills.
+constexpr int MINETEE_FOOD_MAX = 100;
+
 #endif
