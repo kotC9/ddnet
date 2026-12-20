@@ -8,6 +8,7 @@ class IMap;
 class CMapItemGroup;
 class CMapItemLayer;
 class CMapItemLayerTilemap;
+class CTile; // MineTee
 
 class CLayers
 {
@@ -32,6 +33,21 @@ public:
 	CMapItemLayerTilemap *SwitchLayer() const { return m_pSwitchLayer; }
 	CMapItemLayerTilemap *TuneLayer() const { return m_pTuneLayer; }
 
+	// MineTee
+
+	int GetGameGroupIndex() const { return m_GameGroupIndex; }
+	int GetGameLayerIndex() const { return m_GameLayerIndex; }
+	int GetMineTeeGroupIndex() const { return m_MineTeeGroupIndex; }
+	int GetMineTeeLayerIndex() const { return m_MineTeeLayerIndex; }
+	int GetMineTeeBGLayerIndex() const { return m_MineTeeBGLayerIndex; }
+	int GetMineTeeFGLayerIndex() const { return m_MineTeeFGLayerIndex; }
+
+	CMapItemLayerTilemap *MineTeeLayer() const { return m_pMineTeeLayer; }
+	CMapItemLayerTilemap *MineTeeBGLayer() const { return m_pMineTeeBGLayer; }
+	CMapItemLayerTilemap *MineTeeFGLayer() const { return m_pMineTeeFGLayer; }
+	CMapItemLayerTilemap *MineTeeLights() const { return m_pMineTeeLights; }
+	CTile *TileLights() const { return m_pMineTeeLightsTiles; }
+
 private:
 	int m_GroupsNum;
 	int m_GroupsStart;
@@ -48,7 +64,25 @@ private:
 	CMapItemLayerTilemap *m_pSwitchLayer;
 	CMapItemLayerTilemap *m_pTuneLayer;
 
+	// MineTee
+	int m_GameGroupIndex;
+	int m_GameLayerIndex;
+	int m_MineTeeGroupIndex;
+	int m_MineTeeLayerIndex;
+	int m_MineTeeBGLayerIndex;
+	int m_MineTeeFGLayerIndex;
+	CMapItemLayerTilemap *m_pMineTeeLayer;
+	CMapItemLayerTilemap *m_pMineTeeBGLayer;
+	CMapItemLayerTilemap *m_pMineTeeFGLayer;
+	CMapItemLayerTilemap *m_pMineTeeLights;
+	CTile *m_pMineTeeLightsTiles;
+	//
+
 	void InitTilemapSkip();
+
+	// MineTee
+	void FindMineTeeLayers(int GroupIndex, int LayerIndex, CMapItemLayerTilemap *pTilemap);
+	//
 };
 
 #endif

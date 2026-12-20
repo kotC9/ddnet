@@ -4,7 +4,11 @@
 
 #include "mapitems.h"
 
+#include <base/str.h> // MineTee
+
 #include <engine/map.h>
+
+#include <game/gamecore.h> // MineTee: IntsToStr
 
 CLayers::CLayers()
 {
@@ -34,6 +38,8 @@ void CLayers::Init(IMap *pMap, bool GameOnly, bool InitializeTilemapSkip)
 			{
 				m_pGameLayer = pTilemap;
 				m_pGameGroup = pGroup;
+				m_GameGroupIndex = GroupIndex; // MineTee
+				m_GameLayerIndex = LayerIndex; // MineTee
 
 				// make sure the game group has standard settings
 				m_pGameGroup->m_OffsetX = 0;
@@ -52,6 +58,8 @@ void CLayers::Init(IMap *pMap, bool GameOnly, bool InitializeTilemapSkip)
 			}
 			else if(!GameOnly)
 			{
+				FindMineTeeLayers(GroupIndex, LayerIndex, pTilemap); // MineTee
+
 				if(pTilemap->m_Flags & TILESLAYERFLAG_TELE)
 				{
 					m_pTeleLayer = pTilemap;
@@ -98,6 +106,52 @@ void CLayers::Unload()
 	m_pFrontLayer = nullptr;
 	m_pSwitchLayer = nullptr;
 	m_pTuneLayer = nullptr;
+
+	// MineTee
+	m_GameGroupIndex = 0;
+	m_GameLayerIndex = 0;
+	m_MineTeeGroupIndex = 0;
+	m_MineTeeLayerIndex = 0;
+	m_MineTeeBGLayerIndex = 0;
+	m_MineTeeFGLayerIndex = 0;
+	m_pMineTeeLayer = nullptr;
+	m_pMineTeeBGLayer = nullptr;
+	m_pMineTeeFGLayer = nullptr;
+	m_pMineTeeLights = nullptr;
+	m_pMineTeeLightsTiles = nullptr;
+	//
+}
+
+// MineTee: MineTee layers are looked up by their names (mt-break, mt-light, mt-bg, mt-fg)
+void CLayers::FindMineTeeLayers(int GroupIndex, int LayerIndex, CMapItemLayerTilemap *pTilemap)
+{
+	char aName[64];
+	IntsToStr(pTilemap->m_aName, sizeof(pTilemap->m_aName) / sizeof(int), aName, sizeof(aName));
+
+	if(!m_pMineTeeLayer && str_comp_nocase(aName, "mt-break") == 0)
+	{
+		m_MineTeeGroupIndex = GroupIndex;
+		m_MineTeeLayerIndex = LayerIndex;
+		m_pMineTeeLayer = pTilemap;
+	}
+	else if(!m_pMineTeeLights && str_comp_nocase(aName, "mt-light") == 0)
+	{
+		m_pMineTeeLights = pTilemap;
+		if(m_pMap)
+		{
+			m_pMineTeeLightsTiles = static_cast<CTile *>(m_pMap->GetData(m_pMineTeeLights->m_Data));
+		}
+	}
+	else if(!m_pMineTeeBGLayer && str_comp_nocase(aName, "mt-bg") == 0)
+	{
+		m_MineTeeBGLayerIndex = LayerIndex;
+		m_pMineTeeBGLayer = pTilemap;
+	}
+	else if(!m_pMineTeeFGLayer && str_comp_nocase(aName, "mt-fg") == 0)
+	{
+		m_MineTeeFGLayerIndex = LayerIndex;
+		m_pMineTeeFGLayer = pTilemap;
+	}
 }
 
 void CLayers::InitTilemapSkip()

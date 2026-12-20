@@ -14,6 +14,10 @@
 #include <game/layers.h>
 #include <game/mapitems.h>
 
+#include <game/block_manager.h> // MineTee
+
+#include <base/time.h> // MineTee
+
 #include <cmath>
 
 vec2 ClampVel(int MoveRestriction, vec2 Vel)
@@ -153,6 +157,11 @@ void CCollision::Unload()
 	m_pLayers = nullptr;
 
 	m_HighestSwitchNumber = 0;
+
+	// MineTee
+	m_pBlockManager = nullptr;
+	m_pMineTeeTiles = nullptr;
+	//
 
 	m_TeleIns.clear();
 	m_TeleOuts.clear();
@@ -323,7 +332,7 @@ int CCollision::GetTile(int x, int y) const
 }
 
 // TODO: rewrite this smarter!
-int CCollision::IntersectLine(vec2 Pos0, vec2 Pos1, vec2 *pOutCollision, vec2 *pOutBeforeCollision) const
+int CCollision::IntersectLine(vec2 Pos0, vec2 Pos1, vec2 *pOutCollision, vec2 *pOutBeforeCollision, bool Nocoll) const // MineTee: Nocoll
 {
 	float Distance = distance(Pos0, Pos1);
 	int End(Distance + 1);
@@ -336,7 +345,7 @@ int CCollision::IntersectLine(vec2 Pos0, vec2 Pos1, vec2 *pOutCollision, vec2 *p
 		int ix = round_to_int(Pos.x);
 		int iy = round_to_int(Pos.y);
 
-		if(CheckPoint(ix, iy))
+		if(CheckPoint(ix, iy, Nocoll)) // MineTee: Nocoll
 		{
 			if(pOutCollision)
 				*pOutCollision = Pos;
@@ -602,10 +611,38 @@ void CCollision::MoveBox(vec2 *pInoutPos, vec2 *pInoutVel, vec2 Size, vec2 Elast
 
 // DDRace
 
-int CCollision::IsSolid(int x, int y) const
+int CCollision::IsSolid(int x, int y, bool Nocoll) const // MineTee: Nocoll
 {
-	const int Index = GetTile(x, y);
-	return Index == TILE_SOLID || Index == TILE_NOHOOK;
+	// MineTee: blocks on the MineTee layer control solidity
+	if(m_pMineTeeTiles && m_pBlockManager)
+	{
+		const int Nx = std::clamp(x / 32, 0, m_Width - 1);
+		const int Ny = std::clamp(y / 32, 0, m_Height - 1);
+		const int Index = Nx + Ny * m_Width;
+		const int TileIndex = m_pMineTeeTiles[Index].m_Index;
+		const CBlockManager::CBlockInfo *pBlockInfo = m_pBlockManager->GetBlockInfo(TileIndex);
+
+		if(pBlockInfo)
+		{
+			if(Ny > 0)
+			{
+				const int TileIndexTop = m_pMineTeeTiles[Nx + (Ny - 1) * m_Width].m_Index;
+				if(pBlockInfo->m_HalfTile)
+				{
+					const int Y = Ny * 32;
+					return ((!TileIndexTop && y >= Y + 16) || (TileIndexTop && y <= Y + 16));
+				}
+			}
+			if(m_pBlockManager->IsFluid(TileIndex))
+				return 0;
+			else if(Nocoll && !pBlockInfo->m_PlayerCollide)
+				return 0;
+		}
+	}
+	//
+
+	const int TileIdx = GetTile(x, y);
+	return TileIdx == TILE_SOLID || TileIdx == TILE_NOHOOK;
 }
 
 bool CCollision::IsThrough(int x, int y, int OffsetX, int OffsetY, vec2 Pos0, vec2 Pos1) const
@@ -1305,4 +1342,447 @@ size_t CCollision::TeleAllSize(int Number)
 	if(m_TeleOthers.contains(Number))
 		Total += m_TeleOthers[Number].size();
 	return Total;
+}
+
+//////////////////////////////////////////////////////////////////////////
+// MineTee
+//////////////////////////////////////////////////////////////////////////
+
+// Attach the block manager and mirror the MineTee block layer into the
+// game layer so vanilla collision code sees the blocks as solid tiles.
+void CCollision::InitMineTee(CBlockManager *pBlockManager)
+{
+	m_pBlockManager = pBlockManager;
+	m_pMineTeeTiles = nullptr;
+
+	if(!m_pLayers || !m_pLayers->MineTeeLayer() || !m_pBlockManager)
+		return;
+
+	m_pMineTeeTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(m_pLayers->MineTeeLayer()->m_Data));
+	if(!m_pMineTeeTiles)
+		return;
+
+	const int MineTeeLayerSize = m_pLayers->MineTeeLayer()->m_Width * m_pLayers->MineTeeLayer()->m_Height;
+	for(int i = 0; i < m_Width * m_Height && i < MineTeeLayerSize; i++)
+	{
+		const int TileIndex = m_pMineTeeTiles[i].m_Index;
+		const CBlockManager::CBlockInfo *pBlockInfo = m_pBlockManager->GetBlockInfo(TileIndex);
+		if(!pBlockInfo)
+			continue;
+
+		if(m_pMineTeeTiles[i].m_MustBe0 == 0)
+			m_pMineTeeTiles[i].m_MustBe0 = pBlockInfo->m_Health;
+
+		if(!pBlockInfo->m_Hookable)
+		{
+			m_pTiles[i].m_Index = TILE_NOHOOK;
+			m_pTiles[i].m_Flags = 0;
+		}
+		else if(!m_pBlockManager->IsFluid(TileIndex))
+		{
+			m_pTiles[i].m_Index = TILE_SOLID;
+			m_pTiles[i].m_Flags = 0;
+		}
+	}
+}
+
+int CCollision::GetMineTeeTileIndexAt(vec2 Pos) const
+{
+	if(!m_pLayers || !m_pLayers->MineTeeLayer())
+		return -1;
+
+	const int Tx = static_cast<int>(Pos.x) / 32;
+	const int Ty = static_cast<int>(Pos.y) / 32;
+	if(Tx >= m_pLayers->MineTeeLayer()->m_Width || Tx <= 0 || Ty >= m_pLayers->MineTeeLayer()->m_Height || Ty <= 0)
+		return -1;
+
+	CTile *pMTTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(m_pLayers->MineTeeLayer()->m_Data));
+	return pMTTiles[Ty * m_pLayers->MineTeeLayer()->m_Width + Tx].m_Index;
+}
+
+CTile *CCollision::GetMineTeeTileAt(vec2 Pos) const
+{
+	if(!m_pLayers || !m_pLayers->MineTeeLayer())
+		return nullptr;
+
+	const int Tx = static_cast<int>(Pos.x) / 32;
+	const int Ty = static_cast<int>(Pos.y) / 32;
+	if(Tx >= m_pLayers->MineTeeLayer()->m_Width || Tx <= 0 || Ty >= m_pLayers->MineTeeLayer()->m_Height || Ty <= 0)
+		return nullptr;
+
+	CTile *pMTTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(m_pLayers->MineTeeLayer()->m_Data));
+	return &pMTTiles[Ty * m_pLayers->MineTeeLayer()->m_Width + Tx];
+}
+
+bool CCollision::ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved, bool Limited, bool Regen)
+{
+	CMapItemGroup *pGroup = m_pLayers->GetGroup(Group);
+	CMapItemLayer *pLayer = m_pLayers->GetLayer(pGroup->m_StartLayer + Layer);
+	if(pLayer->m_Type != LAYERTYPE_TILES || (Limited && Pos.y <= 1))
+		return false;
+
+	CMapItemLayerTilemap *pTilemap = reinterpret_cast<CMapItemLayerTilemap *>(pLayer);
+	const int TotalTiles = pTilemap->m_Width * pTilemap->m_Height;
+	const int TPos = Pos.y * pTilemap->m_Width + Pos.x;
+	if(TPos < 0 || TPos >= TotalTiles)
+		return false;
+
+	if(pTilemap == m_pLayers->MineTeeLayer())
+	{
+		const CBlockManager::CBlockInfo *pBlockInfo = m_pBlockManager ? m_pBlockManager->GetBlockInfo(Index) : nullptr;
+		CTile *pTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(pTilemap->m_Data));
+		pTiles[TPos].m_Flags = Flags;
+		pTiles[TPos].m_Index = Index;
+		pTiles[TPos].m_MustBe0 = Reserved;
+
+		if(Regen)
+			RegenerateSkip(pTiles, pTilemap->m_Width, pTilemap->m_Height, Pos, Index == 0);
+
+		// Mirror the block into the game layer for the vanilla collision code
+		if(m_pTiles && TPos < m_Width * m_Height)
+		{
+			if(Index == 0)
+			{
+				m_pTiles[TPos].m_Index = 0;
+				m_pTiles[TPos].m_Flags = 0;
+			}
+			else if(pBlockInfo && !pBlockInfo->m_Hookable)
+			{
+				m_pTiles[TPos].m_Index = TILE_NOHOOK;
+				m_pTiles[TPos].m_Flags = 0;
+			}
+			else if(pBlockInfo)
+			{
+				m_pTiles[TPos].m_Index = m_pBlockManager->IsFluid(Index) ? 0 : TILE_SOLID;
+				m_pTiles[TPos].m_Flags = 0;
+			}
+		}
+	}
+	else if(pTilemap != m_pLayers->GameLayer())
+	{
+		CTile *pTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(pTilemap->m_Data));
+		pTiles[TPos].m_Flags = Flags;
+		pTiles[TPos].m_Index = Index;
+		pTiles[TPos].m_MustBe0 = 1;
+
+		if(Regen)
+			RegenerateSkip(pTiles, pTilemap->m_Width, pTilemap->m_Height, Pos, Index == 0);
+	}
+	else
+	{
+		m_pTiles[TPos].m_Index = Index;
+		m_pTiles[TPos].m_Flags = Flags;
+		m_pTiles[TPos].m_MustBe0 = 1;
+	}
+
+	return true;
+}
+
+void CCollision::RegenerateSkip(CTile *pTiles, int Width, int Height, ivec2 Pos, bool Delete)
+{
+	if(!pTiles || Pos.x < 0 || Pos.x >= Width || Pos.y < 0 || Pos.y >= Height)
+		return;
+
+	int i;
+	int sx;
+
+	if(Delete)
+	{
+		// Back Tile
+		for(i = Pos.x - 1; i >= 1; i--)
+		{
+			if(pTiles[Pos.y * Width + i].m_Index)
+				break;
+		}
+		i = std::max(1, i);
+		pTiles[Pos.y * Width + i].m_Skip += pTiles[Pos.y * Width + Pos.x].m_Skip + 1;
+		// Current Tile
+		pTiles[Pos.y * Width + Pos.x].m_Skip = 0;
+	}
+	else
+	{
+		// Back Tile
+		for(i = Pos.x - 1, sx = 0; i >= 1; i--)
+		{
+			if(!pTiles[Pos.y * Width + i].m_Index)
+				++sx;
+			else
+				break;
+		}
+		i = std::max(1, i);
+		pTiles[Pos.y * Width + i].m_Skip = sx;
+		// Current Tile
+		for(i = Pos.x + 1, sx = 0; i < Width; i++)
+		{
+			if(!pTiles[Pos.y * Width + i].m_Index)
+				++sx;
+			else
+				break;
+		}
+		pTiles[Pos.y * Width + Pos.x].m_Skip = sx;
+	}
+}
+
+bool CCollision::IsBlockNear(int BlockID, ivec2 MapPos, int Radius) const
+{
+	if(!m_pLayers || !m_pLayers->MineTeeLayer())
+		return false;
+
+	const CMapItemLayerTilemap *pTilemap = m_pLayers->MineTeeLayer();
+	CTile *pTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(pTilemap->m_Data));
+	if(!pTiles)
+		return false;
+
+	ivec2 InitPos = MapPos - ivec2(Radius, Radius);
+	InitPos.x = std::clamp(InitPos.x, 0, pTilemap->m_Width);
+	InitPos.y = std::clamp(InitPos.y, 0, pTilemap->m_Height);
+
+	const int Diam = Radius * 2;
+	for(int x = InitPos.x; x < InitPos.x + Diam && x < pTilemap->m_Width; x++)
+	{
+		for(int y = InitPos.y; y < InitPos.y + Diam && y < pTilemap->m_Height; y++)
+		{
+			const int Index = y * pTilemap->m_Width + x;
+			if(pTiles[Index].m_Index == BlockID)
+				return true;
+		}
+	}
+	return false;
+}
+
+// FIXME: 6-phase seems very ugly and slow... :(
+void CCollision::UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX1, float ScreenY1, int DarknessLevel)
+{
+	if(!m_pLayers || !m_pBlockManager)
+		return;
+
+	CTile *pTiles = nullptr;
+	CMapItemLayerTilemap *pMTMap = m_pLayers->MineTeeLayer();
+	if(pMTMap)
+		pTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(pMTMap->m_Data));
+
+	CTile *pLights = m_pLayers->TileLights();
+
+	if(!pTiles || !pLights)
+		return;
+
+	const int w = m_pLayers->MineTeeLights()->m_Width;
+	const int h = m_pLayers->MineTeeLights()->m_Height;
+
+	const int LayerSize = w * h;
+	std::vector<CTile> aLightsTemp(LayerSize); // MineTee: zero-initialized
+	CTile *pLightsTemp = aLightsTemp.data();
+
+	const int aTileIndexDarkness[] = {0, 154, 170, 186, 202};
+	const float Scale = 32.0f;
+
+	int StartY = static_cast<int>(ScreenY0 / Scale) - 1;
+	int StartX = static_cast<int>(ScreenX0 / Scale) - 1;
+	int EndY = static_cast<int>(ScreenY1 / Scale) + 1;
+	int EndX = static_cast<int>(ScreenX1 / Scale) + 1;
+
+	StartX = std::clamp(StartX - 25, 0, w);
+	StartY = std::clamp(StartY - 25, 0, h);
+	EndX = std::clamp(EndX + 25, 0, w);
+	EndY = std::clamp(EndY + 25, 0, h);
+
+	// Fill base shadow
+	for(int y = StartY; y < EndY; y++)
+		for(int x = StartX; x < EndX; x++)
+		{
+			const int c = x + y * w;
+
+			pLightsTemp[c].m_Index = aTileIndexDarkness[DarknessLevel];
+			pLightsTemp[c].m_MustBe0 = 0;
+			pLightsTemp[c].m_Skip = 0;
+		}
+
+	// Environment Light (The Sun)
+	if(DarknessLevel < 4)
+	{
+		// Hard Shadows
+		for(int y = StartY; y < EndY; y++)
+			for(int x = StartX; x < EndX; x++)
+			{
+				const int c = x + y * w;
+				if(CheckPoint(x * Scale, y * Scale, true) || m_pBlockManager->IsFluid(pTiles[c].m_Index))
+				{
+					int tmy = y + 1;
+					int tc = x + tmy * w;
+					while(!CheckPoint(x * Scale, tmy * Scale, true) && tmy < h)
+					{
+						pLightsTemp[tc].m_Index = aTileIndexDarkness[4];
+						++tmy;
+						tc = x + tmy * w;
+					}
+
+					if(tmy < h)
+						pLightsTemp[tc].m_Index = aTileIndexDarkness[4];
+				}
+			}
+
+		// Ground Shadows
+		for(int y = StartY; y < EndY; y++)
+			for(int x = StartX; x < EndX; x++)
+			{
+				const int c = x + y * w;
+
+				if(pTiles[c].m_Index != 0)
+				{
+					bool light = false;
+					ivec2 Positions[] = {ivec2(-1, -1), ivec2(1, -1), ivec2(1, 1), ivec2(-1, 1), ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1)};
+					bool PositionsTest[] = {false, false, false, false, false, false, false, false};
+
+					// Search where is the light in relation to the current tile
+					for(size_t o = 0; o < 8; o++)
+					{
+						const int tc = (x + Positions[o].x) + (y + Positions[o].y) * w;
+						if(tc >= 0 && tc < w * h && pLightsTemp[tc].m_Index == 0 && pTiles[tc].m_Index == 0)
+							PositionsTest[o] = light = true;
+					}
+
+					if(light) // Light founded?
+					{
+						pLightsTemp[c].m_Index = aTileIndexDarkness[DarknessLevel];
+
+						// Do Diffuse..
+						for(int i = 1; i <= 4; i++)
+						{
+							// Don't put shadows in the tiles affected directly by the light.. move in..
+							// By default assumed up-down
+							int tc = x + (y + i) * w;
+							if(PositionsTest[4]) // left-right
+								tc = (x + i) + y * w;
+							else if(PositionsTest[5]) // right-left
+								tc = (x - i) + y * w;
+
+							// Check for correct shadow
+							if(tc < 0 || tc >= w * h || pTiles[tc].m_Index == 0 || aTileIndexDarkness[i] > pLightsTemp[tc].m_Index)
+								continue;
+
+							pLightsTemp[tc].m_Index = aTileIndexDarkness[i];
+						}
+					}
+				}
+			}
+
+		if(DarknessLevel == 0)
+		{
+			// Gloom (Right-Left)
+			for(int y = StartY; y < EndY; y++)
+				for(int x = StartX; x < EndX; x++)
+				{
+					const int c = x + y * w;
+
+					if(pLightsTemp[c].m_Index != 0)
+					{
+						int tcs[2] = {(x - 1) + y * w, x + (y - 1) * w};
+						for(int e = 0; e < 2; e++)
+						{
+							if(tcs[e] < 0 || tcs[e] >= w * h)
+								continue;
+
+							if(pLightsTemp[tcs[e]].m_Index == aTileIndexDarkness[0] && pTiles[c].m_Index == 0 && pTiles[tcs[e]].m_Index == 0)
+							{
+								pLightsTemp[c].m_MustBe0 = 1;
+								pLightsTemp[c].m_Index = aTileIndexDarkness[1];
+								break;
+							}
+							else if(pLightsTemp[tcs[e]].m_Index == aTileIndexDarkness[1] && pTiles[tcs[e]].m_Index == 0)
+							{
+								pLightsTemp[c].m_MustBe0 = 1;
+								pLightsTemp[c].m_Index = aTileIndexDarkness[2];
+								break;
+							}
+							else if(pLightsTemp[tcs[e]].m_Index == aTileIndexDarkness[2] && pTiles[tcs[e]].m_Index == 0)
+							{
+								pLightsTemp[c].m_MustBe0 = 1;
+								pLightsTemp[c].m_Index = aTileIndexDarkness[3];
+								break;
+							}
+							else if(pLightsTemp[tcs[e]].m_Index == aTileIndexDarkness[3] && pTiles[tcs[e]].m_Index == 0)
+							{
+								pLightsTemp[c].m_MustBe0 = 1;
+								pLightsTemp[c].m_Index = aTileIndexDarkness[4];
+								break;
+							}
+						}
+					}
+				}
+
+			// Gloom (Left-Right)
+			for(int y = StartY; y < EndY; y++)
+				for(int x = EndX - 1; x >= StartX; x--)
+				{
+					const int c = x + y * w;
+
+					if(pLightsTemp[c].m_Index != 0)
+					{
+						const int tc = (x + 1) + y * w;
+						if(tc >= 0 && tc < w * h && pLightsTemp[tc].m_Index == aTileIndexDarkness[0] && pTiles[c].m_Index == 0 && pTiles[tc].m_Index == 0 && (pLightsTemp[c].m_MustBe0 != 1 || (aTileIndexDarkness[1] < pLightsTemp[c].m_Index && pLightsTemp[c].m_MustBe0 == 1)))
+						{
+							pLightsTemp[c].m_MustBe0 = 1;
+							pLightsTemp[c].m_Index = aTileIndexDarkness[1];
+						}
+						else if(tc >= 0 && tc < w * h && pLightsTemp[tc].m_Index == aTileIndexDarkness[1] && pTiles[tc].m_Index == 0 && (pLightsTemp[c].m_MustBe0 != 1 || (aTileIndexDarkness[2] < pLightsTemp[c].m_Index && pLightsTemp[c].m_MustBe0 == 1)))
+						{
+							pLightsTemp[c].m_MustBe0 = 1;
+							pLightsTemp[c].m_Index = aTileIndexDarkness[2];
+						}
+						else if(tc >= 0 && tc < w * h && pLightsTemp[tc].m_Index == aTileIndexDarkness[2] && pTiles[tc].m_Index == 0 && (pLightsTemp[c].m_MustBe0 != 1 || (aTileIndexDarkness[3] < pLightsTemp[c].m_Index && pLightsTemp[c].m_MustBe0 == 1)))
+						{
+							pLightsTemp[c].m_MustBe0 = 1;
+							pLightsTemp[c].m_Index = aTileIndexDarkness[3];
+						}
+						else if(tc >= 0 && tc < w * h && pLightsTemp[tc].m_Index == aTileIndexDarkness[3] && pTiles[tc].m_Index == 0 && (pLightsTemp[c].m_MustBe0 != 1 || (aTileIndexDarkness[4] < pLightsTemp[c].m_Index && pLightsTemp[c].m_MustBe0 == 1)))
+						{
+							pLightsTemp[c].m_MustBe0 = 1;
+							pLightsTemp[c].m_Index = aTileIndexDarkness[4];
+						}
+					}
+				}
+		}
+	}
+
+	// Spot Lights & Bright Tiles
+	static int64_t LightTime = time_get();
+	static bool BigSize = false;
+	if(time_get() - LightTime > static_cast<int64_t>(8.5f * time_freq())) // Blink
+	{
+		BigSize = !BigSize;
+		LightTime = time_get();
+	}
+
+	for(int y = StartY; y < EndY; y++)
+		for(int x = StartX; x < EndX; x++)
+		{
+			const int c = x + y * w;
+			const int TileIndex = pTiles[c].m_Index;
+			const CBlockManager::CBlockInfo *pBlockInfo = m_pBlockManager->GetBlockInfo(TileIndex);
+			if(!pBlockInfo)
+				continue;
+
+			if(pBlockInfo->m_LightSize && pBlockInfo->m_LightSize <= 5)
+				pLightsTemp[c].m_Index = aTileIndexDarkness[5 - pBlockInfo->m_LightSize];
+			else if(pBlockInfo->m_LightSize)
+			{
+				const int LightSize = (!BigSize) ? (pBlockInfo->m_LightSize - pBlockInfo->m_LightSize / 3) : pBlockInfo->m_LightSize;
+				for(int e = 0; e <= LightSize; e++)
+				{
+					const int index = 4 - (e * 4) / LightSize;
+					const int ff = (LightSize - e) / 2;
+					for(int i = ff; i >= -ff; i--)
+						for(int o = -ff; o <= ff; o++)
+						{
+							const int tc = std::clamp(x + o, 0, w - 1) + std::clamp(y - i, 0, h - 1) * w;
+							if(aTileIndexDarkness[index] < pLightsTemp[tc].m_Index)
+								pLightsTemp[tc].m_Index = aTileIndexDarkness[index];
+						}
+				}
+
+				pLightsTemp[c].m_Index = 0;
+			}
+		}
+
+	mem_copy(pLights, pLightsTemp, (size_t)sizeof(CTile) * w * h);
 }

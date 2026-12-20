@@ -584,6 +584,25 @@ void CGameClient::OnConnected()
 	m_Menus.RenderLoading(pConnectCaption, pLoadMapContent, 0);
 	m_Layers.Init(Map(), false, true);
 	m_Collision.Init(Layers());
+
+	// MineTee: load block definitions and attach MineTee collision support.
+	// Without MineTee layers in the map this has no effect.
+	{
+		IOHANDLE File = Storage()->OpenFile("blocks.json", IOFLAG_READ, IStorage::TYPE_ALL);
+		if(File)
+		{
+			char *pData = io_read_all_str(File);
+			io_close(File);
+			if(pData)
+			{
+				m_BlockManager.Init(pData, (int)str_length(pData) + 1);
+				free(pData);
+			}
+		}
+		m_Collision.InitMineTee(&m_BlockManager);
+	}
+	//
+
 	m_GameWorld.m_Core.InitSwitchers(m_Collision.m_HighestSwitchNumber);
 	m_GameWorld.m_PredictedEvents.clear();
 	m_RaceHelper.Init(this);

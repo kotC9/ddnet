@@ -266,8 +266,9 @@ public:
 
 	bool Init(const char *pData, int DataSize);
 
+	const CBlockInfo *GetBlockInfo(unsigned char BlockID) const;
 	CBlockInfo *GetBlockInfo(unsigned char BlockID);
-	bool IsFluid(int BlockID, int *pType = nullptr);
+	bool IsFluid(int BlockID, int *pType = nullptr) const;
 };
 
 #endif

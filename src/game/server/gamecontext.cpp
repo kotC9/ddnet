@@ -4,6 +4,7 @@
 
 #include "entities/character.h"
 #include "gamemodes/ddnet.h"
+#include "gamemodes/minetee.h" // MineTee
 #include "gamemodes/mod.h"
 #include "player.h"
 #include "score.h"
@@ -4197,6 +4198,28 @@ void CGameContext::OnInit(const void *pPersistentData)
 
 	m_Layers.Init(Map(), false, false);
 	m_Collision.Init(&m_Layers);
+
+	// MineTee: load block definitions and attach MineTee collision support.
+	// Without MineTee layers in the map this has no effect.
+	{
+		IOHANDLE File = Storage()->OpenFile("blocks.json", IOFLAG_READ, IStorage::TYPE_ALL);
+		if(File)
+		{
+			char *pData = io_read_all_str(File);
+			io_close(File);
+			if(pData)
+			{
+				m_BlockManager.Init(pData, (int)str_length(pData) + 1);
+				free(pData);
+			}
+		}
+		else
+		{
+			dbg_msg("minetee", "failed to open data/blocks.json");
+		}
+		m_Collision.InitMineTee(&m_BlockManager);
+	}
+
 	m_World.Init(&m_Collision, m_aTuningList);
 	m_MapBugs = CMapBugs::Create(Map()->BaseName(), Map()->Size(), Map()->Sha256());
 
@@ -4273,6 +4296,8 @@ void CGameContext::OnInit(const void *pPersistentData)
 
 	if(!str_comp(Config()->m_SvGametype, "mod"))
 		m_pController = new CGameControllerMod(this);
+	else if(!str_comp(Config()->m_SvGametype, "minetee")) // MineTee
+		m_pController = new CGameControllerMineTee(this);
 	else
 		m_pController = new CGameControllerDDNet(this);
 

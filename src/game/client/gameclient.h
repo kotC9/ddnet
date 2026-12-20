@@ -20,6 +20,7 @@
 
 #include <game/client/prediction/gameworld.h>
 #include <game/client/race.h>
+#include <game/block_manager.h> // MineTee
 #include <game/collision.h>
 #include <game/gamecore.h>
 #include <game/layers.h>
@@ -228,6 +229,7 @@ private:
 
 	CLayers m_Layers;
 	CCollision m_Collision;
+	CBlockManager m_BlockManager; // MineTee
 	CUi m_UI;
 	CRaceHelper m_RaceHelper;
 

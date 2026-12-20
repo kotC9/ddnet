@@ -192,7 +192,7 @@ bool CBlockManager::Init(const char *pData, int DataSize)
 	return true;
 }
 
-CBlockManager::CBlockInfo *CBlockManager::GetBlockInfo(unsigned char BlockID)
+const CBlockManager::CBlockInfo *CBlockManager::GetBlockInfo(unsigned char BlockID) const
 {
 	if(BlockID >= 256)
 		return nullptr;
@@ -200,7 +200,12 @@ CBlockManager::CBlockInfo *CBlockManager::GetBlockInfo(unsigned char BlockID)
 	return &m_aBlocks[BlockID];
 }
 
-bool CBlockManager::IsFluid(int BlockID, int *pType)
+CBlockManager::CBlockInfo *CBlockManager::GetBlockInfo(unsigned char BlockID)
+{
+	return const_cast<CBlockManager *>(this)->GetBlockInfo(static_cast<unsigned char>(BlockID));
+}
+
+bool CBlockManager::IsFluid(int BlockID, int *pType) const
 {
 	int ftype = 0;
 	if(BlockID >= CBlockManager::WATER_A && BlockID <= CBlockManager::WATER_D)

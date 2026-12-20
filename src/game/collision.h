@@ -17,6 +17,7 @@ class CSpeedupTile;
 class CSwitchTile;
 class CTuneTile;
 class CDoorTile;
+class CBlockManager; // MineTee
 
 enum
 {
@@ -41,12 +42,12 @@ public:
 	void Unload();
 	void FillAntibot(CAntibotMapData *pMapData) const;
 
-	bool CheckPoint(float x, float y) const { return IsSolid(round_to_int(x), round_to_int(y)); }
-	bool CheckPoint(vec2 Pos) const { return CheckPoint(Pos.x, Pos.y); }
+	bool CheckPoint(float x, float y, bool Nocoll = true) const { return IsSolid(round_to_int(x), round_to_int(y), Nocoll) != 0; } // MineTee: Nocoll
+	bool CheckPoint(vec2 Pos, bool Nocoll = true) const { return CheckPoint(Pos.x, Pos.y, Nocoll); } // MineTee: Nocoll
 	int GetCollisionAt(float x, float y) const { return GetTile(round_to_int(x), round_to_int(y)); }
 	int GetWidth() const { return m_Width; }
 	int GetHeight() const { return m_Height; }
-	int IntersectLine(vec2 Pos0, vec2 Pos1, vec2 *pOutCollision, vec2 *pOutBeforeCollision) const;
+	int IntersectLine(vec2 Pos0, vec2 Pos1, vec2 *pOutCollision, vec2 *pOutBeforeCollision, bool Nocoll = true) const; // MineTee: Nocoll
 	int IntersectLineTeleWeapon(vec2 Pos0, vec2 Pos1, vec2 *pOutCollision, vec2 *pOutBeforeCollision, int *pTeleNr = nullptr) const;
 	int IntersectLineTeleHook(vec2 Pos0, vec2 Pos1, vec2 *pOutCollision, vec2 *pOutBeforeCollision, int *pTeleNr = nullptr) const;
 	void MovePoint(vec2 *pInoutPos, vec2 *pInoutVel, float Elasticity, int *pBounces) const;
@@ -100,7 +101,7 @@ public:
 	int GetSwitchNumber(int Index) const;
 	int GetSwitchDelay(int Index) const;
 
-	int IsSolid(int x, int y) const;
+	int IsSolid(int x, int y, bool Nocoll = true) const; // MineTee: Nocoll
 	bool IsThrough(int x, int y, int OffsetX, int OffsetY, vec2 Pos0, vec2 Pos1) const;
 	bool IsHookBlocker(int x, int y, vec2 Pos0, vec2 Pos1) const;
 	int IsWallJump(int Index) const;
@@ -146,6 +147,21 @@ public:
 	const std::vector<vec2> &TeleCheckOuts(int Number) { return m_TeleCheckOuts[Number]; }
 	const std::vector<vec2> &TeleOthers(int Number) { return m_TeleOthers[Number]; }
 
+	// MineTee
+
+	// Attach the block manager and the MineTee tile layer (mt-break); must be
+	// called right after Init() when running on a MineTee server/client.
+	void InitMineTee(CBlockManager *pBlockManager);
+	CBlockManager *BlockManager() const { return m_pBlockManager; }
+	bool IsBlockNear(int BlockID, ivec2 MapPos, int Radius) const;
+	bool ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved, bool Limited = true, bool Regen = true);
+	void RegenerateSkip(CTile *pTiles, int Width, int Height, ivec2 Pos, bool Delete);
+	int GetMineTeeTileIndexAt(vec2 Pos) const;
+	CTile *GetMineTeeTileAt(vec2 Pos) const;
+	void UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX1, float ScreenY1, int DarknessLevel);
+
+	//
+
 private:
 	CLayers *m_pLayers;
 
@@ -169,6 +185,11 @@ private:
 	// TILE_TELEINEVIL, TILE_TELECHECK, TILE_TELECHECKIN, TILE_TELECHECKINEVIL, TILE_TELEINHOOK
 	std::map<int, std::vector<vec2>> m_TeleOthers;
 	bool m_HasHookTeleIns;
+
+	// MineTee
+	CBlockManager *m_pBlockManager;
+	CTile *m_pMineTeeTiles;
+	//
 };
 
 void ThroughOffset(vec2 Pos0, vec2 Pos1, int *pOffsetX, int *pOffsetY);

@@ -15,6 +15,7 @@
 
 #include <generated/protocol.h>
 
+#include <game/block_manager.h> // MineTee
 #include <game/collision.h>
 #include <game/layers.h>
 #include <game/mapbugs.h>
@@ -123,6 +124,7 @@ class CGameContext : public IGameServer
 	std::unique_ptr<IMap> m_pMap;
 	CLayers m_Layers;
 	CCollision m_Collision;
+	CBlockManager m_BlockManager; // MineTee
 	protocol7::CNetObjHandler m_NetObjHandler7;
 	CNetObjHandler m_NetObjHandler;
 	CTuningParams m_aTuningList[TuneZone::NUM];
@@ -207,6 +209,7 @@ public:
 	IMap *Map() override { return m_pMap.get(); }
 	const IMap *Map() const override { return m_pMap.get(); }
 	CCollision *Collision() { return &m_Collision; }
+	CBlockManager *BlockManager() { return &m_BlockManager; } // MineTee
 	CTuningParams *GlobalTuning() { return &m_aTuningList[0]; }
 	CTuningParams *TuningList() { return m_aTuningList; }
 	IAntibot *Antibot() { return m_pAntibot; }

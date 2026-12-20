@@ -3176,6 +3176,7 @@ if(SERVER)
     gamecontroller.cpp
     gamecontroller.h
     gamemodes/ddnet.cpp
+    gamemodes/minetee.cpp
     gamemodes/ddnet.h
     gamemodes/mod.cpp
     gamemodes/mod.h
