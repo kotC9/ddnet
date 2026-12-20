@@ -57,6 +57,7 @@
 #include "components/mapsounds.h"
 #include "components/menu_background.h"
 #include "components/menus.h"
+#include "components/mineteefx.h"
 #include "components/modalcell.h"
 #include "components/motd.h"
 #include "components/multiview.h"
@@ -164,6 +165,7 @@ public:
 	CBinds m_Binds;
 	CKeyBinder m_KeyBinder;
 	CParticles m_Particles;
+	CMineTeeFx m_MineTeeFx; // MineTee: tombstones and block rubble
 	CMenus m_Menus;
 	CSkins m_Skins;
 	CSkins7 m_Skins7;

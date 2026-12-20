@@ -148,6 +148,7 @@ void CGameClient::OnConsoleInit()
 					      &m_NamePlates,
 					      &m_Particles.m_RenderExtra,
 					      &m_Particles.m_RenderGeneral,
+					      &m_MineTeeFx, // MineTee: render tombstones and block rubble
 					      &m_FreezeBars,
 					      &m_DamageInd,
 					      &m_Hud,
@@ -1561,6 +1562,16 @@ void CGameClient::ProcessEvents()
 		{
 			const CNetEvent_Death *pEvent = (const CNetEvent_Death *)Item.m_pData;
 			m_Effects.PlayerDeath(vec2(pEvent->m_X, pEvent->m_Y), pEvent->m_ClientId, Alpha);
+		}
+		else if(Item.m_Type == NETEVENTTYPE_TOMBSTONE) // MineTee
+		{
+			const CNetEvent_Tombstone *pEvent = (const CNetEvent_Tombstone *)Item.m_pData;
+			m_MineTeeFx.AddTombstone(vec2(pEvent->m_X, pEvent->m_Y));
+		}
+		else if(Item.m_Type == NETEVENTTYPE_BLOCKRUBBLE) // MineTee
+		{
+			const CNetEvent_BlockRubble *pEvent = (const CNetEvent_BlockRubble *)Item.m_pData;
+			m_MineTeeFx.AddBlockRubble(vec2(pEvent->m_X, pEvent->m_Y), pEvent->m_BlockId);
 		}
 		else if(Item.m_Type == NETEVENTTYPE_SOUNDWORLD)
 		{
@@ -4416,6 +4427,9 @@ void CGameClient::ConSetAim(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameClient *pClient = (CGameClient *)pUserData;
 	pClient->m_Controls.m_aMousePos[g_Config.m_ClDummy] = vec2(pResult->GetInteger(0), pResult->GetInteger(1));
+	// MineTee: keep the aim applied across ticks/resets until the mouse moves
+	pClient->m_Controls.m_TestAimPos = vec2(pResult->GetInteger(0), pResult->GetInteger(1));
+	pClient->m_Controls.m_TestAimActive = true;
 }
 
 void CGameClient::ConSetCellPos(IConsole::IResult *pResult, void *pUserData)

@@ -3,6 +3,7 @@
 #include "minetee.h"
 
 #include <base/io.h>
+#include <base/log.h>
 #include <base/math.h>
 #include <base/mem.h>
 #include <base/str.h>
@@ -21,6 +22,7 @@
 #include <game/mapitems.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstdlib>
 
 CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
@@ -198,13 +200,14 @@ void CGameControllerMineTee::OnCharacterSpawn(class CCharacter *pChr)
 	IGameController::OnCharacterSpawn(pChr);
 
 	// MineTee: starter weapons in the inventory (like the original MineTee);
-	// the hammer keeps -1 (unlimited in spirit, clamped to 0 by GiveItem) and
-	// the gun gets 10 rounds. The gun cell becomes the active one.
-	pChr->GiveItem(WEAPON_HAMMER, -1);
+	// the hammer gets 255 durability like the original server and the gun 10
+	// rounds. The hammer cell becomes the active one, so the player can dig
+	// right away.
+	pChr->GiveItem(WEAPON_HAMMER, 255);
 	pChr->GiveItem(WEAPON_GUN, 10);
-	CCellData *pGunCell = pChr->InInventory(WEAPON_GUN);
-	if(pGunCell && pGunCell >= pChr->m_FastInventory && pGunCell < pChr->m_FastInventory + NUM_CELLS_LINE)
-		pChr->SetInventoryItem((int)(pGunCell - pChr->m_FastInventory));
+	CCellData *pHammerCell = pChr->InInventory(WEAPON_HAMMER);
+	if(pHammerCell && pHammerCell >= pChr->m_FastInventory && pHammerCell < pChr->m_FastInventory + NUM_CELLS_LINE)
+		pChr->SetInventoryItem((int)(pHammerCell - pChr->m_FastInventory));
 
 	// MineTee: sync the food level and restart the hunger timers
 	const int ClientID = pChr->GetPlayer()->GetCid();
@@ -350,6 +353,7 @@ void CGameControllerMineTee::OnPlayerPutBlock(int ClientID, ivec2 TilePos, int B
 
 void CGameControllerMineTee::OnPlayerDestroyBlock(int ClientID, ivec2 TilePos)
 {
+	log_info("minetee", "destroy block at %d,%d", TilePos.x, TilePos.y);
 	const vec2 WorldTilePos = vec2(TilePos.x * 32.0f + 16.0f, TilePos.y * 32.0f + 16.0f);
 	CTile *pTile = GameServer()->Collision()->GetMineTeeTileAt(WorldTilePos);
 	if(!pTile)
@@ -988,6 +992,51 @@ bool CGameControllerMineTee::OnChat(int ClientId, int Team, const char *pMsg)
 	{
 		DoEat(ClientId);
 		return false; // the command was handled, don't run it as a console command
+	}
+
+	// MineTee test aid: "/starve [food]" sets the food of every player
+	// (default 0, which starts the starvation loop immediately) so effects
+	// like the tombstone and the mining tests can run in a stable state
+	if(pCmd && str_comp_nocase(pCmd, "/starve") == 0)
+	{
+		char *pArg = strtok(nullptr, " \n\t");
+		int Food = pArg ? atoi(pArg) : 0;
+		Food = std::clamp(Food, 0, MINETEE_FOOD_MAX);
+		for(int i = 0; i < MAX_CLIENTS; i++)
+		{
+			m_aFood[i] = Food;
+			m_aLastStarveTick[i] = Server()->Tick();
+			SendFood(i);
+		}
+		return false;
+	}
+
+	// MineTee test aid: "/tp <tiles>" teleports the player <tiles> tiles to the
+	// right of the map spawn, on top of the first solid tile, outside the
+	// protected spawn zone, so the mining tests can run
+	if(pCmd && str_comp_nocase(pCmd, "/tp") == 0)
+	{
+		CCharacter *pChar = GameServer()->GetPlayerChar(ClientId);
+		if(pChar)
+		{
+			char *pArg = strtok(nullptr, " \n\t");
+			const int Tiles = pArg ? atoi(pArg) : 40;
+			// find the first solid tile in the column and stand on top of it
+			const int Tx = (int)((m_MapSpawn.x + Tiles * 32.0f) / 32.0f);
+			int Ty = (int)(m_MapSpawn.y / 32.0f);
+			const int Height = GameServer()->Layers()->MineTeeLayer()->m_Height;
+			while(Ty < Height && !GameServer()->Collision()->IsSolid(Tx * 32 + 16, Ty * 32 + 16, true))
+				Ty++;
+			if(Ty >= Height)
+				Ty = (int)(m_MapSpawn.y / 32.0f);
+			vec2 Pos(Tx * 32.0f + 16.0f, Ty * 32.0f - 29.0f);
+			CCharacterCore NewCore = pChar->GetCore();
+			NewCore.m_Pos = Pos;
+			NewCore.m_Vel = vec2(0.0f, 0.0f);
+			pChar->SetCore(NewCore);
+			log_info("minetee", "tp player %d to %f,%f", ClientId, Pos.x, Pos.y);
+		}
+		return false;
 	}
 
 	// "/text <text>" changes the text of the sign the player is looking at.

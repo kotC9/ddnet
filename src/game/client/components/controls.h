@@ -30,6 +30,12 @@ public:
 	vec2 m_aMousePosOnAction[NUM_DUMMIES];
 	vec2 m_aTargetPos[NUM_DUMMIES];
 
+	// MineTee: testing aid — while active, the aim set by the set_aim command
+	// is re-applied every tick (the mouse cannot deliver relative motion in
+	// headless environments). Deactivated by real mouse movement.
+	vec2 m_TestAimPos;
+	bool m_TestAimActive;
+
 	EMouseInputType m_aMouseInputType[NUM_DUMMIES];
 
 	int m_aAmmoCount[NUM_WEAPONS];

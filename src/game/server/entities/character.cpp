@@ -1027,7 +1027,9 @@ void CCharacter::MineTeeFireWeapon()
 		if(Collision()->IntersectLine(ProjStartPos, ProjStartPos + Direction * 80.0f, &ColTilePos, nullptr, false))
 		{
 			vec2 FinishPosPost = ColTilePos + Direction * 8.0f;
-			if(Collision()->CheckPoint(FinishPosPost))
+			// MineTee: Nocoll=false so that non-solid blocks (flowers, roses)
+			// can be mined just like in the original MineTee
+			if(Collision()->CheckPoint(FinishPosPost, false))
 			{
 				CTile *pBlockTile = Collision()->GetMineTeeTileAt(FinishPosPost);
 				if(pBlockTile)

@@ -30,6 +30,8 @@ CControls::CControls()
 	std::fill(std::begin(m_aMousePosOnAction), std::end(m_aMousePosOnAction), vec2(0.0f, 0.0f));
 	std::fill(std::begin(m_aTargetPos), std::end(m_aTargetPos), vec2(0.0f, 0.0f));
 	std::fill(std::begin(m_aMouseInputType), std::end(m_aMouseInputType), EMouseInputType::ABSOLUTE);
+	m_TestAimPos = vec2(0.0f, 0.0f);
+	m_TestAimActive = false;
 }
 
 void CControls::OnReset()
@@ -248,6 +250,10 @@ void CControls::OnMessage(int Msg, void *pRawMsg)
 
 int CControls::SnapInput(int *pData)
 {
+	// MineTee: keep the scripted aim applied (see m_TestAimActive)
+	if(m_TestAimActive)
+		m_aMousePos[g_Config.m_ClDummy] = m_TestAimPos;
+
 	// update player state
 	if(GameClient()->m_Chat.IsActive())
 		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags = PLAYERFLAG_CHATTING;
@@ -488,6 +494,7 @@ bool CControls::OnCursorMove(float x, float y, IInput::ECursorType CursorType)
 
 	m_aMousePos[g_Config.m_ClDummy] += vec2(x, y) * Factor;
 	GameClient()->m_Controls.m_aMouseInputType[g_Config.m_ClDummy] = CControls::EMouseInputType::RELATIVE;
+	m_TestAimActive = false; // MineTee: real mouse movement takes over
 	ClampMousePos();
 	return true;
 }

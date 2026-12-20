@@ -2683,6 +2683,8 @@ if(CLIENT)
     components/effects.h
     components/emoticon.cpp
     components/emoticon.h
+    components/mineteefx.cpp
+    components/mineteefx.h
     components/modalcell.cpp
     components/modalcell.h
     components/envelope_state.cpp
