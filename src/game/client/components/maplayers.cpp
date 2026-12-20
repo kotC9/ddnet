@@ -73,4 +73,64 @@ void CMapLayers::OnRender()
 	m_Params.m_DebugRenderTileClips = g_Config.m_DbgRenderTileClips;
 
 	m_MapRenderer.Render(m_Params);
+
+	// MineTee: update the tile lighting (mt-light layer) for the current view
+	if(m_pLayers && m_pLayers->MineTeeLayer())
+		UpdateMineTeeLights();
+	//
+}
+
+// MineTee: the darkness overlay is rendered from the mt-light layer, whose
+// tile indices select the darkness sprites in the MineTee tileset. The light
+// level follows the day/night cycle over the server round time (300 seconds
+// per full cycle, like the tuning default in the original MineTee).
+void CMapLayers::UpdateMineTeeLights()
+{
+	static int s_LastTick = -1;
+
+	const int CurTick = Client()->GameTick(g_Config.m_ClDummy);
+	if(CurTick == s_LastTick)
+		return;
+	s_LastTick = CurTick;
+
+	CGameClient *pClient = GameClient();
+
+	float Time = 0.0f;
+	if(pClient->m_Snap.m_pGameInfoObj)
+		Time = (CurTick - pClient->m_Snap.m_pGameInfoObj->m_RoundStartTick) / (float)Client()->GameTickSpeed();
+
+	const int DayNightDuration = 300;
+	const int TimeOfDay = ((int)Time % DayNightDuration + DayNightDuration) % DayNightDuration;
+	const float Tt = (float)TimeOfDay / (float)DayNightDuration;
+
+	int LightLevel = 0;
+	if(TimeOfDay < DayNightDuration / 2)
+	{
+		// day, with a short dawn transition after the day starts
+		if(Tt < 0.01f)
+			LightLevel = 4;
+		else if(Tt < 0.02f)
+			LightLevel = 3;
+		else if(Tt < 0.03f)
+			LightLevel = 2;
+		else if(Tt < 0.04f)
+			LightLevel = 1;
+	}
+	else
+	{
+		// night, with a short dusk transition after the night starts
+		if(Tt < 0.51f)
+			LightLevel = 0;
+		else if(Tt < 0.52f)
+			LightLevel = 1;
+		else if(Tt < 0.53f)
+			LightLevel = 2;
+		else if(Tt < 0.54f)
+			LightLevel = 3;
+		else
+			LightLevel = 4;
+	}
+
+	const CScreenRect Screen = Graphics()->GetScreen();
+	pClient->Collision()->UpdateLayerLights(Screen.m_TopLeft.x, Screen.m_TopLeft.y, Screen.m_BottomRight.x, Screen.m_BottomRight.y, LightLevel);
 }

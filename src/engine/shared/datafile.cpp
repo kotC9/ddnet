@@ -1403,7 +1403,7 @@ bool CDataFileWriter::CreateEmptyMineTeeMap(class IStorage *pStorage, const char
 		CMapItemImage Item;
 		Item.m_Version = 1;
 		Item.m_Width = 1024;
-		Item.m_Height = 512;
+		Item.m_Height = 1024;
 		Item.m_External = 1;
 		Item.m_ImageName = AddDataString("minetee");
 		Item.m_ImageData = -1;

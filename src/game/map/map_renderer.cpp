@@ -5,6 +5,7 @@
 
 #include <engine/graphics.h>
 
+#include <game/layers.h> // MineTee
 #include <game/map/envelope_manager.h>
 
 const int LAYER_DEFAULT_TILESET = -1;
@@ -50,6 +51,13 @@ void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImag
 			CMapItemLayer *pLayer = pLayers->GetLayer(pGroup->m_StartLayer + LayerId);
 			int LayerType = GetLayerType(pLayer);
 			PassedGameLayer |= LayerType == LAYER_GAME;
+
+			// MineTee: the game layer only mirrors the blocks for the vanilla
+			// collision code; the visible blocks are rendered from the mt-break
+			// layer (like in the original MineTee, which never drew the game layer).
+			if(LayerType == LAYER_GAME && pLayers->MineTeeLayer())
+				continue;
+			//
 
 			if(Type == ERenderType::RENDERTYPE_BACKGROUND_FORCE || Type == ERenderType::RENDERTYPE_BACKGROUND)
 			{

@@ -35,6 +35,7 @@ public:
 	CEnvelopeState &EnvEvaluator() { return m_EnvEvaluator; }
 
 private:
+	void UpdateMineTeeLights(); // MineTee
 	CRenderLayerParams m_Params;
 	CMapRenderer m_MapRenderer;
 	CEnvelopeState m_EnvEvaluator;
