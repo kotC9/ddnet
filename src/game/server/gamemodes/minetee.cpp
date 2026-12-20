@@ -113,6 +113,14 @@ bool CGameControllerMineTee::CanSpawn(int Team, vec2 *pOutPos, int ClientId)
 		return true;
 	}
 
+	// MineTee: the generated world has no team spawns, everyone spawns at the
+	// map spawn point found during world generation
+	if(m_MapSpawn.x != 0.0f || m_MapSpawn.y != 0.0f)
+	{
+		*pOutPos = m_MapSpawn;
+		return true;
+	}
+
 	return IGameController::CanSpawn(Team, pOutPos, ClientId);
 }
 
