@@ -391,7 +391,8 @@ class NetEventEx(NetEvent):
 
 class NetMessageEx(NetMessage):
 	def __init__(self, name, ex, variables, teehistorian=True):
-		NetMessage.__init__(self, name, variables, ex=ex)
+		# MineTee: forward the teehistorian flag (was dropped before)
+		NetMessage.__init__(self, name, variables, ex=ex, teehistorian=teehistorian)
 
 
 class NetVariable:

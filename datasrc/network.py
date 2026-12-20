@@ -2,7 +2,7 @@ from datatypes import Enum, Flags, NetArray, NetBool, NetEvent, NetEventEx, NetI
 from datatypes import NetMessage, NetMessageEx, NetObject, NetObjectEx, NetString, NetStringHalfStrict, NetStringStrict, NetTick, NetTickStrict
 
 Emotes = ["NORMAL", "PAIN", "HAPPY", "SURPRISE", "ANGRY", "BLINK"]
-PlayerFlags = ["PLAYING", "IN_MENU", "CHATTING", "SCOREBOARD", "AIM", "SPEC_CAM", "INPUT_ABSOLUTE", "INPUT_MANUAL"]
+PlayerFlags = ["PLAYING", "IN_MENU", "CHATTING", "SCOREBOARD", "AIM", "SPEC_CAM", "INPUT_ABSOLUTE", "INPUT_MANUAL", "ACTIVE"] # MineTee: last flag added by MineTee
 GameFlags = ["TEAMS", "FLAGS"]
 GameStateFlags = ["GAMEOVER", "SUDDENDEATH", "PAUSED", "RACETIME"]
 CharacterFlags = ["SOLO", "JETPACK", "COLLISION_DISABLED", "ENDLESS_HOOK", "ENDLESS_JUMP", "SUPER",
@@ -49,7 +49,7 @@ SaveStates = ["PENDING", "DONE", "FALLBACKFILE", "WARNING", "ERROR"]
 
 Emoticons = ["OOP", "EXCLAMATION", "HEARTS", "DROP", "DOTDOT", "MUSIC", "SORRY", "GHOST", "SUSHI", "SPLATTEE", "DEVILTEE", "ZOMG", "ZZZ", "WTF", "EYES", "QUESTION"]
 
-Powerups = ["HEALTH", "ARMOR", "WEAPON", "NINJA", "ARMOR_SHOTGUN", "ARMOR_GRENADE", "ARMOR_NINJA", "ARMOR_LASER", "FREEZE"]
+Powerups = ["HEALTH", "ARMOR", "WEAPON", "NINJA", "ARMOR_SHOTGUN", "ARMOR_GRENADE", "ARMOR_NINJA", "ARMOR_LASER", "FREEZE", "BLOCK", "FOOD", "DROPITEM"] # MineTee: last three added by MineTee
 Authed = ["NO", "HELPER", "MOD", "ADMIN"]
 EntityClasses = ["PROJECTILE", "DOOR", "DRAGGER_WEAK", "DRAGGER_NORMAL", "DRAGGER_STRONG", "GUN_NORMAL", "GUN_EXPLOSIVE", "GUN_FREEZE", "GUN_UNFREEZE", "LIGHT", "PICKUP"]
 Teams = ["ALL", "SPECTATORS", "RED", "BLUE", "WHISPER_SEND", "WHISPER_RECV"]
@@ -67,6 +67,22 @@ enum
 	FLAG_MISSING=-3,
 	FLAG_ATSTAND,
 	FLAG_TAKEN,
+};
+
+enum
+{
+	FOOD_COW=0,
+	FOOD_PIG,
+};
+
+enum
+{
+	CELLS_NONE=0,
+	CELLS_CHEST,
+	CELLS_INVENTORY,
+	CELLS_CRAFT_TABLE,
+
+	NUM_CELLS_LINE=9,
 };
 
 enum
@@ -124,6 +140,11 @@ Objects = [
 		NetIntAny("m_WantedWeapon"),
 		NetIntAny("m_NextWeapon"),
 		NetIntAny("m_PrevWeapon"),
+
+		# MineTee: inventory selection
+		NetIntAny("m_WantedInventoryItem"),
+		NetIntAny("m_NextInventoryItem"),
+		NetIntAny("m_PrevInventoryItem"),
 	]),
 
 	NetObject("Projectile", [
@@ -209,7 +230,7 @@ Objects = [
 		# -1 is infinite ammo
 		NetIntRange("m_AmmoCount", -1, 10),
 		# -1 means "no weapon"
-		NetIntRange("m_Weapon", -1, 'NUM_WEAPONS-1'),
+		NetIntRange("m_Weapon", -1, 'NUM_WEAPONS+255'), # MineTee: upper bound extended for blocks
 		NetIntRange("m_Emote", 0, len(Emotes)),
 		NetIntRange("m_AttackTick", 0, 'max_int'),
 	]),
@@ -335,6 +356,13 @@ Objects = [
 		NetIntRange("m_NumSpectators", 0, 'max_int'),
 	]),
 
+	# MineTee: player inventory (9 slots), ammo per slot and selected slot
+	NetObjectEx("Inventory", "inventory@netobj.minetee.org", [
+		NetArray(NetIntRange("m_aItems", 0, 'NUM_WEAPONS+255'), 9),
+		NetArray(NetIntRange("m_aAmmo", 0, 255), 9),
+		NetIntRange("m_Selected", 0, 8),
+	]),
+
 	## Events
 
 	NetEvent("Common", [
@@ -403,6 +431,13 @@ Objects = [
 	NetEventEx("MapSoundWorld:Common", "map-sound-world@netevent.ddnet.org", [
 		NetIntAny("m_SoundId"),
 	]),
+
+	# MineTee
+	NetEventEx("Tombstone:Common", "tombstone@netevent.minetee.org", []),
+
+	NetEventEx("BlockRubble:Common", "block-rubble@netevent.minetee.org", [
+		NetIntRange("m_BlockId", 0, 255),
+	]),
 ]
 
 Messages = [
@@ -425,7 +460,7 @@ Messages = [
 	NetMessage("Sv_KillMsg", [
 		NetIntRange("m_Killer", 0, 'MAX_CLIENTS-1'),
 		NetIntRange("m_Victim", 0, 'MAX_CLIENTS-1'),
-		NetIntRange("m_Weapon", 'WEAPON_GAME', 'NUM_WEAPONS-1'),
+		NetIntRange("m_Weapon", 'WEAPON_GAME', 'NUM_WEAPONS+255'), # MineTee: upper bound extended for blocks
 		NetIntAny("m_ModeSpecial"),
 	]),
 
@@ -438,7 +473,7 @@ Messages = [
 	NetMessage("Sv_ReadyToEnter", []),
 
 	NetMessage("Sv_WeaponPickup", [
-		NetIntRange("m_Weapon", 0, 'NUM_WEAPONS-1'),
+		NetIntRange("m_Weapon", 0, 'NUM_WEAPONS+255'), # MineTee: upper bound extended for blocks
 	]),
 
 	NetMessage("Sv_Emoticon", [
@@ -672,4 +707,25 @@ Messages = [
 	NetMessageEx("Sv_MapInfo", "map-info@netmsg.ddnet.org", [
 		NetString("m_pDescription"),
 	]),
+
+	## MineTee messages (append here)
+
+	NetMessageEx("Sv_TileModif", "tile-modif@netmsg.minetee.org", [
+		NetIntAny("m_X"),
+		NetIntAny("m_Y"),
+		NetIntAny("m_Group"),
+		NetIntAny("m_Layer"),
+		NetIntRange("m_Index", 0, 255),
+		NetIntAny("m_Flags"),
+		NetIntAny("m_Reserved"),
+	]),
+
+	NetMessageEx("Cl_DropItemInventary", "drop-item-inventary@netmsg.minetee.org", [
+		NetIntRange("m_Index", 0, 'NUM_CELLS_LINE-1'),
+	], teehistorian=False),
+
+	NetMessageEx("Cl_MTInput", "mt-input@netmsg.minetee.org", [
+		NetIntRange("m_ActiveBlock", 0, 1),
+		NetIntRange("m_OpenInventory", 0, 1),
+	], teehistorian=False),
 ]
