@@ -13,6 +13,7 @@
 #include <engine/client/enums.h>
 #include <engine/console.h>
 #include <engine/shared/config.h>
+#include <engine/shared/network.h> // MineTee (CCellData)
 #include <engine/shared/snapshot.h>
 
 #include <generated/protocol7.h>
@@ -199,6 +200,18 @@ public:
 	CGhost m_Ghost;
 	CLocalServer m_LocalServer;
 
+	// MineTee
+	void SendMTInput(bool ActiveBlock, bool OpenInventory);
+	void SendDropItem(int Index);
+	void SendMoveCell(int From, int To, int Qty);
+	void SendClientRelease();
+	void SetLatestCells(CCellData *pData, int Num, int CellsType); // takes ownership of pData
+	const CCellData *GetLatestCells(int *pNum, int *pCellsType);
+	int AddExtraProjectile(const CNetObj_Projectile *pProj);
+	const CNetObj_Projectile *GetExtraProjectiles(int *pNum);
+	void ResetMineTeeState();
+	//
+
 private:
 	std::vector<class CComponent *> m_vpAll;
 	std::vector<class CComponent *> m_vpInput;
@@ -230,6 +243,12 @@ private:
 	CLayers m_Layers;
 	CCollision m_Collision;
 	CBlockManager m_BlockManager; // MineTee
+	CCellData *m_apLatestCells = nullptr; // MineTee: last Sv_CellData payload received
+	int m_NumLatestCells = 0; // MineTee
+	int m_LatestCellsType = 0; // MineTee
+	enum { MAX_EXTRA_PROJECTILES = 32 }; // MineTee
+	CNetObj_Projectile m_aExtraProjectiles[MAX_EXTRA_PROJECTILES]; // MineTee: fired projectiles not yet in a snapshot
+	int m_NumExtraProjectiles = 0; // MineTee
 	CUi m_UI;
 	CRaceHelper m_RaceHelper;
 
@@ -266,6 +285,9 @@ private:
 	static void ConTuneParam(IConsole::IResult *pResult, void *pUserData);
 	static void ConTuneZone(IConsole::IResult *pResult, void *pUserData);
 	static void ConMapbug(IConsole::IResult *pResult, void *pUserData);
+	static void ConDropItem(IConsole::IResult *pResult, void *pUserData); // MineTee
+	static void ConActiveBlock(IConsole::IResult *pResult, void *pUserData); // MineTee
+	static void ConOpenInventory(IConsole::IResult *pResult, void *pUserData); // MineTee
 
 	static void ConchainMenuMap(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 

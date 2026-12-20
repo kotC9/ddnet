@@ -309,6 +309,12 @@ void CBinds::SetDefaults()
 	Bind(KEY_Q, "say /spec");
 	Bind(KEY_P, "say /pause");
 
+	// MineTee: inventory/active-block/drop keys (the 'i' bind replaces the
+	// ddnet chat-command macro above, like in the original MineTee)
+	Bind(KEY_I, "open_inventory");
+	Bind(KEY_E, "active_block");
+	Bind(KEY_G, "drop");
+
 	g_Config.m_ClDDRaceBindsSet = 0;
 	SetDDRaceBinds(false);
 }

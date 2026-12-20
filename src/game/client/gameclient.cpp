@@ -200,6 +200,12 @@ void CGameClient::OnConsoleInit()
 	Console()->Register("tune_zone", "i[zone] s[tuning] f[value]", CFGFLAG_GAME, ConTuneZone, this, "Tune in zone a variable to value");
 	Console()->Register("mapbug", "s[mapbug]", CFGFLAG_GAME, ConMapbug, this, "Enable map compatibility mode using the specified bug (example: grenade-doubleexplosion@ddnet.tw)");
 
+	// MineTee
+	Console()->Register("drop", "?i", CFGFLAG_CLIENT, ConDropItem, this, "Drop the selected inventory item, or the item with the given id");
+	Console()->Register("active_block", "", CFGFLAG_CLIENT, ConActiveBlock, this, "Activate the block the player is looking at");
+	Console()->Register("open_inventory", "", CFGFLAG_CLIENT, ConOpenInventory, this, "Open the inventory");
+	//
+
 	for(auto &pComponent : m_vpAll)
 		pComponent->OnInterfacesInit(this);
 
@@ -733,6 +739,8 @@ void CGameClient::OnReset()
 	m_CursorInfo.m_CursorOwnerId = -1;
 	m_CursorInfo.m_NumSamples = 0;
 
+	ResetMineTeeState(); // MineTee
+
 	for(auto &pComponent : m_vpAll)
 		pComponent->OnReset();
 	Ui()->OnReset();
@@ -1150,6 +1158,62 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 	// TODO: this should be done smarter
 	for(auto &pComponent : m_vpAll)
 		pComponent->OnMessage(MsgId, pRawMsg);
+
+	// MineTee
+	if(MsgId == NETMSGTYPE_SV_TILEMODIF)
+	{
+		const CNetMsg_Sv_TileModif *pMsg = static_cast<const CNetMsg_Sv_TileModif *>(pRawMsg);
+		m_Collision.ModifTile(ivec2(pMsg->m_X, pMsg->m_Y), pMsg->m_Group, pMsg->m_Layer, pMsg->m_Index, pMsg->m_Flags, pMsg->m_Reserved);
+		return;
+	}
+	else if(MsgId == NETMSGTYPE_SV_CELLDATA)
+	{
+		// the payload is packed manually: cells type + count + CCellData pairs
+		const int CellsType = pUnpacker->GetInt();
+		const int Num = pUnpacker->GetInt();
+		if(pUnpacker->Error() || Num < 0 || Num > 64)
+			return;
+
+		CCellData *pData = nullptr;
+		if(Num > 0)
+		{
+			pData = (CCellData *)malloc(sizeof(CCellData) * (size_t)Num);
+			for(int i = 0; i < Num; i++)
+			{
+				pData[i].m_ItemId = (unsigned char)pUnpacker->GetInt();
+				pData[i].m_Amount = (unsigned char)pUnpacker->GetInt();
+			}
+			if(pUnpacker->Error())
+			{
+				free(pData);
+				return;
+			}
+		}
+		SetLatestCells(pData, Num, CellsType);
+		return;
+	}
+	else if(MsgId == NETMSGTYPE_SV_EXTRAPROJECTILE)
+	{
+		// the payload is packed manually: count + CNetObj_Projectile blocks
+		const int Num = pUnpacker->GetInt();
+		for(int k = 0; k < Num; k++)
+		{
+			CNetObj_Projectile Proj;
+			for(unsigned i = 0; i < sizeof(CNetObj_Projectile) / sizeof(int); i++)
+				((int *)&Proj)[i] = pUnpacker->GetInt();
+			if(pUnpacker->Error())
+				return;
+			AddExtraProjectile(&Proj);
+		}
+		return;
+	}
+	else if(MsgId == NETMSGTYPE_SV_RELEASE)
+	{
+		// the server released the active block (e.g. the character died);
+		// the UI state is reset together with the next snapshot
+		return;
+	}
+	//
 
 	if(MsgId == NETMSGTYPE_SV_READYTOENTER)
 	{
@@ -4314,6 +4378,96 @@ void CGameClient::ConMapbug(IConsole::IResult *pResult, void *pUserData)
 		dbg_assert_failed("unreachable");
 	}
 }
+
+// MineTee
+void CGameClient::ConDropItem(IConsole::IResult *pResult, void *pUserData)
+{
+	int ItemID = -1;
+	if(pResult->NumArguments() > 0)
+		ItemID = pResult->GetInteger(0);
+
+	((CGameClient *)pUserData)->SendDropItem(ItemID);
+}
+
+void CGameClient::ConActiveBlock(IConsole::IResult *pResult, void *pUserData)
+{
+	((CGameClient *)pUserData)->SendMTInput(true, false);
+}
+
+void CGameClient::ConOpenInventory(IConsole::IResult *pResult, void *pUserData)
+{
+	((CGameClient *)pUserData)->SendMTInput(false, true);
+}
+
+void CGameClient::SendMTInput(bool ActiveBlock, bool OpenInventory)
+{
+	CNetMsg_Cl_MTInput Msg;
+	Msg.m_ActiveBlock = ActiveBlock ? 1 : 0;
+	Msg.m_OpenInventory = OpenInventory ? 1 : 0;
+	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH);
+}
+
+void CGameClient::SendDropItem(int Index)
+{
+	CNetMsg_Cl_DropItemInventary Msg;
+	Msg.m_Index = Index;
+	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH);
+}
+
+void CGameClient::SendMoveCell(int From, int To, int Qty)
+{
+	CNetMsg_Cl_Cells Msg;
+	Msg.m_From = From;
+	Msg.m_To = To;
+	Msg.m_Qty = Qty;
+	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH);
+}
+
+void CGameClient::SendClientRelease()
+{
+	CNetMsg_Cl_Release Msg;
+	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH);
+}
+
+void CGameClient::SetLatestCells(CCellData *pData, int Num, int CellsType)
+{
+	free(m_apLatestCells);
+	m_apLatestCells = pData;
+	m_NumLatestCells = Num;
+	m_LatestCellsType = CellsType;
+}
+
+const CCellData *CGameClient::GetLatestCells(int *pNum, int *pCellsType)
+{
+	*pNum = m_NumLatestCells;
+	*pCellsType = m_LatestCellsType;
+	return m_apLatestCells;
+}
+
+int CGameClient::AddExtraProjectile(const CNetObj_Projectile *pProj)
+{
+	if(m_NumExtraProjectiles >= MAX_EXTRA_PROJECTILES)
+		return -1;
+
+	m_aExtraProjectiles[m_NumExtraProjectiles] = *pProj;
+	return m_NumExtraProjectiles++;
+}
+
+const CNetObj_Projectile *CGameClient::GetExtraProjectiles(int *pNum)
+{
+	*pNum = m_NumExtraProjectiles;
+	return m_aExtraProjectiles;
+}
+
+void CGameClient::ResetMineTeeState()
+{
+	free(m_apLatestCells);
+	m_apLatestCells = nullptr;
+	m_NumLatestCells = 0;
+	m_LatestCellsType = 0;
+	m_NumExtraProjectiles = 0;
+}
+//
 
 void CGameClient::ConchainMenuMap(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData)
 {
