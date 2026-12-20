@@ -2,6 +2,7 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "gamecore.h"
 
+#include "block_manager.h"
 #include "collision.h"
 #include "mapitems.h"
 #include "teamscore.h"
@@ -568,6 +569,29 @@ void CCharacterCore::Move()
 		m_LeftWall = true;
 
 	m_Vel.x = m_Vel.x * (1.0f / RampValue);
+
+	// MineTee: fluid movement (swimming in water and lava)
+	if(m_pCollision->BlockManager())
+	{
+		const int BlockIndex = m_pCollision->GetMineTeeTileIndexAt(m_Pos);
+		CBlockManager::CBlockInfo *pBlockInfo = m_pCollision->BlockManager()->GetBlockInfo(BlockIndex);
+		if(BlockIndex != -1 && pBlockInfo)
+		{
+			int FluidType = 0;
+			if(m_pCollision->BlockManager()->IsFluid(BlockIndex, &FluidType))
+			{
+				if(FluidType == CBlockManager::FLUID_WATER)
+					m_Vel.y -= 0.1f;
+				else if(FluidType == CBlockManager::FLUID_LAVA)
+					m_Vel.y -= 0.35f;
+
+				m_Jumped &= ~2;
+			}
+
+			m_Vel *= pBlockInfo->m_PlayerVel;
+		}
+	}
+	//
 
 	if(m_pWorld && (m_Super || (m_Tuning.m_PlayerCollision && !m_CollisionDisabled && !m_Solo)))
 	{

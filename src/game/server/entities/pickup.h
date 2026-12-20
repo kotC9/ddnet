@@ -24,6 +24,8 @@ public:
 	int m_Amount;
 	int m_Owner;
 	vec2 m_Vel;
+	int m_DestroyTick;
+	int m_TimerOwnerTake;
 	//
 
 private:
@@ -35,6 +37,10 @@ private:
 
 	void Move();
 	vec2 m_Core;
+
+	// MineTee
+	void MineTeeTick();
+	//
 };
 
 #endif

@@ -28,10 +28,118 @@ CPickup::CPickup(CGameWorld *pGameWorld, int Type, int SubType, int Layer, int N
 	m_Amount = 0;
 	m_Owner = -1;
 	m_Vel = vec2(1.0f, 0.0f);
+	m_TimerOwnerTake = Server()->Tick();
+	if(GameServer()->IsMineTeeSrv())
+	{
+		if(m_Type == POWERUP_BLOCK)
+			m_DestroyTick = Server()->Tick() + Server()->TickSpeed() * 5;
+		else if(m_Type == POWERUP_FOOD || m_Type == POWERUP_DROPITEM)
+			m_DestroyTick = Server()->Tick() + Server()->TickSpeed() * 25;
+		else
+			m_DestroyTick = -1;
+	}
+	else
+		m_DestroyTick = -1;
 	//
 
 	GameWorld()->InsertEntity(this);
 }
+
+// MineTee
+void CPickup::MineTeeTick()
+{
+	// wait for destroy
+	if(m_DestroyTick > 0 && Server()->Tick() > m_DestroyTick)
+	{
+		m_MarkedForDestroy = true;
+		return;
+	}
+
+	CCharacter *pChr = nullptr;
+	if(m_Type == POWERUP_DROPITEM)
+	{
+		CCharacter *pChrAttraction = GameWorld()->ClosestCharacter(m_Pos, 60.0f, nullptr);
+		if(pChrAttraction && Server()->Tick() - m_TimerOwnerTake > (int)(Server()->TickSpeed() * 2.5f))
+		{
+			const float d = distance(m_Pos, pChrAttraction->m_Pos);
+			const float v = fabsf((100.0f - d) * 5.5f / 100.0f);
+			m_Vel += normalize(pChrAttraction->m_Pos - m_Pos) * v;
+		}
+
+		GameServer()->Collision()->MoveBox(&m_Pos, &m_Vel, vec2(32.0f, 32.0f), vec2(0.5f, 0.5f));
+		m_Vel.y += GameServer()->GlobalTuning()->m_Gravity;
+		m_Vel.x += (m_Vel.x < 0.0f) ? 0.05f : -0.05f;
+
+		if(Server()->Tick() - m_TimerOwnerTake > (int)(Server()->TickSpeed() * 2.5f))
+			pChr = GameWorld()->ClosestCharacter(m_Pos, 20.0f, nullptr);
+		else if(m_Owner >= 0 && m_Owner < MAX_CLIENTS && GameServer()->m_apPlayers[m_Owner] && GameServer()->m_apPlayers[m_Owner]->GetCharacter() && GameServer()->m_apPlayers[m_Owner]->GetCharacter()->IsAlive())
+			pChr = GameWorld()->ClosestCharacter(m_Pos, 20.0f, GameServer()->m_apPlayers[m_Owner]->GetCharacter());
+	}
+	else if(m_Type == POWERUP_BLOCK)
+	{
+		CCharacter *pChrAttraction = GameWorld()->ClosestCharacter(m_Pos, 96.0f, nullptr);
+		if(pChrAttraction)
+		{
+			const float d = distance(m_Pos, pChrAttraction->m_Pos);
+			const float v = fabsf((100.0f - d) * 5.5f / 100.0f);
+			m_Pos += normalize(pChrAttraction->m_Pos - m_Pos) * v;
+		}
+		pChr = GameWorld()->ClosestCharacter(m_Pos, 20.0f, nullptr);
+	}
+	else
+		pChr = GameWorld()->ClosestCharacter(m_Pos, 20.0f, nullptr);
+
+	// check if a player intersected us
+	if(pChr && pChr->IsAlive())
+	{
+		switch(m_Type)
+		{
+		case POWERUP_DROPITEM:
+			if(pChr->GiveItem(m_Subtype, m_Amount))
+			{
+				GameServer()->CreateSound(m_Pos, SOUND_PICKUP_BLOCK, pChr->TeamMask());
+				m_MarkedForDestroy = true;
+				return;
+			}
+			break;
+
+		case POWERUP_BLOCK:
+			if(pChr->GiveItem(NUM_WEAPONS + m_Subtype, 1))
+			{
+				GameServer()->CreateSound(m_Pos, SOUND_PICKUP_BLOCK, pChr->TeamMask());
+				m_MarkedForDestroy = true;
+				return;
+			}
+			break;
+
+		case POWERUP_FOOD:
+			if(m_Subtype == FOOD_COW)
+			{
+				if(pChr->IncreaseHealth(2) || pChr->IncreaseArmor(1))
+				{
+					GameServer()->CreateSound(m_Pos, SOUND_PICKUP_HEALTH, pChr->TeamMask());
+					GameServer()->CreateSound(m_Pos, SOUND_PICKUP_ARMOR, pChr->TeamMask());
+					m_MarkedForDestroy = true;
+					return;
+				}
+			}
+			else if(m_Subtype == FOOD_PIG)
+			{
+				if(pChr->IncreaseHealth(1))
+				{
+					GameServer()->CreateSound(m_Pos, SOUND_PICKUP_HEALTH, pChr->TeamMask());
+					m_MarkedForDestroy = true;
+					return;
+				}
+			}
+			break;
+
+		default:
+			break;
+		}
+	}
+}
+//
 
 void CPickup::Reset()
 {
@@ -40,6 +148,14 @@ void CPickup::Reset()
 
 void CPickup::Tick()
 {
+	// MineTee
+	if(GameServer()->IsMineTeeSrv())
+	{
+		MineTeeTick();
+		return;
+	}
+	//
+
 	Move();
 
 	// Check if a player intersected us
@@ -191,7 +307,11 @@ void CPickup::Snap(int SnappingClient)
 			return;
 	}
 
-	GameServer()->SnapPickup(CSnapContext(SnappingClientVersion, Sixup, SnappingClient), GetId().value(), m_Pos, m_Type, m_Subtype, m_Number, m_Flags);
+	GameServer()->SnapPickup(CSnapContext(SnappingClientVersion, Sixup, SnappingClient), GetId().value(), m_Pos,
+		// MineTee: drop items encode the item id in the type and the amount in the subtype
+		GameServer()->IsMineTeeSrv() && m_Type == POWERUP_DROPITEM ? m_Type + m_Subtype : m_Type,
+		GameServer()->IsMineTeeSrv() && m_Type == POWERUP_DROPITEM ? m_Amount : m_Subtype,
+		m_Number, m_Flags);
 }
 
 void CPickup::Move()

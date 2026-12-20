@@ -2347,6 +2347,30 @@ void CGameContext::OnMessage(int MsgId, CUnpacker *pUnpacker, int ClientId)
 		case NETMSGTYPE_CL_ENABLESPECTATORCOUNT:
 			OnEnableSpectatorCountNetMessage(static_cast<CNetMsg_Cl_EnableSpectatorCount *>(pRawMsg), ClientId);
 			break;
+		case NETMSGTYPE_CL_DROPITEMINVENTARY: // MineTee
+		{
+			CNetMsg_Cl_DropItemInventary *pMsg = static_cast<CNetMsg_Cl_DropItemInventary *>(pRawMsg);
+			CCharacter *pChar = GetPlayerChar(ClientId);
+			if(pChar && pChar->IsAlive() && !m_World.m_Paused)
+				pChar->DropItem(pMsg->m_Index);
+			break;
+		}
+		case NETMSGTYPE_CL_MTINPUT: // MineTee
+		{
+			CNetMsg_Cl_MTInput *pMsg = static_cast<CNetMsg_Cl_MTInput *>(pRawMsg);
+			CCharacter *pChar = GetPlayerChar(ClientId);
+			if(pChar && pChar->IsAlive() && !m_World.m_Paused)
+			{
+				if(pMsg->m_ActiveBlock)
+					m_pController->OnClientActiveBlock(ClientId);
+				if(pMsg->m_OpenInventory)
+				{
+					pChar->m_ActiveBlockId = -2;
+					m_pController->SendCellsData(ClientId, CELLS_INVENTORY);
+				}
+			}
+			break;
+		}
 		case NETMSGTYPE_CL_RELEASE: // MineTee
 		{
 			CCharacter *pChar = GetPlayerChar(ClientId);
