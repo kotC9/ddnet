@@ -725,6 +725,22 @@ void CHud::PrepareAmmoHealthAndArmorQuads()
 	Graphics()->QuadContainerAddQuads(m_HudQuadContainerIndex, Array, 10);
 }
 
+// MineTee: hunger bar under the health/armor display. The food level is sent
+// by the server with Sv_Food; it decays over time and starving drains health.
+void CHud::RenderMineTeeFood()
+{
+	const int LocalId = GameClient()->m_Snap.m_LocalClientId;
+	if(LocalId < 0 || LocalId >= MAX_CLIENTS)
+		return;
+
+	const float Food = std::clamp((float)GameClient()->GetFood(LocalId), 0.0f, (float)MINETEE_FOOD_MAX);
+	const float BarWidth = 120.0f;
+
+	// y=40 clears the health/armor rows (5-27) and the ammo row (24-34)
+	Graphics()->DrawRect(5.0f, 40.0f, BarWidth, 8.0f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 1.0f);
+	Graphics()->DrawRect(5.0f, 40.0f, BarWidth * Food / (float)MINETEE_FOOD_MAX, 8.0f, ColorRGBA(0.85f, 0.55f, 0.2f, 0.9f), IGraphics::CORNER_ALL, 1.0f);
+}
+
 void CHud::RenderAmmoHealthAndArmor(const CNetObj_Character *pCharacter)
 {
 	if(!pCharacter)
@@ -1687,6 +1703,10 @@ void CHud::OnRender()
 			if(g_Config.m_ClShowhudHealthAmmo)
 			{
 				RenderAmmoHealthAndArmor(GameClient()->m_Snap.m_pLocalCharacter);
+			}
+			if(Layers()->MineTeeLayer())
+			{
+				RenderMineTeeFood(); // MineTee
 			}
 			if(GameClient()->m_Snap.m_aCharacters[GameClient()->m_Snap.m_LocalClientId].m_HasExtendedData && g_Config.m_ClShowhudDDRace && GameClient()->m_GameInfo.m_HudDDRace)
 			{

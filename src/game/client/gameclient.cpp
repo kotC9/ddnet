@@ -159,6 +159,7 @@ void CGameClient::OnConsoleInit()
 					      &m_ImportantAlert,
 					      &m_DebugHud,
 					      &m_TouchControls,
+					      &m_ModalCell, // MineTee: render the modal on top of the HUD
 					      &m_Scoreboard,
 					      &m_Statboard,
 					      &m_Motd,
@@ -170,6 +171,7 @@ void CGameClient::OnConsoleInit()
 	// build the input stack
 	m_vpInput.insert(m_vpInput.end(), {&m_KeyBinder, // this will take over all input when we want to bind a key
 						  &m_Binds.m_SpecialBinds,
+						  &m_ModalCell, // MineTee: for pressing esc to close the modal
 						  &m_GameConsole,
 						  &m_Chat, // chat has higher prio, due to that you can quit it by pressing esc
 						  &m_Scoreboard,
@@ -205,6 +207,8 @@ void CGameClient::OnConsoleInit()
 	Console()->Register("active_block", "", CFGFLAG_CLIENT, ConActiveBlock, this, "Activate the block the player is looking at");
 	Console()->Register("open_inventory", "", CFGFLAG_CLIENT, ConOpenInventory, this, "Open the inventory");
 	Console()->Register("set_aim", "i[x] i[y]", CFGFLAG_CLIENT, ConSetAim, this, "Set the aim offset directly (testing aid)");
+	Console()->Register("mt_cellpos", "f[x] f[y]", CFGFLAG_CLIENT, ConSetCellPos, this, "Set the inventory modal cursor position (testing aid)");
+	Console()->Register("mt_drag", "f[x1] f[y1] f[x2] f[y2]", CFGFLAG_CLIENT, ConMtDrag, this, "Run a scripted inventory drag between two positions (testing aid)");
 	//
 
 	for(auto &pComponent : m_vpAll)
@@ -1211,7 +1215,8 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 	else if(MsgId == NETMSGTYPE_SV_RELEASE)
 	{
 		// the server released the active block (e.g. the character died);
-		// the UI state is reset together with the next snapshot
+		// drop the stale cell data so the modal does not re-open instantly
+		SetLatestCells(nullptr, 0, CELLS_NONE); // MineTee
 		return;
 	}
 	else if(MsgId == NETMSGTYPE_SV_FOOD) // MineTee: hunger system
@@ -4411,6 +4416,18 @@ void CGameClient::ConSetAim(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameClient *pClient = (CGameClient *)pUserData;
 	pClient->m_Controls.m_aMousePos[g_Config.m_ClDummy] = vec2(pResult->GetInteger(0), pResult->GetInteger(1));
+}
+
+void CGameClient::ConSetCellPos(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameClient *pClient = (CGameClient *)pUserData;
+	pClient->m_ModalCell.SetSelectorMouse(pResult->GetFloat(0), pResult->GetFloat(1));
+}
+
+void CGameClient::ConMtDrag(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameClient *pClient = (CGameClient *)pUserData;
+	pClient->m_ModalCell.StartTestDrag(pResult->GetFloat(0), pResult->GetFloat(1), pResult->GetFloat(2), pResult->GetFloat(3));
 }
 
 void CGameClient::SendMTInput(bool ActiveBlock, bool OpenInventory)

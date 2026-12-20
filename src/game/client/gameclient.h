@@ -57,6 +57,7 @@
 #include "components/mapsounds.h"
 #include "components/menu_background.h"
 #include "components/menus.h"
+#include "components/modalcell.h"
 #include "components/motd.h"
 #include "components/multiview.h"
 #include "components/nameplates.h"
@@ -177,6 +178,7 @@ public:
 	CStatboard m_Statboard;
 	CSounds m_Sounds;
 	CEmoticon m_Emoticon;
+	CModalCell m_ModalCell; // MineTee: modal inventory/chest/crafting window
 	CDamageInd m_DamageInd;
 	CTouchControls m_TouchControls;
 	CVoting m_Voting;
@@ -209,6 +211,7 @@ public:
 	const CCellData *GetLatestCells(int *pNum, int *pCellsType);
 	int AddExtraProjectile(const CNetObj_Projectile *pProj);
 	const CNetObj_Projectile *GetExtraProjectiles(int *pNum);
+	int GetFood(int ClientID) const { return m_aFood[ClientID]; } // MineTee
 	void ResetMineTeeState();
 	//
 
@@ -290,6 +293,8 @@ private:
 	static void ConActiveBlock(IConsole::IResult *pResult, void *pUserData); // MineTee
 	static void ConOpenInventory(IConsole::IResult *pResult, void *pUserData); // MineTee
 	static void ConSetAim(IConsole::IResult *pResult, void *pUserData); // MineTee
+	static void ConSetCellPos(IConsole::IResult *pResult, void *pUserData); // MineTee
+	static void ConMtDrag(IConsole::IResult *pResult, void *pUserData); // MineTee
 
 	static void ConchainMenuMap(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 
