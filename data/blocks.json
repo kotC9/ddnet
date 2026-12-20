@@ -1,0 +1,1264 @@
+[
+    {
+        "name": "AIR",
+        "onPut": -1 
+    },
+    {
+        "name": "STONE",
+        "health": 20
+    },
+    {
+        "name": "DIRT",
+        "health": 8,
+        "onSun": 3,
+        "randomActions": 20
+    },
+    {
+        "name": "GRASS",
+        "health": 8,
+        "onBreak": { "2":1 },
+        "mutations": [
+            [-2,88,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,89,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,90,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,91,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,92,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,93,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,94,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,95,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,12,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,13,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,28,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,29,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,15,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,79,-2, -2,-2, -2,-2,-2], [-1, -1,-1,-1, -1,-1, -1,-1,-1],
+
+            [-2,66,-2, -2,-2, -2,-2,-2], [68, -1,-1,-1, -1,-1, -1,-1,-1],
+            [-2,-1,-2, -2,-2, -2,-2,-2], [2, -1,-1,-1, -1,-1, -1,-1,-1]
+        ]
+    },
+    {
+        "name": "TABLE HORIZONTAL",
+        "health": 13,
+        "craftNum": 4,
+        "craft": [
+        	{"0":0},{"0":0},{"0":0},
+        	{"0":0},{"20":1,"117":1},{"0":0},
+        	{"0":0},{"0":0},{"0":0}
+       	]
+    },
+    {
+        "name": "STONE CLEAN II",
+        "health": 40,
+        "craftNum": 2,
+        "craft": [
+        	{"6":1},{"0":0},{"0":0},
+        	{"6":1},{"0":0},{"0":0},
+        	{"0":0},{"0":0},{"0":0}
+       	]
+    },
+    {
+        "name": "STONE CLEAN",
+        "health": 40
+    },
+    {
+        "name": "BRICK",
+        "health": 70,
+        "craftNum": 4,
+        "craft": [
+        	{"6":1},{"6":1},{"6":1},
+        	{"6":1},{"20":1},{"6":1},
+        	{"6":1},{"6":1},{"6":1}
+       	]
+    },
+    {
+        "name": "TNT",
+        "explode": true,
+        "gravity": true,
+        "craft": [
+        	{"31":1},{"176":1},{"31":1},
+        	{"176":1},{"31":1},{"176":1},
+        	{"31":1},{"176":1},{"31":1}
+       	]
+    },
+    {
+        "name": "NOT USED 09"
+    },
+    {
+        "name": "NOT USED 10"
+    },
+    {
+        "name": "SPIDER WEB",
+        "playerCollide": false,
+		"playerVel": 0.35,
+    },
+    {
+        "name": "ROSE",
+        "playerCollide": false,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[3],[-2]]
+    },
+    {
+        "name": "DAISY",
+        "playerCollide": false,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[3],[-2]]
+    },
+    {
+        "name": "NOT USED 14"
+    },
+    {
+        "name": "BROWN TREE SAPLING",
+        "health": 2,
+        "playerCollide": false,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[3],[-2]]
+    },
+
+
+    {
+        "name": "STONE II",
+        "health": 30,
+        "craftNum": 4,
+        "craft": [
+        	{"5":1},{"5":1},{"0":0},
+        	{"5":1},{"5":1},{"0":0},
+        	{"0":0},{"0":0},{"0":0}
+       	]
+    },
+    {
+        "name": "NOT USED 17"
+    },
+    {
+        "name": "NOT USED 18"
+    },
+    {
+        "name": "BEDROCK",
+        "health": 0,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[-2],[-2]],
+        "hookable": false,
+    },
+    {
+        "name": "WOOD BROWN",
+        "health": 13
+    },
+    {
+        "name": "WOOD FRAME",
+        "health": 13,
+        "craftNum": 1,
+        "craft": [
+        	{"20":1},{"20":1},{"0":0},
+        	{"0":0},{"0":0},{"0":0},
+        	{"0":0},{"0":0},{"0":0}
+       	]
+    },
+    {
+        "name": "IRON BLOCK",
+        "health": 120,
+        "onBreak": { "212":9 },
+        "craft": [
+        	{"211":1},{"211":1},{"211":1},
+        	{"211":1},{"211":1},{"211":1},
+        	{"211":1},{"211":1},{"211":1}
+       	]
+    },
+    {
+        "name": "GOLDEN BLOCK",
+        "health": 100,
+        "onBreak": { "211":9 },
+        "craft": [
+        	{"212":1},{"212":1},{"212":1},
+        	{"212":1},{"212":1},{"212":1},
+        	{"212":1},{"212":1},{"212":1}
+       	]
+    },
+    {
+        "name": "DIAMOND BLOCK",
+        "onBreak": { "213":9 },
+        "health": 160,
+        "craft": [
+        	{"213":1},{"213":1},{"213":1},
+        	{"213":1},{"213":1},{"213":1},
+        	{"213":1},{"213":1},{"213":1}
+       	]
+    },
+    {
+        "name": "NOT USED 25"
+    },
+    {
+        "name": "NOT USED 26"
+    },
+    {
+        "name": "CHEST",
+        "health": 15,
+        "craft": [
+        	{"20":5},{"20":5},{"0":0},
+        	{"20":5},{"20":5},{"0":0},
+        	{"0":0},{"0":0},{"0":0}
+       	],
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[-1],[-2]],
+        "mutations": [
+            [-2,-2,-2, -2,27, -2,-2,-2], [42, -1,-1,-1, -1,41, -1,-1,-1]
+        ],
+        "functionality":
+        {
+        	"type": "chest",
+        	"normalItems": 18,
+        	"mutatedItems": 36
+        }
+    },
+    {
+        "name": "MUSHROOM RED",
+        "playerCollide": false,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[-1],[-2]]
+    },
+    {
+        "name": "MUSHROOM BROWN",
+        "playerCollide": false,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[-1],[-2]]
+    },
+    {
+        "name": "COAL",
+        "gravity": true
+    },
+    {
+        "name": "GUNPOWDER"
+    },
+
+
+    {
+        "name": "GOLD ORE",
+        "health": 40,
+        "onCook": { "211":1 }
+    },
+    {
+        "name": "IRON ORE",
+        "health": 60,
+        "onCook": { "212":1 }
+    },
+    {
+        "name": "COAL ORE",
+        "health": 30,
+        "onBreak": { "30":1 }
+    },
+    {
+        "name": "BOOKSHELF",
+        "health": 15,
+        "onBreak": { "4":6, "173":3 },
+        "craft": [
+        	{"4":1},{"4":1},{"4":1},
+        	{"173":1},{"173":1},{"173":1},
+        	{"4":1},{"4":1},{"4":1}
+       	]
+    },
+    {
+        "name": "GREEN ORE",
+        "health": 50
+    },
+    {
+        "name": "VIOLET BLOCK",
+        "health": 15
+    },
+    {
+        "name": "MIDDLE STONE",
+        "health": 15,
+        "halfTile": true,
+        "craftNum": 6,
+        "craft": [
+        	{"0":0},{"0":0},{"0":0},
+        	{"0":0},{"0":0},{"0":0},
+        	{"6":1},{"6":1},{"6":1}
+       	]
+    },
+    {
+        "name": "SIGN",
+        "health": 3,
+        "playerCollide": false,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[-1],[-2]],
+        "functionality":
+        {
+        	"type": "sign"
+        },
+        "craft": [
+        	{"4":1},{"4":1},{"4":1},
+        	{"4":1},{"4":1},{"4":1},
+        	{"0":0},{"40":1},{"0":0}
+       	]
+    },
+    {
+        "name": "STICK",
+        "health": 3,
+        "playerCollide": false,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[-1],[-2]],
+        "craftNum": 4,
+        "craft": [
+        	{"0":0},{"4":1},{"0":0},
+        	{"0":0},{"4":1},{"0":0},
+        	{"0":0},{"0":0},{"0":0}
+       	]
+    },
+    {
+        "name": "LARGE CHEST RIGHT",
+        "health": 15,
+        "onBreak": { "27":1 },
+        "place": [[-2],[-2],[-2], [42],[-2], [-2],[-1],[-2]],
+        "functionality":
+        {
+        	"type": "chest"
+        }
+    },
+    {
+        "name": "LARGE CHEST LEFT",
+        "health": 15,
+        "onBreak": { "27":1 },
+        "place": [[-2],[-2],[-2], [-2],[41], [-2],[-1],[-2]],
+        "functionality":
+        {
+        	"type": "chest"
+        }
+    },
+    {
+        "name": "CRAFTING TABLE",
+        "health": 6,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[-1],[-2]],
+        "functionality":
+        {
+        	"type": "craft-table"
+        },
+        "craft": [
+        	{"4":1},{"4":1},{"0":0},
+        	{"4":1},{"4":1},{"0":0},
+        	{"0":0},{"0":0},{"0":0}
+       	]
+    },
+    {
+        "name": "OVEN (OFF)",
+        "health": 15,
+        "craft": [
+        	{"1":1},{"1":1},{"1":1},
+        	{"1":1},{"0":0},{"1":1},
+        	{"1":1},{"1":1},{"1":1}
+       	],
+        "functionality":
+        {
+        	"type": "oven",
+        	"onActive": 44,
+        	"excludeBlocks": [],
+        	"fuel":
+        	{
+        		"blockId": 22,
+        		"duration": 30
+        	}       	
+        }
+    },
+    {
+        "name": "NOT USED 45"
+    },
+    {
+        "name": "NOT USED 46"
+    },
+    {
+        "name": "WHEAT",
+        "health": 4,
+        "onPut": -1
+    },
+
+
+    {
+        "name": "NOT USED 48"
+    },
+    {
+        "name": "GLASS",
+        "health": 5,
+        "onBreak": { "0":0 }
+    },
+    {
+        "name": "DIAMOND ORE",
+        "health": 50,
+        "onCook": { "213":1 }
+    },
+    {
+        "name": "REDSTONE ORE",
+        "health": 30
+    },
+    {
+        "name": "NOT USED 52"
+    },
+    {
+        "name": "NOT USED 53"
+    },
+    {
+        "name": "STONE BRICK",
+        "health": 70,
+        "onWear": 101,
+        "randomActions": 100,
+        "craftNum": 4,
+        "craft": [
+        	{"19":1},{"19":1},{"0":0},
+        	{"19":1},{"19":1},{"0":0},
+        	{"0":0},{"0":0},{"0":0}
+       	]
+    },
+    {
+        "name": "NOT USED 55"
+    },
+    {
+        "name": "NOT USED 56"
+    },
+    {
+        "name": "NOT USED 57"
+    },
+    {
+        "name": "NOT USED 58"
+    },
+    {
+        "name": "NOT USED 59"
+    },
+    {
+        "name": "NOT USED 60"
+    },
+    {
+        "name": "OVEN (ON)",
+        "health": 15,
+        "lightSize": 4,
+        "onWear": 44,
+        "onPut": 44,
+        "onBreak": {"44":1}
+    },
+    {
+        "name": "NOT USED 62"
+    },
+    {
+        "name": "NOT USED 63"
+    },
+
+
+    {
+        "name": "WHITE WOOL"
+    },
+    {
+        "name": "MONSTER SPAWNER",
+        "health": 160
+    },
+    {
+        "name": "SNOW",
+        "gravity": true
+    },
+    {
+        "name": "GLASS BLUE",
+        "health": 5
+    },
+    {
+        "name": "DIRT SNOW",
+		"health": 8,
+        "onBreak": { "2":1 }
+    },
+    {
+        "name": "LEAFS",
+		"onBreak": {"69":1, "15":1, "79":1},
+        "probabilityOnBreak": {"69":20, "15":50, "79":50},
+        "effects":
+        {
+        	"sway": true
+        }
+    },
+    {
+        "name": "CACTUS",
+        "health": 3,
+        "damage": true,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[70,176],[-2]]
+    },
+    {
+        "name": "NOT USED 71"
+    },
+    {
+        "name": "NOT USED 72"
+    },
+    {
+        "name": "SUGAR CANE",
+        "playerCollide": false,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[73,86,176],[-2]]
+    },
+    {
+        "name": "NOT USED 74"
+    },
+    {
+        "name": "NOT USED 75"
+    },
+    {
+        "name": "NOT USED 76"
+    },
+    {
+        "name": "DIRT STONE",
+        "health": 20,
+        "onBreak": { "2":1 }
+    },
+    {
+        "name": "DIRT STONE BLOCK",
+        "health": 20
+    },
+    {
+        "name": "BIRCH TREE SAPLING",
+        "health": 2,
+        "playerCollide": false,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[3],[-2]]
+    },
+
+
+    {
+        "name": "TORCH",
+        "health": 5,
+        "lightSize": 80,
+        "playerCollide": false,
+        "craft": [
+        	{"0":0},{"30":1},{"0":0},
+        	{"0":0},{"40":1},{"0":0},
+        	{"0":0},{"0":0},{"0":0}
+       	],
+       	"aspect": [0.0,0.8,0.0,-0.8],
+        "craftNum": 4,
+        "place": [[-2],[0],[-2], [-2],[-2], [-2],[-2],[-2]]
+    },
+    {
+        "name": "WOODEN WINDOW II",
+        "health": 20,
+        "craft": [
+        	{"21":1},{"21":1},{"21":1},
+        	{"40":1},{"0":0},{"40":1},
+        	{"21":1},{"21":1},{"21":1}
+       	],
+        "craftNum": 4
+    },
+    {
+        "name": "IRON WINDOW",
+        "health": 55,
+        "craft": [
+        	{"4":1},{"4":1},{"4":1},
+        	{"40":1},{"211":2},{"40":1},
+        	{"4":1},{"4":1},{"4":1}
+       	],
+        "craftNum": 4
+    },
+    {
+        "name": "WOODEN FENCE",
+        "health": 20,
+        "craft": [
+        	{"0":0},{"0":0},{"0":0},
+        	{"40":1},{"40":1},{"40":1},
+        	{"40":1},{"40":1},{"40":1}
+       	],
+        "craftNum": 2
+    },
+    {
+        "name": "WOODEN WINDOW I",
+        "health": 20,
+        "craft": [
+        	{"4":1},{"4":1},{"4":1},
+        	{"40":1},{"0":0},{"40":1},
+        	{"4":1},{"4":1},{"4":1}
+       	],
+        "craftNum": 4
+    },
+    {
+        "name": "IRON FENCE",
+        "health": 55,
+        "craft": [
+        	{"0":0},{"0":0},{"0":0},
+        	{"211":1},{"211":1},{"211":1},
+        	{"211":1},{"211":1},{"211":1}
+       	],
+        "craftNum": 4
+    },
+    {
+        "name": "GROUND CULTIVATION (WET)",
+        "health": 2,
+        "onBreak": { "2":1 }
+    },
+    {
+        "name": "GROUND CULTIVATION (DRY)",
+        "health": 3,
+        "onBreak": { "2":1 }
+    },
+    {
+        "name": "GRASS I",
+        "playerCollide": false,
+        "onBreak": { "184":1 },
+		"probabilityOnBreak": { "184": 100 },
+        "onWear": 89,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[3],[-2]]
+    },
+    {
+        "name": "GRASS II",
+        "playerCollide": false,
+        "onBreak": { "184":1 },
+		"probabilityOnBreak": { "184": 80 },
+        "onWear": 90,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[3],[-2]]
+    },
+    {
+        "name": "GRASS III",
+        "playerCollide": false,
+        "onBreak": { "184":1 },
+		"probabilityOnBreak": { "184": 60 },
+        "onWear": 91,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[3],[-2]]
+    },
+    {
+        "name": "GRASS IV",
+        "playerCollide": false,
+        "onBreak": { "184":1 },
+		"probabilityOnBreak": { "184": 50 },
+        "onWear": 92,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[3],[-2]]
+    },
+    {
+        "name": "GRASS V",
+        "playerCollide": false,
+        "onBreak": { "184":1 },
+		"probabilityOnBreak": { "184": 40 },
+        "onWear": 93,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[3],[-2]]
+    },
+    {
+        "name": "GRASS VI",
+        "playerCollide": false,
+        "onBreak": { "184":1 },
+		"probabilityOnBreak": { "184": 30 },
+        "onWear": 94,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[3],[-2]]
+    },
+    {
+        "name": "GRASS VII",
+        "playerCollide": false,
+        "onBreak": { "184":1 },
+		"probabilityOnBreak": { "184": 30 },
+		"onWear": 95,
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[3],[-2]]
+    },
+    {
+        "name": "WHEAT PLANT",
+        "playerCollide": false,
+        "onBreak": { "47":4 },
+        "place": [[-2],[-2],[-2], [-2],[-2], [-2],[3],[-2]]
+    },
+
+
+    {
+        "name": "NOT USED 96"
+    },
+    {
+        "name": "BROWN TABLE VERTICAL",
+        "health": 15
+    },
+    {
+        "name": "NOT USED 98"
+    },
+    {
+        "name": "NOT USED 99"
+    },
+    {
+        "name": "STONE BRICK WITH IVY",
+        "health": 7,
+        "onBreak": { "54":1 }
+    },
+    {
+        "name": "STONE BRICK DIRTY",
+        "health": 40,
+        "onBreak": { "54":1 },
+        "onWear": 100,
+        "randomActions": 100
+    },
+    {
+        "name": "NOT USED 102"
+    },
+    {
+        "name": "NOT USED 103"
+    },
+    {
+        "name": "NOT USED 104"
+    },
+    {
+        "name": "NOT USED 105"
+    },
+    {
+        "name": "NOT USED 106"
+    },
+    {
+        "name": "NOT USED 107"
+    },
+    {
+        "name": "STONE WITH SMALL TABLE",
+        "health": 35,
+        "craft": [
+        	{"211":1},{"4":1},{"211":1},
+        	{"6":1},{"6":1},{"6":1},
+        	{"6":1},{"6":1},{"6":1}
+       	],
+        "craftNum": 4
+    },
+    {
+        "name": "NOT USED 109"
+    },
+    {
+        "name": "NOT USED 110"
+    },
+    {
+        "name": "STONE STICK",
+        "health": 20,
+        "craft": [
+        	{"0":0},{"6":1},{"0":0},
+        	{"0":0},{"6":1},{"0":0},
+        	{"0":0},{"0":0},{"0":0}
+       	],
+        "craftNum": 4
+    },
+
+
+    {
+        "name": "NOT USED 112"
+    },
+    {
+        "name": "DARK WOOL"
+    },
+    {
+        "name": "GRAY WOOL"
+    },
+    {
+        "name": "NOT USED 115"
+    },
+    {
+        "name": "NOT USED 116"
+    },
+    {
+        "name": "WOOD BIRCH",
+        "health": 13
+    },
+    {
+        "name": "PUMPKIN"
+    },
+    {
+        "name": "PUMPKIN OFF"
+    },
+    {
+        "name": "PUMPKIN ON",
+        "onBreak": { "120":1 },
+        "lightSize": 10
+    },
+    {
+        "name": "NOT USED 121"
+    },
+    {
+        "name": "CAKE",
+        "onBreak": { "123":1 },
+        "halfTile": true
+    },
+    {
+        "name": "HALF CAKE",
+        "onBreak": { "0":0 },
+        "halfTile": true
+    },
+    {
+        "name": "NOT USED 124"
+    },
+    {
+        "name": "NOT USED 125"
+    },
+    {
+        "name": "NOT USED 126"
+    },
+    {
+        "name": "NOT USED 127"
+    },
+
+
+    {
+        "name": "NOT USED 128"
+    },
+    {
+        "name": "RED WOOL"
+    },
+    {
+        "name": "PINK WOOL"
+    },
+    {
+        "name": "NOT USED 131"
+    },
+    {
+        "name": "STONE WINDOW",
+        "health": 30
+    },
+    {
+        "name": "STONE WINDOW CLOSED",
+        "health": 30
+    },
+    {
+        "name": "RED BLOCK"
+    },
+    {
+        "name": "NOT USED 135"
+    },
+    {
+        "name": "MELON",
+        "health": 4
+    },
+    {
+        "name": "MELON FRAME"
+    },
+    {
+        "name": "EMPTY INDICATOR"
+    },
+    {
+        "name": "DARK GRAY BLOCK"
+    },
+    {
+        "name": "NOT USED 140"
+    },
+    {
+        "name": "NOT USED 141"
+    },
+    {
+        "name": "NOT USED 142"
+    },
+    {
+        "name": "IRON BARS",
+        "health": 60,
+        "craft": [
+        	{"211":6},{"0":0},{"0":0},
+        	{"0":0},{"0":0},{"0":0},
+        	{"0":0},{"0":0},{"0":0}
+       	],
+        "craftNum": 4
+    },
+
+
+    {
+        "name": "LAPISLAZULIS",
+        "health": 40
+    },
+    {
+        "name": "DARK GREEN WOOL"
+    },
+    {
+        "name": "GREEN WOOL"
+    },
+    {
+        "name": "NOT USED 147"
+    },
+    {
+        "name": "LASER STICK",
+        "health": 80
+    },
+    {
+        "name": "CHAIR",
+        "health": 15,
+        "halfTile": true
+    },
+    {
+        "name": "LARGE BED RIGHT",
+        "health": 15,
+        "onBreak": { "152":1 },
+        "halfTile": true,
+        "place": [[-2],[0],[-2], [-2],[150], [-2],[-1],[-2]]
+    },
+    {
+        "name": "LARGE BED LEFT",
+        "health": 15,
+        "onBreak": { "152":1 },
+        "halfTile": true,
+        "place": [[-2],[0],[-2], [151],[-2], [-2],[-1],[-2]]
+    },
+    {
+        "name": "BED",
+        "health": 15,
+        "halfTile": true,
+        "craft": [
+        	{"20":4},{"187":2},{"0":0},
+        	{"0":0},{"0":0},{"0":0},
+        	{"0":0},{"0":0},{"0":0}
+       	],
+       	"functionality": {
+       		"type": "bed"
+       	},
+        "place": [[-2],[0],[-2], [-2],[-2], [-2],[-1],[-2]],
+        "mutations": [
+            [-2,-2,-2, -2,152, -2,-2,-2], [150, -1,-1,-1, -1,151, -1,-1,-1]
+        ]
+    },
+    {
+        "name": "NOT USED 153"
+    },
+    {
+        "name": "SHADOW I",
+        "onPut": -1
+    },
+    {
+        "name": "NOT USED 155"
+    },
+    {
+        "name": "NOT USED 156"
+    },
+    {
+        "name": "BREWING STAND"
+    },
+    {
+        "name": "END PORTAL FRAME"
+    },
+    {
+        "name": "END PORTAL STONE"
+    },
+
+
+    {
+        "name": "LAPISLAZULIS ORE",
+        "health": 60
+    },
+    {
+        "name": "BROWN WOOL"
+    },
+    {
+        "name": "YELLOW WOOL"
+    },
+    {
+        "name": "NOT USED 163"
+    },
+    {
+        "name": "NOT USED 164"
+    },
+    {
+        "name": "IRON STICK HORIZONTAL",
+        "health": 60
+    },
+    {
+        "name": "ENCHANTING BLOCK",
+        "health": 30
+    },
+    {
+        "name": "OBSIDIAN II",
+        "health": 200
+    },
+    {
+        "name": "BONE",
+        "onPut": -1
+    },
+    {
+        "name": "NOT USED 169"
+    },
+    {
+        "name": "SHADOW II",
+        "onPut": -1
+    },
+    {
+        "name": "CAULDRON"
+    },
+    {
+        "name": "PAPER",
+        "onPut": -1,
+        "craftNum": 3,
+        "craft": [
+        	{"0":0},{"0":0},{"0":0},
+        	{"0":0},{"0":0},{"0":0},
+        	{"73":1},{"73":1},{"73":1}
+       	]
+    },
+    {
+        "name": "BOOK",
+        "onPut": -1,
+        "craft": [
+        	{"0":0},{"172":1},{"0":0},
+        	{"0":0},{"172":1},{"0":0},
+        	{"0":0},{"172":1},{"187":1}
+       	]
+    },
+    {
+        "name": "SPOT LIGHT",
+        "health": 10,
+        "lightSize": 40
+    },
+    {
+        "name": "END STONE",
+        "health": 30
+    },
+
+
+    {
+        "name": "SAND",
+        "health": 2,
+        "gravity": true
+    },
+    {
+        "name": "DARK BLUE WOOL"
+    },
+    {
+        "name": "BLUE WOOL"
+    },
+    {
+        "name": "NOT USED 179"
+    },
+    {
+        "name": "NOT USED 180"
+    },
+    {
+        "name": "NOT USED 181"
+    },
+    {
+        "name": "ENCHANTING TABLE",
+        "health": 30,
+        "halfTile": true
+    },
+    {
+        "name": "OBSIDIAN I",
+        "health": 200
+    },
+    {
+        "name": "SEED",
+        "onPut": 88
+    },
+    {
+        "name": "NOT USED 185"
+    },
+    {
+        "name": "SHADOW III",
+        "onPut": -1
+    },
+    {
+        "name": "COW LEATHER"
+    },
+    {
+        "name": "NOT USED 188"
+    },
+    {
+        "name": "NOT USED 189"
+    },
+    {
+        "name": "NOT USED 190"
+    },
+    {
+        "name": "NOT USED 191"
+    },
+
+
+    {
+        "name": "SANDSTONE",
+        "health": 8,
+        "onBreak": { "176":2 }
+    },
+    {
+        "name": "DARK MAGENTA WOOL"
+    },
+    {
+        "name": "MAGENTA WOOL"
+    },
+    {
+        "name": "NOT USED 195"
+    },
+    {
+        "name": "NOT USED 196"
+    },
+    {
+        "name": "NOT USED 197"
+    },
+    {
+        "name": "NOT USED 198"
+    },
+    {
+        "name": "NOT USED 199"
+    },
+    {
+        "name": "NOT USED 200"
+    },
+    {
+        "name": "NOT USED 201"
+    },
+    {
+        "name": "SADHOW IV",
+        "onPut": -1
+    },
+    {
+        "name": "NOT USED 203"
+    },
+    {
+        "name": "WATER IV",
+        "onPut": -1,
+		"playerVel": 0.85
+    },
+    {
+        "name": "WATER III",
+        "onPut": -1,
+		"playerVel": 0.85
+    },
+    {
+        "name": "WATER II",
+        "onPut": -1,
+		"playerVel": 0.85
+    },
+    {
+        "name": "WATER I",
+        "onPut": -1,
+		"playerVel": 0.85
+    },
+
+
+    {
+        "name": "NOT USED 208"
+    },
+    {
+        "name": "CYAN WOOL"
+    },
+    {
+        "name": "ORANGE WOOL"
+    },
+    {
+        "name": "GOLD INGOT",
+        "health": 15,
+        "onPut": -1
+    },
+    {
+        "name": "IRON INGOT",
+        "health": 20,
+        "onPut": -1
+    },
+    {
+        "name": "DIAMOND",
+        "health": 30,
+        "onPut": -1
+    },
+    {
+        "name": "NOT USED 214"
+    },
+    {
+        "name": "NOT USED 215"
+    },
+    {
+        "name": "NOT USED 216"
+    },
+    {
+        "name": "NOT USED 217"
+    },
+    {
+        "name": "NOT USED 218"
+    },
+    {
+        "name": "NOT USED 219"
+    },
+    {
+        "name": "NOT USED 220"
+    },
+    {
+        "name": "NOT USED 221"
+    },
+    {
+        "name": "NOT USED 222"
+    },
+    {
+        "name": "NOT USED 223"
+    },
+
+
+    {
+        "name": "DARK BRICK"
+    },
+    {
+        "name": "GRAY WOOL"
+    },
+    {
+        "name": "RED MUSHROOM I"
+    },
+    {
+        "name": "RED MUSHROOM II"
+    },
+    {
+        "name": "RED MUSHROOM III"
+    },
+    {
+        "name": "NOT USED 229"
+    },
+    {
+        "name": "NOT USED 230"
+    },
+    {
+        "name": "NOT USED 231"
+    },
+    {
+        "name": "NOT USED 232"
+    },
+    {
+        "name": "NOT USED 233"
+    },
+    {
+        "name": "NOT USED 234"
+    },
+    {
+        "name": "NOT USED 235"
+    },
+    {
+        "name": "LAVA IV",
+        "lightSize": 5,
+        "onPut": -1,
+		"playerVel": 0.65
+    },
+    {
+        "name": "LAVA III",
+        "lightSize": 5,
+        "onPut": -1,
+		"playerVel": 0.65
+    },
+    {
+        "name": "LAVA II",
+        "lightSize": 5,
+        "onPut": -1,
+		"playerVel": 0.65
+    },
+    {
+        "name": "LAVA I",
+        "lightSize": 5,
+        "onPut": -1,
+		"playerVel": 0.65
+    },
+
+
+    {
+        "name": "NOT USED 240"
+    },
+    {
+        "name": "NOT USED 241"
+    },
+    {
+        "name": "NOT USED 242"
+    },
+    {
+        "name": "NOT USED 243"
+    },
+    {
+        "name": "NOT USED 244"
+    },
+    {
+        "name": "NOT USED 245"
+    },
+    {
+        "name": "NOT USED 246"
+    },
+    {
+        "name": "NOT USED 247"
+    },
+    {
+        "name": "NOT USED 248"
+    },
+    {
+        "name": "NOT USED 249"
+    },
+    {
+        "name": "NOT USED 250"
+    },
+    {
+        "name": "NOT USED 251"
+    },
+    {
+        "name": "NOT USED 252"
+    },
+    {
+        "name": "NOT USED 253"
+    },
+    {
+        "name": "NOT USED 254"
+    },
+    {
+        "name": "NOT USED 255"
+    }
+]

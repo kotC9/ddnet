@@ -2400,6 +2400,8 @@ set_src(ENGINE_SHARED GLOB_RECURSE src/engine/shared
   network_console_conn.cpp
   network_server.cpp
   network_stun.cpp
+  noise.cpp
+  noise.h
   packer.cpp
   packer.h
   protocol.h
@@ -2444,6 +2446,8 @@ set_src(ENGINE_GFX GLOB src/engine/gfx
 set_src(GAME_SHARED GLOB src/game
   # tidy-alphabetical-start
   alloc.h
+  block_manager.cpp
+  block_manager.h
   collision.cpp
   collision.h
   gamecore.cpp
