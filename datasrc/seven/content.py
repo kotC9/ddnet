@@ -89,6 +89,8 @@ class WeaponSpec(Struct):
 		self.muzzleoffsetx = Float(0)
 		self.muzzleoffsety = Float(0)
 		self.muzzleduration = Float(5)
+		self.durability = Int(1) # MineTee
+		self.blockdamage = Int(1) # MineTee
 
 		# dig out sprites if we have a container
 		if cont:
@@ -149,15 +151,45 @@ class Weapon_Ninja(Struct):
 		self.movetime = Int(200)
 		self.velocity = Int(50)
 
+# MineTee weapons
+class Weapon_None(Struct):
+	def __init__(self):
+		Struct.__init__(self, "CDataWeaponspecNone")
+		self.base = Pointer(WeaponSpec, WeaponSpec())
+
+class Weapon_Rifle(Struct):
+	def __init__(self):
+		Struct.__init__(self, "CDataWeaponspecRifle")
+		self.base = Pointer(WeaponSpec, WeaponSpec())
+		self.reach = Float(800.0)
+		self.bounce_delay = Int(150)
+		self.bounce_num = Int(1)
+		self.bounce_cost = Float(0)
+
+class Weapon_Hammer_Stone(Struct):
+	def __init__(self):
+		Struct.__init__(self, "CDataWeaponspecHammerStone")
+		self.base = Pointer(WeaponSpec, WeaponSpec())
+
+class Weapon_Hammer_Iron(Struct):
+	def __init__(self):
+		Struct.__init__(self, "CDataWeaponspecHammerIron")
+		self.base = Pointer(WeaponSpec, WeaponSpec())
+##
+
 class Weapons(Struct):
 	def __init__(self):
 		Struct.__init__(self, "CDataWeaponspecs")
+		self.none = Weapon_None() # MineTee
 		self.hammer = Weapon_Hammer()
 		self.gun = Weapon_Gun()
 		self.shotgun = Weapon_Shotgun()
 		self.grenade = Weapon_Grenade()
 		self.laser = Weapon_Laser()
 		self.ninja = Weapon_Ninja()
+		self.rifle = Weapon_Rifle() # MineTee
+		self.hammer_stone = Weapon_Hammer_Stone() # MineTee
+		self.hammer_iron = Weapon_Hammer_Iron() # MineTee
 		self.id = Array(WeaponSpec())
 
 class Explosion(Struct):
@@ -403,6 +435,21 @@ container.sprites.Add(Sprite("weapon_laser_body", set_game, 2,12,7,3))
 container.sprites.Add(Sprite("weapon_laser_cursor", set_game, 0,12,2,2))
 container.sprites.Add(Sprite("weapon_laser_proj", set_game, 10,12,2,2))
 
+# MineTee weapons
+container.sprites.Add(Sprite("weapon_none_body", set_game, 0,0,0,0))
+container.sprites.Add(Sprite("weapon_none_cursor", set_game, 0,0,2,2))
+container.sprites.Add(Sprite("weapon_none_proj", set_game, 0,0,0,0))
+container.sprites.Add(Sprite("weapon_rifle_body", set_game, 50,6,7,3))
+container.sprites.Add(Sprite("weapon_rifle_cursor", set_game, 24,0,2,2))
+container.sprites.Add(Sprite("weapon_rifle_proj", set_game, 26,0,2,2))
+container.sprites.Add(Sprite("weapon_hammer_stone_body", set_game, 50,0,4,3))
+container.sprites.Add(Sprite("weapon_hammer_stone_cursor", set_game, 0,0,2,2))
+container.sprites.Add(Sprite("weapon_hammer_stone_proj", set_game, 0,0,0,0))
+container.sprites.Add(Sprite("weapon_hammer_iron_body", set_game, 0,4,4,3))
+container.sprites.Add(Sprite("weapon_hammer_iron_cursor", set_game, 0,0,2,2))
+container.sprites.Add(Sprite("weapon_hammer_iron_proj", set_game, 0,0,0,0))
+##
+
 container.sprites.Add(Sprite("hook_chain", set_game, 2,0,1,1))
 container.sprites.Add(Sprite("hook_head", set_game, 3,0,2,1))
 
@@ -620,12 +667,24 @@ anim.attach.frames.Add(AnimKeyframe(0.50, 0, 0, 0.35))
 anim.attach.frames.Add(AnimKeyframe(1.00, 0, 0, -0.25))
 container.animations.Add(anim)
 
+# MineTee: empty weapon slot (item id 0 means "no item" in inventory cells)
+weapon = WeaponSpec(container, "none")
+weapon.firedelay.Set(125)
+weapon.damage.Set(1)
+weapon.visual_size.Set(96)
+weapon.offsetx.Set(4)
+weapon.offsety.Set(-20)
+container.weapons.none.base.Set(weapon)
+container.weapons.id.Add(weapon)
+##
+
 weapon = WeaponSpec(container, "hammer")
 weapon.firedelay.Set(125)
 weapon.damage.Set(3)
 weapon.visual_size.Set(96)
 weapon.offsetx.Set(4)
 weapon.offsety.Set(-20)
+weapon.maxammo.Set(255) # MineTee
 container.weapons.hammer.base.Set(weapon)
 container.weapons.id.Add(weapon)
 
@@ -638,6 +697,7 @@ weapon.offsetx.Set(32)
 weapon.offsety.Set(-4)
 weapon.muzzleoffsetx.Set(50 + 8.8752) # see gun in 0.6 content.py for the number after the plus sign (TODO: also copy the comment from 0.6 content.py, if it gets removed)
 weapon.muzzleoffsety.Set(6)
+weapon.maxammo.Set(45) # MineTee
 container.weapons.gun.base.Set(weapon)
 container.weapons.id.Add(weapon)
 
@@ -649,6 +709,7 @@ weapon.offsetx.Set(24)
 weapon.offsety.Set(-2)
 weapon.muzzleoffsetx.Set(70 + 13.3128) # see gun in 0.6 content.py for the number after the plus sign (TODO: also copy the comment from 0.6 content.py, if it gets removed)
 weapon.muzzleoffsety.Set(6)
+weapon.maxammo.Set(20) # MineTee
 container.weapons.shotgun.base.Set(weapon)
 container.weapons.id.Add(weapon)
 
@@ -658,8 +719,20 @@ weapon.damage.Set(6)
 weapon.visual_size.Set(96)
 weapon.offsetx.Set(24)
 weapon.offsety.Set(-2)
+weapon.blockdamage.Set(4) # MineTee
 container.weapons.grenade.base.Set(weapon)
 container.weapons.id.Add(weapon)
+
+# MineTee: beam weapon (same stats as the laser weapon)
+weapon = WeaponSpec(container, "rifle")
+weapon.firedelay.Set(800)
+weapon.damage.Set(5)
+weapon.visual_size.Set(92)
+weapon.offsetx.Set(24)
+weapon.offsety.Set(-2)
+container.weapons.rifle.base.Set(weapon)
+container.weapons.id.Add(weapon)
+##
 
 weapon = WeaponSpec(container, "laser")
 weapon.firedelay.Set(800)
@@ -680,3 +753,29 @@ weapon.muzzleoffsetx.Set(40)
 weapon.muzzleoffsety.Set(-4)
 container.weapons.ninja.base.Set(weapon)
 container.weapons.id.Add(weapon)
+
+# MineTee: durable hammers that damage blocks
+weapon = WeaponSpec(container, "hammer_stone")
+weapon.firedelay.Set(125)
+weapon.damage.Set(3)
+weapon.visual_size.Set(96)
+weapon.offsetx.Set(4)
+weapon.offsety.Set(-20)
+weapon.maxammo.Set(255)
+weapon.durability.Set(120)
+weapon.blockdamage.Set(4)
+container.weapons.hammer_stone.base.Set(weapon)
+container.weapons.id.Add(weapon)
+
+weapon = WeaponSpec(container, "hammer_iron")
+weapon.firedelay.Set(125)
+weapon.damage.Set(4)
+weapon.visual_size.Set(96)
+weapon.offsetx.Set(4)
+weapon.offsety.Set(-20)
+weapon.maxammo.Set(255)
+weapon.durability.Set(120)
+weapon.blockdamage.Set(24)
+container.weapons.hammer_iron.base.Set(weapon)
+container.weapons.id.Add(weapon)
+##
