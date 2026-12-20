@@ -7,6 +7,7 @@
 
 #include <base/vmath.h>
 
+#include <engine/shared/network.h> // MineTee: CCellData
 #include <engine/shared/protocol.h>
 
 #include <generated/protocol.h>
@@ -30,6 +31,14 @@ class CPlayer
 	MACRO_ALLOC_POOL_ID()
 
 public:
+	// MineTee: backpack and crafting grid sizes
+	enum
+	{
+		NUM_INVENTORY_CELLS = NUM_CELLS_LINE*3,
+		NUM_CRAFT_CELLS = NUM_CELLS_LINE+1, // +1 because the last item is the result of the craft
+		NUM_RECIPE_CELLS = NUM_CELLS_LINE, // the recipe of the current craft
+	};
+
 	CPlayer(CGameContext *pGameServer, uint32_t UniqueClientId, int ClientId, int Team);
 	~CPlayer();
 
@@ -269,6 +278,13 @@ public:
 
 	CSaveTee m_LastTeleTee;
 	std::optional<CSaveTee> m_LastDeath;
+
+	// MineTee: player backpack inventory and crafting grid
+	CCellData m_aInventory[NUM_INVENTORY_CELLS];
+	CCellData m_aCraft[NUM_CRAFT_CELLS];
+	CCellData m_aCraftRecipe[NUM_RECIPE_CELLS];
+
+	int GetFirstEmptyInventoryIndex();
 };
 
 #endif

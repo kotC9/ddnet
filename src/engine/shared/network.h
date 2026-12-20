@@ -687,4 +687,12 @@ public:
 	static bool IsSeqInBackroom(int Seq, int Ack);
 };
 
+// MineTee: a single inventory cell (item id + amount).
+// Item id 0 (WEAPON_NONE) means an empty cell.
+struct CCellData
+{
+	unsigned char m_ItemId;
+	unsigned char m_Amount;
+};
+
 #endif

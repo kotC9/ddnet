@@ -112,6 +112,10 @@ void CPlayer::Reset()
 
 	m_LastKickVote = 0;
 	m_LastDDRaceTeamChange.reset();
+
+	mem_zero(m_aInventory, sizeof(m_aInventory)); // MineTee
+	mem_zero(m_aCraft, sizeof(m_aCraft)); // MineTee
+	mem_zero(m_aCraftRecipe, sizeof(m_aCraftRecipe)); // MineTee
 	m_ShowOthers = g_Config.m_SvShowOthersDefault;
 	m_ShowAll = g_Config.m_SvShowAllDefault;
 	m_EnableSpectatorCount = true;
@@ -1162,4 +1166,16 @@ void CPlayer::CCameraInfo::Reset()
 	m_Zoom = 1.0f;
 	m_Deadzone = 0.0f;
 	m_FollowFactor = 0.0f;
+}
+
+// MineTee
+int CPlayer::GetFirstEmptyInventoryIndex()
+{
+	for (int i = 0; i < NUM_INVENTORY_CELLS; i++)
+	{
+		if (m_aInventory[i].m_ItemId == WEAPON_NONE)
+			return i;
+	}
+
+	return -1;
 }
