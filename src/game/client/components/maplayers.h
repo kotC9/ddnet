@@ -37,6 +37,7 @@ public:
 private:
 	void UpdateMineTeeLights(); // MineTee
 	void RenderMineTeeDamage(); // MineTee
+	void RenderMineTeeFluids(); // MineTee
 	CRenderLayerParams m_Params;
 	CMapRenderer m_MapRenderer;
 	CEnvelopeState m_EnvEvaluator;

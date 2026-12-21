@@ -2,6 +2,8 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "maplayers.h"
 
+#include <cmath> // MineTee
+
 #include <engine/map.h>
 
 #include <generated/client_data.h> // MineTee
@@ -84,6 +86,7 @@ void CMapLayers::OnRender()
 	{
 		UpdateMineTeeLights();
 		RenderMineTeeDamage();
+		RenderMineTeeFluids();
 	}
 	//
 }
@@ -190,4 +193,90 @@ void CMapLayers::RenderMineTeeDamage()
 		}
 	}
 	Graphics()->QuadsEnd();
+}
+
+// MineTee: draw the animated water and lava fluid overlay for the MineTee
+// layer, like the animated tilemap pass in the original MineTee client. The
+// surface tiles (WATER_A/WATER_B) draw a sine-sheared crest band whose phase
+// advances over time, the remaining fluid tiles draw static quads taken from
+// the fluid textures (fx_water.png/fx_lava.png).
+void CMapLayers::RenderMineTeeFluids()
+{
+	CMapItemLayerTilemap *pTilemap = m_pLayers->MineTeeLayer();
+	const CTile *pTiles = (const CTile *)m_pLayers->Map()->GetData(pTilemap->m_Data);
+	if(!pTiles)
+		return;
+
+	const CScreenRect Screen = Graphics()->GetScreen();
+	int StartY = (int)(Screen.m_TopLeft.y / 32.0f) - 1;
+	int StartX = (int)(Screen.m_TopLeft.x / 32.0f) - 1;
+	int EndY = (int)(Screen.m_BottomRight.y / 32.0f) + 1;
+	int EndX = (int)(Screen.m_BottomRight.x / 32.0f) + 1;
+	if(StartX < 0)
+		StartX = 0;
+	if(StartY < 0)
+		StartY = 0;
+	if(EndX > pTilemap->m_Width)
+		EndX = pTilemap->m_Width;
+	if(EndY > pTilemap->m_Height)
+		EndY = pTilemap->m_Height;
+
+	// advance the wave phase about six times per second, like the original
+	static int s_WaveSum = 0;
+	static int s_LastWaveTick = -1000;
+	const int CurTick = Client()->GameTick(g_Config.m_ClDummy);
+	if(CurTick - s_LastWaveTick >= Client()->GameTickSpeed() / 6)
+	{
+		s_WaveSum++;
+		s_LastWaveTick = CurTick;
+	}
+
+	for(int y = StartY; y < EndY; y++)
+	{
+		for(int x = StartX; x < EndX; x++)
+		{
+			const int Index = pTiles[y * pTilemap->m_Width + x].m_Index;
+			const bool Water = Index >= CBlockManager::WATER_A && Index <= CBlockManager::WATER_D;
+			const bool Lava = Index >= CBlockManager::LAVA_A && Index <= CBlockManager::LAVA_D;
+			if(!Water && !Lava)
+				continue;
+
+			Graphics()->TextureSet(Water ? g_pData->m_aImages[IMAGE_MINETEE_FX_WATER].m_Id
+										 : g_pData->m_aImages[IMAGE_MINETEE_FX_LAVA].m_Id);
+			Graphics()->QuadsBegin();
+			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+			Graphics()->QuadsSetSubsetFree(0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f);
+
+			if(Water && (Index == CBlockManager::WATER_A || Index == CBlockManager::WATER_B))
+			{
+				// animated surface wave: a crest band sheared by a sine
+				const int Div = (Index == CBlockManager::WATER_A ? 4 : 2);
+				const float OffY = std::sin((float)(x + s_WaveSum)) * 2.0f;
+				const float TopY = y * 32.0f + 32.0f - 32.0f / Div + OffY;
+				const float BottomY = y * 32.0f + 32.0f - 32.0f / Div + 32.0f / Div;
+				IGraphics::CFreeformItem Freeform(
+					x * 32.0f + 32.0f, TopY,
+					x * 32.0f, TopY,
+					x * 32.0f + 32.0f, BottomY,
+					x * 32.0f, BottomY);
+				Graphics()->QuadsDrawFreeform(&Freeform, 1);
+			}
+			else if(Lava && Index == CBlockManager::LAVA_A)
+			{
+				const IGraphics::CQuadItem QuadItem(x * 32.0f, y * 32.0f + 24.0f, 32.0f, 8.0f);
+				Graphics()->QuadsDrawTL(&QuadItem, 1);
+			}
+			else if(Lava && Index == CBlockManager::LAVA_B)
+			{
+				const IGraphics::CQuadItem QuadItem(x * 32.0f, y * 32.0f + 16.0f, 32.0f, 16.0f);
+				Graphics()->QuadsDrawTL(&QuadItem, 1);
+			}
+			else
+			{
+				const IGraphics::CQuadItem QuadItem(x * 32.0f, y * 32.0f, 32.0f, 32.0f);
+				Graphics()->QuadsDrawTL(&QuadItem, 1);
+			}
+			Graphics()->QuadsEnd();
+		}
+	}
 }
