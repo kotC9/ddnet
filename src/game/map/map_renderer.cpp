@@ -148,7 +148,15 @@ void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImag
 			// just ignore invalid layers from rendering
 			if(pRenderLayer)
 			{
-				pRenderLayer->OnInit(Graphics(), TextRender(), RenderMap(), pEnvelopeManager, pLayers->Map(), pMapImages, CallbackLayerInitOptional, TileAndQuadBuffering);
+				// MineTee: render the block layer without tile buffering, because
+				// runtime tile modifications (mined/placed blocks) update the map
+				// data directly and the buffered geometry is never rebuilt
+				bool LayerTileAndQuadBuffering = TileAndQuadBuffering;
+				if(pLayers->MineTeeLayer() && pLayer->m_Type == LAYERTYPE_TILES && (CMapItemLayerTilemap *)pLayer == pLayers->MineTeeLayer())
+					LayerTileAndQuadBuffering = false;
+				//
+
+				pRenderLayer->OnInit(Graphics(), TextRender(), RenderMap(), pEnvelopeManager, pLayers->Map(), pMapImages, CallbackLayerInitOptional, LayerTileAndQuadBuffering);
 				if(pRenderLayer->IsValid())
 				{
 					pRenderLayer->Init();
