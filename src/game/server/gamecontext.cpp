@@ -40,6 +40,7 @@
 #include <generated/protocol.h>
 #include <generated/protocol7.h>
 #include <generated/protocolglue.h>
+#include <generated/server_data.h> // MineTee
 
 #include <game/collision.h>
 #include <game/gamecore.h>
@@ -434,6 +435,30 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 			}
 
 			pChar->TakeDamage(ForceDir * Dmg * 2, (int)Dmg, Owner, Weapon);
+		}
+	}
+
+	// MineTee: explosions also damage the MineTee blocks around them, like on
+	// the original MineTee server. The block damage scales with the weapon's
+	// block damage and falls off with the distance to the explosion center.
+	if(IsMineTeeSrv() && !NoDamage)
+	{
+		const int ExplosionSize = g_pData->m_Weapons.m_aId[Weapon].m_Blockdamage;
+		for(int e = 0; e <= ExplosionSize; e++)
+		{
+			const int Half = (ExplosionSize - e) / 2;
+			for(int y = Half; y >= -Half; y--)
+			{
+				for(int x = -Half; x <= Half; x++)
+				{
+					const vec2 BlockPos(Pos.x + x * 32.0f, Pos.y - y * 32.0f);
+					const float Dist = length(BlockPos - Pos);
+					const float Falloff = 1.0f - std::clamp((Dist - InnerRadius) / (Radius - InnerRadius), 0.0f, 1.0f);
+					const int BlockDmg = (int)(ExplosionSize * Falloff);
+					if(BlockDmg)
+						m_pController->TakeBlockDamage(BlockPos, Weapon, BlockDmg, Owner);
+				}
+			}
 		}
 	}
 }

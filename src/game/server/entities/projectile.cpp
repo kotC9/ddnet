@@ -131,6 +131,10 @@ void CProjectile::Tick()
 
 	if(((pTargetChr && (pOwnerChar ? !pOwnerChar->GrenadeHitDisabled() : g_Config.m_SvHit || m_Owner == -1 || pTargetChr == pOwnerChar)) || Collide || GameLayerClipped(CurPos)) && !IsWeaponCollide)
 	{
+		// MineTee: the projectile damages the MineTee block it hit
+		if(Collide && GameServer()->IsMineTeeSrv())
+			GameServer()->m_pController->TakeBlockDamage(ColPos, m_Type, 1, m_Owner);
+
 		if(m_Explosive /*??*/ && (!pTargetChr || (pTargetChr && (!m_Freeze || (m_Type == WEAPON_SHOTGUN && Collide)))))
 		{
 			int Number = 1;

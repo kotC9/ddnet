@@ -136,6 +136,10 @@ void CLaser::DoBounce()
 	{
 		if(!HitCharacter(m_Pos, To))
 		{
+			// MineTee: the laser damages the MineTee block it hits
+			if(GameServer()->IsMineTeeSrv())
+				GameServer()->m_pController->TakeBlockDamage(Coltile, m_Type, 2, m_Owner);
+
 			// intersected
 			m_From = m_Pos;
 			m_Pos = To;
