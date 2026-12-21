@@ -324,6 +324,7 @@ public:
 	void DropItem(int Index = -1);
 
 	int GetActiveInventoryItem() const { return m_ActiveInventoryItem; }
+	int Health() const { return m_Health; } // MineTee: debug aid
 	void SetInventoryItem(int Index);
 	void DoInventoryItemSwitch();
 	void HandleInventoryItemSwitch();

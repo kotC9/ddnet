@@ -32,6 +32,40 @@ static void ConMtDump(IConsole::IResult *pResult, void *pUserData)
 {
 	static_cast<CGameControllerMineTee *>(pUserData)->MtDump();
 }
+
+// MineTee: temporary debug aid - list all pickup entities
+static void ConMtPick(IConsole::IResult *pResult, void *pUserData)
+{
+	static_cast<CGameControllerMineTee *>(pUserData)->MtPick();
+}
+
+// MineTee: temporary debug aid - print player positions and inventory
+static void ConMtPos(IConsole::IResult *pResult, void *pUserData)
+{
+	static_cast<CGameControllerMineTee *>(pUserData)->MtPos();
+}
+
+// MineTee - set the day/night phase. "mt_time day", "mt_time night" or
+// "mt_time <seconds>" (0..299) shifts the round start tick so both the
+// server logic and the client lighting follow at once.
+static void ConMtTime(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameControllerMineTee *pSelf = static_cast<CGameControllerMineTee *>(pUserData);
+	if(pResult->NumArguments() < 1)
+	{
+		log_info("minetee", "usage: mt_time [day|night|seconds(0..299)]");
+		return;
+	}
+	const char *pArg = pResult->GetString(0);
+	int TimeOfDay;
+	if(!str_comp_nocase(pArg, "day"))
+		TimeOfDay = 10;
+	else if(!str_comp_nocase(pArg, "night"))
+		TimeOfDay = 160;
+	else
+		TimeOfDay = atoi(pArg);
+	pSelf->SetTimeOfDay(TimeOfDay);
+}
 //
 
 CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
@@ -39,6 +73,9 @@ CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
 {
 	m_pGameType = "MineTee";
 	GameServer()->Console()->Register("mt_dump", "", CFGFLAG_SERVER, ConMtDump, this, "Dump the MineTee tile layer to a file (debug aid)");
+	GameServer()->Console()->Register("mt_pick", "", CFGFLAG_SERVER, ConMtPick, this, "List all pickup entities (debug aid)");
+	GameServer()->Console()->Register("mt_pos", "", CFGFLAG_SERVER, ConMtPos, this, "Print player positions and inventory (debug aid)");
+	GameServer()->Console()->Register("mt_time", "s[day|night|seconds]", CFGFLAG_SERVER, ConMtTime, this, "Set the day/night phase: day, night or seconds (0..299)");
 
 	// MineTee
 	m_MapSpawn = vec2(0.0f, 0.0f);
@@ -93,6 +130,58 @@ void CGameControllerMineTee::MtDump()
 	}
 	io_close(File);
 	log_info("minetee", "dumped %dx%d MineTee layer to %s", pLayer->m_Width, pLayer->m_Height, aPath);
+}
+
+// MineTee: temporary debug aid, lists all pickup entities
+void CGameControllerMineTee::MtPick()
+{
+	CEntity *apEnts[512];
+	const int Num = GameServer()->m_World.FindEntities(vec2(0.0f, 0.0f), 1000000.0f, apEnts, 512, CGameWorld::ENTTYPE_PICKUP);
+	log_info("minetee", "%d pickups in world", Num);
+	for(int i = 0; i < Num; i++)
+	{
+		CPickup *pPickup = static_cast<CPickup *>(apEnts[i]);
+		log_info("minetee", "pickup %d: type=%d subtype=%d amount=%d pos=%.1f,%.1f destroytick=%d curtick=%d",
+			i, pPickup->Type(), pPickup->Subtype(), pPickup->m_Amount, pPickup->m_Pos.x, pPickup->m_Pos.y, pPickup->m_DestroyTick, Server()->Tick());
+	}
+}
+
+// MineTee: sets the day/night phase by shifting the round start tick, so
+// both the server logic and the client lighting follow at once.
+void CGameControllerMineTee::SetTimeOfDay(int Seconds)
+{
+	const int DayNightDuration = 300;
+	Seconds = ((Seconds % DayNightDuration) + DayNightDuration) % DayNightDuration;
+	m_RoundStartTick = Server()->Tick() - Seconds * Server()->TickSpeed();
+	log_info("minetee", "time set to %d seconds into the day/night cycle", Seconds);
+}
+
+// MineTee: temporary debug aid, prints position, health and inventory of all players
+void CGameControllerMineTee::MtPos()
+{
+	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	{
+		CPlayer *pPlayer = GameServer()->m_apPlayers[ClientId];
+		if(!pPlayer)
+			continue;
+		CCharacter *pChar = pPlayer->GetCharacter();
+		if(!pChar)
+		{
+			log_info("minetee", "player %d: dead", ClientId);
+			continue;
+		}
+		char aBuf[512];
+		int Len = 0;
+		for(int i = 0; i < NUM_CELLS_LINE; i++)
+		{
+			if(pChar->m_FastInventory[i].m_ItemId == 0)
+				continue;
+			Len += str_format(aBuf + Len, sizeof(aBuf) - Len, "%d:(id%d x%d) ", i, pChar->m_FastInventory[i].m_ItemId, pChar->m_FastInventory[i].m_Amount);
+		}
+		const CCharacterCore &Core = *pChar->Core();
+		log_info("minetee", "player %d pos=%.1f,%.1f vel=%.1f,%.1f health=%d active=%d items: %s",
+			ClientId, Core.m_Pos.x, Core.m_Pos.y, Core.m_Vel.x, Core.m_Vel.y, pChar->Health(), pChar->GetActiveInventoryItem(), aBuf);
+	}
 }
 
 // MineTee: day/night check following the client light cycle (300 second
