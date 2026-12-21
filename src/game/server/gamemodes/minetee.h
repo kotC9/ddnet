@@ -6,9 +6,12 @@
 #include <base/mem.h>
 #include <engine/shared/network.h> // CCellData
 
+#include <game/block_manager.h> // MineTee: CBlockInfo for the world simulation
 #include <game/server/gamecontroller.h>
 
 #include <map>
+
+class CTile; // MineTee
 
 // MineTee
 enum
@@ -19,6 +22,22 @@ enum
 	TYPE_MAP_SPAWN,
 	TYPE_FOOD, // MineTee: legacy food levels of old v2 saves (no longer written)
 };
+
+enum // MineTee: the center tile and its 8 neighbors, used by the world simulation
+{
+	TILE_CENTER = 0,
+	TILE_LEFT_TOP,
+	TILE_TOP,
+	TILE_RIGHT_TOP,
+	TILE_LEFT,
+	TILE_RIGHT,
+	TILE_LEFT_BOTTOM,
+	TILE_BOTTOM,
+	TILE_RIGHT_BOTTOM,
+	NUM_TILE_POS
+};
+//
+
 class CChest // MineTee: content of a chest block
 {
 public:
@@ -84,6 +103,7 @@ public:
 	virtual bool OnChat(int ClientId, int Team, const char *pMsg) override;
 	virtual void OnCharacterSpawn(class CCharacter *pChr) override; // MineTee: starter inventory
 	virtual void Tick() override;
+	void MtDump(); // MineTee: temporary debug aid, dumps the tile layer to a file
 	void GenerateMapSpawn(); // MineTee: find a safe spawn position in the generated world
 	//
 
@@ -98,6 +118,23 @@ private:
 	int64_t m_AutoSaveTimer; // MineTee: time of the last world auto save
 	std::map<int, CChest *> m_lpChests; // MineTee: chest storage, keyed by y * width + x
 	std::map<int, CSign> m_lpSigns; // MineTee: sign storage, keyed by y * width + x
+
+	// MineTee: world simulation. Timers hold the tick of the last run of each
+	// periodic task, mirroring the original MineTee scheduler.
+	int m_TimeVegetal;
+	int m_TimeEnv;
+	int m_TimeDestruction;
+	int m_TimeWear;
+	int m_TimeCook;
+	bool IsMineTeeDay() const; // MineTee: day/night check following the client light cycle
+	bool GetPlayerArea(int ClientID, int *pStartX, int *pEndX, int *pStartY, int *pEndY);
+	void EnvirionmentTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
+	void DestructionTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
+	void VegetationTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
+	void CookTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
+	void WearTick(int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
+	void GenerateTree(ivec2 Pos);
+	//
 };
 
 #endif

@@ -8,7 +8,9 @@
 #include <base/mem.h>
 #include <base/str.h>
 #include <base/time.h>
+#include <engine/console.h>
 #include <engine/shared/config.h>
+#include <engine/storage.h>
 
 #include <game/server/entities/character.h>
 #include <game/server/entities/pickup.h>
@@ -25,15 +27,28 @@
 #include <cstdlib>
 #include <cstdlib>
 
+// MineTee: temporary debug aid - dump the MineTee tile layer (index+HP per tile) to a file
+static void ConMtDump(IConsole::IResult *pResult, void *pUserData)
+{
+	static_cast<CGameControllerMineTee *>(pUserData)->MtDump();
+}
+//
+
 CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
 	IGameController(pGameServer)
 {
 	m_pGameType = "MineTee";
+	GameServer()->Console()->Register("mt_dump", "", CFGFLAG_SERVER, ConMtDump, this, "Dump the MineTee tile layer to a file (debug aid)");
 
 	// MineTee
 	m_MapSpawn = vec2(0.0f, 0.0f);
 	mem_zero(m_aBedPos, sizeof(m_aBedPos));
 	m_AutoSaveTimer = time_get();
+	m_TimeVegetal = 0;
+	m_TimeEnv = 0;
+	m_TimeDestruction = 0;
+	m_TimeWear = 0;
+	m_TimeCook = 0;
 	LoadData();
 	//
 }
@@ -48,9 +63,595 @@ CGameControllerMineTee::~CGameControllerMineTee()
 }
 
 // MineTee
+// MineTee: temporary debug aid, dumps the MineTee tile layer to a text file
+void CGameControllerMineTee::MtDump()
+{
+	const CLayers *pLayers = GameServer()->Layers();
+	CMapItemLayerTilemap *pLayer = (CMapItemLayerTilemap *)pLayers->MineTeeLayer();
+	if(!pLayer)
+		return;
+	const CTile *pTiles = (const CTile *)GameServer()->Map()->GetData(pLayer->m_Data);
+	if(!pTiles)
+		return;
+
+	char aPath[IO_MAX_PATH_LENGTH];
+	str_format(aPath, sizeof(aPath), "worlds/%s/mttest2_dump.txt", g_Config.m_SvMap);
+	IOHANDLE File = GameServer()->Storage()->OpenFile(aPath, IOFLAG_WRITE, IStorage::TYPE_SAVE);
+	if(!File)
+		return;
+
+	char aBuf[64];
+	for(int y = 0; y < pLayer->m_Height; y++)
+	{
+		for(int x = 0; x < pLayer->m_Width; x++)
+		{
+			const CTile &Tile = pTiles[y * pLayer->m_Width + x];
+			str_format(aBuf, sizeof(aBuf), "%d %d ", Tile.m_Index, (int)Tile.m_MustBe0);
+			io_write(File, aBuf, str_length(aBuf));
+		}
+		io_write(File, "\n", 1);
+	}
+	io_close(File);
+	log_info("minetee", "dumped %dx%d MineTee layer to %s", pLayer->m_Width, pLayer->m_Height, aPath);
+}
+
+// MineTee: day/night check following the client light cycle (300 second
+// cycle, first half is day, matching CMapLayers::UpdateMineTeeLights).
+bool CGameControllerMineTee::IsMineTeeDay() const
+{
+	const int DayNightDuration = 300;
+	int TimeOfDay = ((Server()->Tick() - m_RoundStartTick) / Server()->TickSpeed()) % DayNightDuration;
+	if(TimeOfDay < 0)
+		TimeOfDay += DayNightDuration;
+	return TimeOfDay < DayNightDuration / 2;
+}
+
+bool CGameControllerMineTee::GetPlayerArea(int ClientID, int *pStartX, int *pEndX, int *pStartY, int *pEndY)
+{
+	const int PlayerRadius = 24; // in tiles
+	*pStartX = *pEndX = *pStartY = *pEndY = 0;
+	if(ClientID < 0 || ClientID >= MAX_CLIENTS || !GameServer()->GetPlayerChar(ClientID))
+		return false;
+
+	const vec2 ClientWorldPos = GameServer()->GetPlayerChar(ClientID)->m_Pos;
+	const ivec2 ClientMapPos(ClientWorldPos.x / 32, ClientWorldPos.y / 32);
+
+	*pStartX = std::max(ClientMapPos.x - PlayerRadius, 1);
+	*pEndX = std::min(ClientMapPos.x + PlayerRadius, GameServer()->Collision()->GetWidth() - 2);
+	*pStartY = std::max(ClientMapPos.y - PlayerRadius, 1);
+	*pEndY = std::min(ClientMapPos.y + PlayerRadius, GameServer()->Collision()->GetHeight() - 2);
+	return true;
+}
+
+void CGameControllerMineTee::EnvirionmentTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo)
+{
+	CMapItemLayerTilemap *pTmap = GameServer()->Layers()->MineTeeLayer();
+	CTile *pTiles = (CTile *)GameServer()->Layers()->Map()->GetData(pTmap->m_Data);
+	const ivec2 Positions[NUM_TILE_POS] = {ivec2(x, y), ivec2(x - 1, y - 1), ivec2(x, y - 1), ivec2(x + 1, y - 1), ivec2(x - 1, y), ivec2(x + 1, y), ivec2(x - 1, y + 1), ivec2(x, y + 1), ivec2(x + 1, y + 1)};
+	const int Index[NUM_TILE_POS] = {
+		y * pTmap->m_Width + x,
+		(y - 1) * pTmap->m_Width + (x - 1),
+		(y - 1) * pTmap->m_Width + x,
+		(y - 1) * pTmap->m_Width + (x + 1),
+		y * pTmap->m_Width + (x - 1),
+		y * pTmap->m_Width + (x + 1),
+		(y + 1) * pTmap->m_Width + (x - 1),
+		(y + 1) * pTmap->m_Width + x,
+		(y + 1) * pTmap->m_Width + (x + 1)
+	};
+	int FluidType = 0;
+	const bool IsFluidBlock = GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_CENTER], &FluidType);
+
+	// fluids
+	if(IsFluidBlock)
+	{
+		const CBlockManager::CBlockInfo *pBlockBottomInfo = GameServer()->BlockManager()->GetBlockInfo(pTileIndex[TILE_BOTTOM]);
+
+		// fall
+		if(pTileIndex[TILE_BOTTOM] == 0 || (pBlockBottomInfo && !pBlockBottomInfo->m_PlayerCollide) ||
+			(pTileIndex[TILE_BOTTOM] >= CBlockManager::WATER_A && pTileIndex[TILE_BOTTOM] < CBlockManager::WATER_C) ||
+			(pTileIndex[TILE_BOTTOM] >= CBlockManager::LAVA_A && pTileIndex[TILE_BOTTOM] < CBlockManager::LAVA_C))
+		{
+			const int TileIndexTemp = (FluidType == CBlockManager::FLUID_WATER) ? CBlockManager::WATER_C : CBlockManager::LAVA_C;
+			ModifTile(ivec2(x, y + 1), TileIndexTemp);
+		}
+		// create obsidian?
+		else if((FluidType == CBlockManager::FLUID_LAVA && pTileIndex[TILE_BOTTOM] >= CBlockManager::WATER_A && pTileIndex[TILE_BOTTOM] <= CBlockManager::WATER_D) ||
+				(FluidType == CBlockManager::FLUID_WATER && pTileIndex[TILE_BOTTOM] >= CBlockManager::LAVA_A && pTileIndex[TILE_BOTTOM] <= CBlockManager::LAVA_D))
+		{
+			ModifTile(ivec2(x, y + 1), CBlockManager::OBSIDIAN_A);
+		}
+
+		// spread to right (only non-surface fluid levels spread horizontally)
+		if(pTileIndex[TILE_RIGHT] == 0 && pTileIndex[TILE_BOTTOM] != 0 &&
+			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_BOTTOM]) &&
+			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_RIGHT_BOTTOM]) &&
+			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_RIGHT_TOP]) &&
+			pTileIndex[TILE_CENTER] - 1 != CBlockManager::WATER_A - 1 && pTileIndex[TILE_CENTER] - 1 != CBlockManager::LAVA_A - 1)
+		{
+			ModifTile(ivec2(x + 1, y), pTiles[Index[TILE_CENTER]].m_Index - 1);
+		}
+		// spread to left
+		if(pTileIndex[TILE_LEFT] == 0 && pTileIndex[TILE_BOTTOM] != 0 &&
+			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_BOTTOM]) &&
+			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_LEFT_BOTTOM]) &&
+			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_LEFT_TOP]) &&
+			pTileIndex[TILE_CENTER] - 1 != CBlockManager::WATER_A - 1 && pTileIndex[TILE_CENTER] - 1 != CBlockManager::LAVA_A - 1)
+		{
+			ModifTile(ivec2(x - 1, y), pTiles[Index[TILE_CENTER]].m_Index - 1);
+		}
+
+		// fix the tile hierarchy: a fluid below the surface upgrades this tile
+		int FluidTypeTop = 0;
+		const bool IsFluidTop = GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_TOP], &FluidTypeTop);
+		if(IsFluidTop && pTileIndex[TILE_CENTER] < CBlockManager::WATER_C)
+		{
+			ModifTile(ivec2(x, y), FluidTypeTop == CBlockManager::FLUID_WATER ? CBlockManager::WATER_C : CBlockManager::LAVA_C);
+		}
+	}
+
+	// mutations (pairs of neighbor requirement / result patterns)
+	for(size_t i = 0; i + 1 < pBlockInfo->m_vMutations.size(); i += 2)
+	{
+		const std::vector<int> &Array = pBlockInfo->m_vMutations[i];
+		const std::vector<int> &ArrayF = pBlockInfo->m_vMutations[i + 1];
+		if(Array.size() != NUM_TILE_POS - 1 || ArrayF.size() != NUM_TILE_POS)
+			continue;
+
+		bool MutationCheck = true;
+		for(size_t e = 0; e < Array.size(); e++)
+		{
+			const int MutaBlockID = Array[e];
+			if(MutaBlockID == -2)
+				continue;
+			else if((MutaBlockID == -1 && !pTileIndex[TILE_LEFT_TOP + e]) ||
+					(MutaBlockID != -1 && pTileIndex[TILE_LEFT_TOP + e] != MutaBlockID))
+			{
+				MutationCheck = false;
+				break;
+			}
+		}
+
+		if(!MutationCheck)
+			continue;
+
+		const bool IsChestBlock = (str_comp_nocase(pBlockInfo->m_Functionality.m_aType, "chest") == 0);
+
+		if(IsChestBlock)
+		{
+			auto it = m_lpChests.find(y * GameServer()->Collision()->GetWidth() + x);
+			if(it != m_lpChests.end())
+				it->second->Resize(pBlockInfo->m_Functionality.m_MutatedItems);
+		}
+
+		for(int e = 0; e < NUM_TILE_POS; e++)
+		{
+			if(ArrayF[e] == -1)
+				continue;
+
+			// special case: when a chest mutates into a bigger chest, merge the
+			// content of the adjacent chest part into the stored one
+			if(IsChestBlock && (Positions[e].x != x || Positions[e].y != y))
+			{
+				const int CurChestID = Positions[e].y * GameServer()->Collision()->GetWidth() + Positions[e].x;
+				auto StoredIt = m_lpChests.find(y * GameServer()->Collision()->GetWidth() + x);
+				auto RemovedIt = m_lpChests.find(CurChestID);
+				if(RemovedIt != m_lpChests.end() && StoredIt != m_lpChests.end() && RemovedIt->second != StoredIt->second)
+				{
+					CChest *pChest = RemovedIt->second;
+					mem_copy(StoredIt->second->m_apItems + NUM_CELLS_LINE * 2, RemovedIt->second->m_apItems, NUM_CELLS_LINE * 2 * sizeof(CCellData));
+					free(pChest->m_apItems);
+					free(pChest);
+					RemovedIt->second = StoredIt->second;
+				}
+			}
+
+			ModifTile(Positions[e], ArrayF[e]);
+		}
+
+		break;
+	}
+
+	// check what block is on top
+	if(y > 0)
+	{
+		// on sun (grass grows into plants when exposed to the sky)
+		if(pBlockInfo->m_OnSun != -1 && (pBlockInfo->m_RandomActions == 0 || !(rand() % pBlockInfo->m_RandomActions)))
+		{
+			bool found = false;
+			for(int o = y - 1; o >= 0; o--)
+			{
+				const int TileIndexTemp = o * pTmap->m_Width + x;
+				if(pTempTiles[TileIndexTemp].m_Index != 0)
+				{
+					found = true;
+					break;
+				}
+			}
+
+			if(!found)
+			{
+				if(!pBlockInfo->m_RandomActions)
+					ModifTile(ivec2(x, y), pBlockInfo->m_OnSun);
+				else if(!(rand() % pBlockInfo->m_RandomActions))
+					ModifTile(ivec2(x, y), pBlockInfo->m_OnSun);
+			}
+		}
+		// turn on the oven when coal touches one side
+		else if(pTileIndex[TILE_CENTER] == CBlockManager::OVEN_OFF &&
+				(pTileIndex[TILE_TOP] == CBlockManager::COAL || pTileIndex[TILE_LEFT] == CBlockManager::COAL || pTileIndex[TILE_RIGHT] == CBlockManager::COAL))
+		{
+			ivec2 CoalPos;
+			if(pTileIndex[TILE_TOP] == CBlockManager::COAL)
+				CoalPos = ivec2(x, y - 1);
+			else if(pTileIndex[TILE_LEFT] == CBlockManager::COAL)
+				CoalPos = ivec2(x - 1, y);
+			else
+				CoalPos = ivec2(x + 1, y);
+
+			ModifTile(ivec2(x, y), CBlockManager::OVEN_ON);
+			ModifTile(CoalPos, 0);
+			OnPlayerDestroyBlock(-1, CoalPos); // consume the coal
+		}
+	}
+
+	// gravity (sand and similar blocks fall)
+	if(pBlockInfo->m_Gravity && (pTileIndex[TILE_BOTTOM] == 0 || GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_BOTTOM])))
+	{
+		ModifTile(ivec2(x, y + 1), pTileIndex[TILE_CENTER], pTiles[Index[TILE_CENTER]].m_MustBe0);
+		ModifTile(ivec2(x, y), 0);
+	}
+
+	// damage (fire and similar blocks hurt nearby characters)
+	if(pBlockInfo->m_Damage)
+	{
+		for(int e = 0; e < MAX_CLIENTS; e++)
+		{
+			CCharacter *pChar = GameServer()->GetPlayerChar(e);
+			if(!pChar || !pChar->IsAlive())
+				continue;
+
+			if(distance(pChar->m_Pos, vec2((x << 5) + 16.0f, (y << 5) + 16.0f)) <= 36.0f)
+				pChar->TakeDamage(vec2(0.0f, 0.0f), 1, e, WEAPON_WORLD);
+		}
+	}
+}
+
+void CGameControllerMineTee::DestructionTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo)
+{
+	CMapItemLayerTilemap *pTmap = GameServer()->Layers()->MineTeeLayer();
+
+	// place check: blocks that require specific neighbors break when they are gone
+	if(pBlockInfo->m_vPlace.size() == NUM_TILE_POS - 1)
+	{
+		int CheckCount = 0;
+		for(size_t i = 0; i < pBlockInfo->m_vPlace.size(); i++)
+		{
+			const std::vector<int> &Array = pBlockInfo->m_vPlace[i];
+
+			bool PosCheck = false;
+			for(size_t e = 0; e < Array.size(); e++)
+			{
+				const int PlaceBlockID = Array[e];
+				if(PlaceBlockID == -2)
+					PosCheck = true;
+				else if((PlaceBlockID == -1 && pTileIndex[TILE_LEFT_TOP + i] != 0)
+						|| (PlaceBlockID > -1 && pTileIndex[TILE_LEFT_TOP + i] == PlaceBlockID))
+				{
+					PosCheck = true;
+					break;
+				}
+			}
+
+			if(!PosCheck)
+				break;
+
+			++CheckCount;
+		}
+
+		if(CheckCount < NUM_TILE_POS - 1)
+			OnPlayerDestroyBlock(-1, ivec2(x, y));
+	}
+
+	// cut fluids: a fluid source without neighboring fluids evaporates
+	if((pTileIndex[TILE_CENTER] == CBlockManager::WATER_C || pTileIndex[TILE_CENTER] == CBlockManager::LAVA_C) &&
+			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_TOP]) &&
+			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_LEFT]) &&
+			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_RIGHT]))
+	{
+		ModifTile(ivec2(x, y), 0);
+	}
+
+	// remove 'dead' blocks (health exhausted)
+	const int TileIndexTemp = y * pTmap->m_Width + x;
+	if(pTileIndex[TILE_CENTER] && pTempTiles[TileIndexTemp].m_MustBe0 == 0 && pBlockInfo->m_Health != 0)
+		OnPlayerDestroyBlock(-1, ivec2(x, y));
+}
+
+void CGameControllerMineTee::VegetationTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo)
+{
+	CMapItemLayerTilemap *pTmap = GameServer()->Layers()->MineTeeLayer();
+
+	if(IsMineTeeDay())
+	{
+		const bool HasWaterNear = (GameServer()->Collision()->IsBlockNear(CBlockManager::WATER_A, ivec2(x, y), 3)
+									|| GameServer()->Collision()->IsBlockNear(CBlockManager::WATER_B, ivec2(x, y), 3)
+									|| GameServer()->Collision()->IsBlockNear(CBlockManager::WATER_C, ivec2(x, y), 3)
+									|| GameServer()->Collision()->IsBlockNear(CBlockManager::WATER_D, ivec2(x, y), 3));
+
+		// growing (sugar cane needs water nearby)
+		if(HasWaterNear)
+		{
+			if(pTileIndex[TILE_CENTER] == CBlockManager::SUGAR_CANE &&
+				(pTileIndex[TILE_BOTTOM] == CBlockManager::SAND || pTileIndex[TILE_BOTTOM] == CBlockManager::GROUND_CULTIVATION_WET) &&
+				pTileIndex[TILE_TOP] == 0)
+			{
+				int tam = 0;
+				bool canC = false;
+				for(int u = 1; u <= 5; u++)
+				{
+					const int TileIndexTemp = (y + u) * pTmap->m_Width + x;
+					if(pTempTiles[TileIndexTemp].m_Index == CBlockManager::SUGAR_CANE)
+						tam++;
+					else
+					{
+						if(pTempTiles[TileIndexTemp].m_Index == CBlockManager::GROUND_CULTIVATION_WET)
+							canC = true;
+						break;
+					}
+				}
+
+				if(!(rand() % 10) && canC && tam < 5)
+					ModifTile(ivec2(x, y - 1), CBlockManager::SUGAR_CANE);
+			}
+		}
+
+		// growing (cactus does not need water)
+		if(pTileIndex[TILE_CENTER] == CBlockManager::CACTUS &&
+			(pTileIndex[TILE_BOTTOM] == CBlockManager::CACTUS || pTileIndex[TILE_BOTTOM] == CBlockManager::SAND) &&
+			pTileIndex[TILE_TOP] == 0)
+		{
+			int tam = 0;
+			bool canC = false;
+			for(int u = 1; u <= 5; u++)
+			{
+				const int TileIndexTemp = (y + u) * pTmap->m_Width + x;
+				if(pTempTiles[TileIndexTemp].m_Index == CBlockManager::CACTUS)
+					tam++;
+				else
+				{
+					if(pTempTiles[TileIndexTemp].m_Index == CBlockManager::SAND)
+						canC = true;
+					break;
+				}
+			}
+
+			if(!(rand() % 10) && canC && tam < 8)
+				ModifTile(ivec2(x, y - 1), CBlockManager::CACTUS);
+		}
+		else if(pTileIndex[TILE_CENTER] >= CBlockManager::GRASS_A && pTileIndex[TILE_CENTER] < CBlockManager::GRASS_G && !(rand() % 1))
+		{
+			int nindex = pTileIndex[TILE_CENTER] + 1;
+			if(pTileIndex[TILE_BOTTOM] != CBlockManager::GROUND_CULTIVATION_WET && nindex > CBlockManager::GRASS_D)
+				nindex = CBlockManager::GRASS_D;
+
+			ModifTile(ivec2(x, y), nindex);
+		}
+
+		// creation
+		if(!(rand() % 100) && pTileIndex[TILE_CENTER] == CBlockManager::SAND && pTileIndex[TILE_TOP] == 0)
+		{
+			if(HasWaterNear)
+			{
+				ModifTile(ivec2(x, y - 1), CBlockManager::SUGAR_CANE);
+			}
+			else
+			{
+				bool found = false;
+				for(int i = -4; i < 5; i++)
+				{
+					const int TileIndexTemp = (y - 1) * pTmap->m_Width + (x + i);
+					if(pTempTiles[TileIndexTemp].m_Index == CBlockManager::CACTUS)
+					{
+						found = true;
+						break;
+					}
+				}
+
+				if(!found)
+					ModifTile(ivec2(x, y - 1), CBlockManager::CACTUS);
+			}
+		}
+		else if(!(rand() % 100) && pTileIndex[TILE_CENTER] == CBlockManager::GRASS_D && pTileIndex[TILE_RIGHT] == 0)
+			ModifTile(ivec2(x + 1, y), CBlockManager::GRASS_A);
+		else if(!(rand() % 100) && (pTileIndex[TILE_CENTER] == CBlockManager::BROWN_TREE_SAPLING || pTileIndex[TILE_CENTER] == CBlockManager::BIRCH_TREE_SAPLING))
+			GenerateTree(ivec2(x, y));
+	}
+
+	// dead ground dries up and turns back into dirt
+	if(pTileIndex[TILE_CENTER] == CBlockManager::GROUND_CULTIVATION_WET && pTileIndex[TILE_TOP] == 0)
+		ModifTile(ivec2(x, y), CBlockManager::GROUND_CULTIVATION_DRY);
+	else if(pTileIndex[TILE_CENTER] == CBlockManager::GROUND_CULTIVATION_DRY && pTileIndex[TILE_TOP] == 0)
+		ModifTile(ivec2(x, y), CBlockManager::DIRT);
+}
+
+void CGameControllerMineTee::CookTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo)
+{
+	if(pTileIndex[TILE_CENTER] == CBlockManager::OVEN_ON)
+	{
+		CBlockManager::CBlockInfo *pCookedBlock = GameServer()->BlockManager()->GetBlockInfo(pTileIndex[TILE_TOP]);
+		if(pCookedBlock)
+		{
+			for(std::map<int, unsigned char>::iterator it = pCookedBlock->m_vOnCook.begin(); it != pCookedBlock->m_vOnCook.end(); ++it)
+			{
+				CPickup *pPickup = new CPickup(&GameServer()->m_World, POWERUP_BLOCK, it->first, 0, 0, 0);
+				pPickup->m_Pos = vec2((x << 5) + 8.0f, ((y - 1) << 5) + 8.0f);
+				pPickup->m_Amount = it->second;
+			}
+		}
+
+		ModifTile(ivec2(x, y - 1), 0);
+	}
+}
+
+void CGameControllerMineTee::WearTick(int x, int y, const CBlockManager::CBlockInfo *pBlockInfo)
+{
+	if(!pBlockInfo->m_RandomActions)
+		ModifTile(ivec2(x, y), pBlockInfo->m_OnWear);
+	else if(!(rand() % pBlockInfo->m_RandomActions))
+		ModifTile(ivec2(x, y), pBlockInfo->m_OnWear);
+}
+
+void CGameControllerMineTee::GenerateTree(ivec2 Pos)
+{
+	// plant the trunk (the original uses its perlin noise for the height,
+	// plain randomness gives the same 4-5 tile range)
+	const int TreeHeight = 4 + rand() % 2;
+	for(int h = 0; h <= TreeHeight; h++)
+		ModifTile(ivec2(Pos.x, Pos.y - h), CBlockManager::WOOD_BROWN);
+
+	// add the leafs above the trunk
+	for(int l = 0; l <= TreeHeight / 2.5f; l++)
+		ModifTile(ivec2(Pos.x, Pos.y - TreeHeight - l), CBlockManager::LEAFS);
+
+	// add the leaf crown around the top of the trunk
+	int TreeWidth = TreeHeight / 1.2f;
+	if(!(TreeWidth % 2)) // odd numbers please
+		TreeWidth++;
+	for(int h = 0; h <= TreeHeight / 2; h++)
+	{
+		for(int w = 0; w < TreeWidth; w++)
+		{
+			if(GameServer()->Collision()->GetMineTeeTileIndexAt(vec2((Pos.x - (w - (TreeWidth / 2))) * 32, (Pos.y - (TreeHeight - (TreeHeight / 2.5f) + h)) * 32)) != CBlockManager::AIR)
+				continue;
+
+			ModifTile(ivec2(Pos.x - (w - (TreeWidth / 2)), Pos.y - (TreeHeight - (TreeHeight / 2.5f) + h)), CBlockManager::LEAFS);
+		}
+	}
+}
+//
+
 void CGameControllerMineTee::Tick()
 {
 	IGameController::Tick();
+
+	// MineTee: world simulation. The periodic tasks run over the area around
+	// every player, mirroring the original MineTee scheduler: vegetation every
+	// 60s, environment every 0.75s, destruction every 0.5s, cooking every 5s
+	// and wear every 75s.
+	{
+		bool Vegetal = false, Envirionment = false, Destruction = false, Cook = false, Wear = false;
+		const int CurTick = Server()->Tick();
+		if(CurTick - m_TimeVegetal > Server()->TickSpeed() * 60.0f)
+		{
+			Vegetal = true;
+			m_TimeVegetal = CurTick;
+		}
+		if(CurTick - m_TimeEnv > Server()->TickSpeed() * 0.75f)
+		{
+			Envirionment = true;
+			m_TimeEnv = CurTick;
+		}
+		if(CurTick - m_TimeDestruction > Server()->TickSpeed() * 0.5f)
+		{
+			Destruction = true;
+			m_TimeDestruction = CurTick;
+		}
+		if(CurTick - m_TimeCook > Server()->TickSpeed() * 5.0f)
+		{
+			Cook = true;
+			m_TimeCook = CurTick;
+		}
+		if(CurTick - m_TimeWear > Server()->TickSpeed() * 75.0f)
+		{
+			Wear = true;
+			m_TimeWear = CurTick;
+		}
+
+		if(Vegetal || Envirionment || Destruction || Cook || Wear)
+		{
+			CMapItemLayerTilemap *pTmap = GameServer()->Layers()->MineTeeLayer();
+			if(pTmap)
+			{
+				CTile *pTiles = (CTile *)GameServer()->Layers()->Map()->GetData(pTmap->m_Data);
+				CTile *pTempTiles = (CTile *)malloc(sizeof(CTile) * pTmap->m_Width * pTmap->m_Height);
+				mem_copy(pTempTiles, pTiles, sizeof(CTile) * pTmap->m_Width * pTmap->m_Height);
+
+				for(int q = 0; q < MAX_CLIENTS; q++)
+				{
+					int StartX, EndX, StartY, EndY;
+					if(!GetPlayerArea(q, &StartX, &EndX, &StartY, &EndY))
+						continue;
+
+					CCharacter *pChar = GameServer()->GetPlayerChar(q);
+					// stuck inside a block: take damage every 5 seconds
+					if(pChar && pChar->IsAlive() && CurTick - pChar->m_TimeStuck > 5 * Server()->TickSpeed()
+					   && GameServer()->Collision()->TestBox(pChar->GetCore().m_Pos, vec2(28.0f, 28.0f)))
+					{
+						pChar->TakeDamage(vec2(0.0f, 0.0f), 1, q, WEAPON_GAME);
+						pChar->m_TimeStuck = (float)CurTick;
+					}
+
+					for(int y = StartY; y < EndY; y++)
+					{
+						for(int x = StartX; x < EndX; x++)
+						{
+							const int Index[NUM_TILE_POS] = {
+								y * pTmap->m_Width + x,
+								(y - 1) * pTmap->m_Width + (x - 1),
+								(y - 1) * pTmap->m_Width + x,
+								(y - 1) * pTmap->m_Width + (x + 1),
+								y * pTmap->m_Width + (x - 1),
+								y * pTmap->m_Width + (x + 1),
+								(y + 1) * pTmap->m_Width + (x - 1),
+								(y + 1) * pTmap->m_Width + x,
+								(y + 1) * pTmap->m_Width + (x + 1)
+							};
+							const int TileIndex[NUM_TILE_POS] = {
+								pTempTiles[Index[0]].m_Index,
+								pTempTiles[Index[1]].m_Index,
+								pTempTiles[Index[2]].m_Index,
+								pTempTiles[Index[3]].m_Index,
+								pTempTiles[Index[4]].m_Index,
+								pTempTiles[Index[5]].m_Index,
+								pTempTiles[Index[6]].m_Index,
+								pTempTiles[Index[7]].m_Index,
+								pTempTiles[Index[8]].m_Index
+							};
+
+							const CBlockManager::CBlockInfo *pBlockInfo = GameServer()->BlockManager()->GetBlockInfo(TileIndex[TILE_CENTER]);
+							if(TileIndex[TILE_CENTER] != pTiles[Index[TILE_CENTER]].m_Index || !pBlockInfo)
+							{
+								// the tile changed during this tick (or has no block info), skip the empty run after it
+								x += pTiles[Index[TILE_CENTER]].m_Skip;
+								continue;
+							}
+
+							if(Envirionment)
+								EnvirionmentTick(pTempTiles, TileIndex, x, y, pBlockInfo);
+
+							if(Destruction)
+								DestructionTick(pTempTiles, TileIndex, x, y, pBlockInfo);
+
+							if(Vegetal)
+								VegetationTick(pTempTiles, TileIndex, x, y, pBlockInfo);
+
+							if(Cook && y > 0)
+								CookTick(pTempTiles, TileIndex, x, y, pBlockInfo);
+
+							if(Wear && pBlockInfo->m_OnWear != -1)
+								WearTick(x, y, pBlockInfo);
+
+							x += pTiles[Index[TILE_CENTER]].m_Skip;
+						}
+					}
+				}
+
+				free(pTempTiles);
+			}
+		}
+	}
+	//
 
 	// periodically save the world so player builds persist (the world file
 	// is always owned by this server, not just after generation)
