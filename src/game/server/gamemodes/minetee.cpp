@@ -1427,7 +1427,8 @@ bool CGameControllerMineTee::OnChat(int ClientId, int Team, const char *pMsg)
 
 	// MineTee test aid: "/tp <tiles>" teleports the player <tiles> tiles to the
 	// right of the map spawn, on top of the first solid tile, outside the
-	// protected spawn zone, so the mining tests can run
+	// protected spawn zone, so the mining tests can run. "/tp <x> <y>" uses
+	// absolute tile coordinates instead.
 	if(pCmd && str_comp_nocase(pCmd, "/tp") == 0)
 	{
 		CCharacter *pChar = GameServer()->GetPlayerChar(ClientId);
@@ -1435,14 +1436,26 @@ bool CGameControllerMineTee::OnChat(int ClientId, int Team, const char *pMsg)
 		{
 			char *pArg = strtok(nullptr, " \n\t");
 			const int Tiles = pArg ? atoi(pArg) : 40;
-			// find the first solid tile in the column and stand on top of it
-			const int Tx = (int)((m_MapSpawn.x + Tiles * 32.0f) / 32.0f);
-			int Ty = (int)(m_MapSpawn.y / 32.0f);
-			const int Height = GameServer()->Layers()->MineTeeLayer()->m_Height;
-			while(Ty < Height && !GameServer()->Collision()->IsSolid(Tx * 32 + 16, Ty * 32 + 16, true))
-				Ty++;
-			if(Ty >= Height)
+			char *pArg2 = strtok(nullptr, " \n\t");
+			int Tx;
+			int Ty;
+			if(pArg2)
+			{
+				// absolute tile coordinates
+				Tx = Tiles;
+				Ty = atoi(pArg2);
+			}
+			else
+			{
+				// find the first solid tile in the column and stand on top of it
+				Tx = (int)((m_MapSpawn.x + Tiles * 32.0f) / 32.0f);
 				Ty = (int)(m_MapSpawn.y / 32.0f);
+				const int Height = GameServer()->Layers()->MineTeeLayer()->m_Height;
+				while(Ty < Height && !GameServer()->Collision()->IsSolid(Tx * 32 + 16, Ty * 32 + 16, true))
+					Ty++;
+				if(Ty >= Height)
+					Ty = (int)(m_MapSpawn.y / 32.0f);
+			}
 			vec2 Pos(Tx * 32.0f + 16.0f, Ty * 32.0f - 29.0f);
 			CCharacterCore NewCore = pChar->GetCore();
 			NewCore.m_Pos = Pos;
