@@ -11,6 +11,7 @@
 #include <engine/console.h>
 #include <engine/shared/config.h>
 #include <engine/storage.h>
+#include <game/version.h> // MineTee: MINETEE_VERSION for the /info and welcome messages
 
 #include <game/server/entities/character.h>
 #include <game/server/entities/pickup.h>
@@ -1600,6 +1601,67 @@ bool CGameControllerMineTee::OnChat(int ClientId, int Team, const char *pMsg)
 			pChar->SetCore(NewCore);
 			log_info("minetee", "tp player %d to %f,%f", ClientId, Pos.x, Pos.y);
 		}
+		return false;
+	}
+
+	// MineTee: /help and /cmdlist list the commands, /info shows mod info.
+	if(pCmd && (str_comp_nocase(pCmd, "/help") == 0 || str_comp_nocase(pCmd, "/cmdlist") == 0))
+	{
+		GameServer()->SendChatTarget(ClientId, "--------------------------- --------- --------");
+		GameServer()->SendChatTarget(ClientId, "COMMANDS LIST");
+		GameServer()->SendChatTarget(ClientId, "======================================");
+		GameServer()->SendChatTarget(ClientId, " ");
+		GameServer()->SendChatTarget(ClientId, " - /text <text>   > Change the text of the nearest sign.");
+		GameServer()->SendChatTarget(ClientId, " - /tp <tiles>    > Teleport <tiles> tiles away from the spawn.");
+		GameServer()->SendChatTarget(ClientId, " - /info          > View general info of this mod.");
+		GameServer()->SendChatTarget(ClientId, " - /info about    > About of this mod.");
+		GameServer()->SendChatTarget(ClientId, " - /info <cmd>    > Info about selected command.");
+		GameServer()->SendChatTarget(ClientId, " ");
+		return false;
+	}
+
+	if(pCmd && str_comp_nocase(pCmd, "/info") == 0)
+	{
+		char *pSub = strtok(nullptr, " \n\t");
+		if(!pSub)
+		{
+			char aBuf[128];
+			GameServer()->SendChatTarget(ClientId, "--------------------------- --------- --------");
+			str_format(aBuf, sizeof(aBuf), "INFO *** [MineTee v%s] by unsigned char*", MINETEE_VERSION);
+			GameServer()->SendChatTarget(ClientId, aBuf);
+			GameServer()->SendChatTarget(ClientId, "======================================");
+			GameServer()->SendChatTarget(ClientId, " ");
+			GameServer()->SendChatTarget(ClientId, " Build, Destroy, Imagine, Discover....");
+			GameServer()->SendChatTarget(ClientId, " ");
+			return false;
+		}
+
+		if(str_comp_nocase(pSub, "about") == 0)
+		{
+			char aBuf[128];
+			GameServer()->SendChatTarget(ClientId, "--------------------------- --------- --------");
+			GameServer()->SendChatTarget(ClientId, "Author: unsigned char* & contributors");
+			GameServer()->SendChatTarget(ClientId, "Github Repo: https://github.com/CytraL/MineTee");
+			GameServer()->SendChatTarget(ClientId, "Special thanks to: xush, android272, H-M-H");
+			str_format(aBuf, sizeof(aBuf), "MineTee v%s **", MINETEE_VERSION);
+			GameServer()->SendChatTarget(ClientId, aBuf);
+			str_format(aBuf, sizeof(aBuf), "Teeworlds Version: %s", GAME_VERSION);
+			GameServer()->SendChatTarget(ClientId, aBuf);
+			GameServer()->SendChatTarget(ClientId, " ");
+			return false;
+		}
+
+		if(str_comp_nocase(pSub, "text") == 0)
+		{
+			GameServer()->SendChatTarget(ClientId, "--------------------------- --------- --------");
+			GameServer()->SendChatTarget(ClientId, "/text <text>");
+			GameServer()->SendChatTarget(ClientId, "--------------------------- --------- --------");
+			GameServer()->SendChatTarget(ClientId, "Change the text of the near sign.");
+			GameServer()->SendChatTarget(ClientId, "For use this command you need be near of a sign.");
+			return false;
+		}
+
+		GameServer()->SendChatTarget(ClientId, "Oops!: Unknown command or item");
 		return false;
 	}
 

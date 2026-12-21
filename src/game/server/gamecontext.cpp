@@ -1897,6 +1897,22 @@ void CGameContext::OnClientEnter(int ClientId)
 			m_apPlayers[ClientId]->m_ShowOthers = g_Config.m_SvShowOthersDefault;
 		}
 	}
+
+	// MineTee: welcome banner on player enter (the original also prints the
+	// number of registered accounts, which this port does not have yet)
+	if(IsMineTeeSrv())
+	{
+		SendChatTarget(ClientId, " ");
+		SendChatTarget(ClientId, " ");
+		SendChatTarget(ClientId, " ");
+		SendChatTarget(ClientId, " ");
+		SendChatTarget(ClientId, "-- WELCOME TO MINETEE v" MINETEE_VERSION);
+		SendChatTarget(ClientId, "=================================");
+		SendChatTarget(ClientId, " Say '/help' or '/cmdlist' to view available commands.");
+		SendChatTarget(ClientId, " ");
+	}
+	//
+
 	m_VoteUpdate = true;
 
 	// the player map has to be initialized before anything can be mapped into it
