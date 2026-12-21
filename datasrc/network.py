@@ -739,12 +739,6 @@ Messages = [
 	# payload is packed manually (cells type + Num + CCellData pairs)
 	NetMessageEx("Sv_CellData", "cell-data@netmsg.minetee.org", [], teehistorian=False),
 
-	# food level of a player (MineTee hunger system)
-	NetMessageEx("Sv_Food", "food@netmsg.minetee.org", [
-		NetIntAny("m_ClientID"),
-		NetIntRange("m_Food", 0, 255),
-	], teehistorian=False),
-
 	NetMessageEx("Cl_Cells", "cells@netmsg.minetee.org", [
 		NetIntAny("m_From"),
 		NetIntAny("m_To"),

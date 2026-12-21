@@ -1220,13 +1220,6 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 		SetLatestCells(nullptr, 0, CELLS_NONE); // MineTee
 		return;
 	}
-	else if(MsgId == NETMSGTYPE_SV_FOOD) // MineTee: hunger system
-	{
-		const CNetMsg_Sv_Food *pMsg = static_cast<const CNetMsg_Sv_Food *>(pRawMsg);
-		if(pMsg->m_ClientID >= 0 && pMsg->m_ClientID < MAX_CLIENTS)
-			m_aFood[pMsg->m_ClientID] = pMsg->m_Food;
-		return;
-	}
 	//
 
 	if(MsgId == NETMSGTYPE_SV_READYTOENTER)
@@ -4511,8 +4504,6 @@ void CGameClient::ResetMineTeeState()
 	m_NumLatestCells = 0;
 	m_LatestCellsType = 0;
 	m_NumExtraProjectiles = 0;
-	for(int i = 0; i < MAX_CLIENTS; i++)
-		m_aFood[i] = MINETEE_FOOD_MAX; // MineTee: hunger system
 }
 //
 

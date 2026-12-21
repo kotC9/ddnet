@@ -34,12 +34,6 @@ CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
 	m_MapSpawn = vec2(0.0f, 0.0f);
 	mem_zero(m_aBedPos, sizeof(m_aBedPos));
 	m_AutoSaveTimer = time_get();
-	for(int i = 0; i < MAX_CLIENTS; i++)
-	{
-		m_aFood[i] = MINETEE_FOOD_MAX;
-		m_aLastFoodTick[i] = 0;
-		m_aLastStarveTick[i] = 0;
-	}
 	LoadData();
 	//
 }
@@ -53,33 +47,10 @@ CGameControllerMineTee::~CGameControllerMineTee()
 	}
 }
 
-// MineTee: hunger system tuning
-constexpr int s_FoodLossInterval = 5; // seconds between food loss
-constexpr int s_StarveInterval = 2; // seconds between starvation damage ticks
-constexpr float s_HomeRadius = 96.0f; // distance to the bed that counts as "at home"
-
-// MineTee: food value of an inventory item when eaten at home (0 = not food)
-static int MineTeeFoodValue(int ItemID)
-{
-	if(ItemID >= NUM_WEAPONS)
-	{
-		switch(ItemID - NUM_WEAPONS)
-		{
-			case CBlockManager::MUSHROOM_RED:
-				return 15;
-			case CBlockManager::MUSHROOM_BROWN:
-				return 10;
-		}
-	}
-	return 0;
-}
-
 // MineTee
 void CGameControllerMineTee::Tick()
 {
 	IGameController::Tick();
-
-	UpdateFood();
 
 	// periodically save the world so player builds persist (the world file
 	// is always owned by this server, not just after generation)
@@ -89,110 +60,6 @@ void CGameControllerMineTee::Tick()
 		GameServer()->SaveWorld();
 		SaveData(); // MineTee: persist chest/sign/map-spawn data
 	}
-}
-
-void CGameControllerMineTee::SendFood(int ClientID)
-{
-	if(ClientID < 0 || ClientID >= MAX_CLIENTS)
-		return;
-
-	CMsgPacker Msg(NETMSGTYPE_SV_FOOD);
-	Msg.AddInt(ClientID);
-	Msg.AddInt(m_aFood[ClientID]);
-	Server()->SendMsg(&Msg, MSGFLAG_VITAL, ClientID);
-}
-
-void CGameControllerMineTee::UpdateFood()
-{
-	const int NowTick = Server()->Tick();
-	const int TickSpeed = Server()->TickSpeed();
-
-	for(int ClientID = 0; ClientID < MAX_CLIENTS; ClientID++)
-	{
-		CCharacter *pChar = GameServer()->GetPlayerChar(ClientID);
-		if(!pChar || !pChar->IsAlive())
-			continue;
-
-		// the food level slowly drops over time
-		if(NowTick - m_aLastFoodTick[ClientID] >= TickSpeed * s_FoodLossInterval)
-		{
-			m_aLastFoodTick[ClientID] = NowTick;
-			if(m_aFood[ClientID] > 0)
-			{
-				m_aFood[ClientID]--;
-				SendFood(ClientID);
-				if(m_aFood[ClientID] == 0)
-					GameServer()->SendChatTarget(ClientID, "You are starving! Eat something (only at home) or you will lose health.");
-			}
-		}
-
-		// with no food left, health starts to drain
-		if(m_aFood[ClientID] == 0 && NowTick - m_aLastStarveTick[ClientID] >= TickSpeed * s_StarveInterval)
-		{
-			m_aLastStarveTick[ClientID] = NowTick;
-			pChar->TakeDamage(vec2(0.0f, -1.0f), 1, ClientID, WEAPON_WORLD);
-		}
-	}
-}
-
-void CGameControllerMineTee::DoEat(int ClientID)
-{
-	CCharacter *pChar = GameServer()->GetPlayerChar(ClientID);
-	if(!pChar)
-		return;
-
-	// eating is only possible at home, next to the player's bed
-	const vec2 HomePos = m_aBedPos[ClientID];
-	if(HomePos == vec2(0.0f, 0.0f) || length(pChar->m_Pos - HomePos) > s_HomeRadius)
-	{
-		GameServer()->SendChatTarget(ClientID, "You can only eat at home (near your bed)!");
-		return;
-	}
-
-	if(m_aFood[ClientID] >= MINETEE_FOOD_MAX)
-	{
-		GameServer()->SendChatTarget(ClientID, "You are not hungry.");
-		return;
-	}
-
-	// eat food items from the fast inventory and the backpack until full
-	CPlayer *pPlayer = pChar->GetPlayer();
-	int Eaten = 0;
-	int FoodGained = 0;
-
-	CCellData *aCells[2] = {pChar->m_FastInventory, pPlayer->m_aInventory};
-	const int aCellCounts[2] = {NUM_CELLS_LINE, CPlayer::NUM_INVENTORY_CELLS};
-	for(int c = 0; c < 2; c++)
-	{
-		for(int i = 0; i < aCellCounts[c]; i++)
-		{
-			CCellData *pCell = &aCells[c][i];
-			const int FoodValue = MineTeeFoodValue(pCell->m_ItemId);
-			if(FoodValue <= 0 || pCell->m_Amount == 0 || m_aFood[ClientID] >= MINETEE_FOOD_MAX)
-				continue;
-
-			--pCell->m_Amount;
-			if(pCell->m_Amount == 0)
-				pCell->m_ItemId = 0;
-			Eaten++;
-			FoodGained += FoodValue;
-			m_aFood[ClientID] = std::min(MINETEE_FOOD_MAX, m_aFood[ClientID] + FoodValue);
-		}
-	}
-
-	if(Eaten == 0)
-	{
-		GameServer()->SendChatTarget(ClientID, "You have no food in your inventory.");
-		return;
-	}
-
-	SendFood(ClientID);
-	pChar->m_NeedSendFastInventory = true;
-	SendCellsData(ClientID, CELLS_NONE); // refresh the open inventory UI
-
-	char aBuf[64];
-	str_format(aBuf, sizeof(aBuf), "You ate %d food. Food level: %d/%d.", FoodGained, m_aFood[ClientID], MINETEE_FOOD_MAX);
-	GameServer()->SendChatTarget(ClientID, aBuf);
 }
 
 void CGameControllerMineTee::OnCharacterSpawn(class CCharacter *pChr)
@@ -208,36 +75,6 @@ void CGameControllerMineTee::OnCharacterSpawn(class CCharacter *pChr)
 	CCellData *pHammerCell = pChr->InInventory(WEAPON_HAMMER);
 	if(pHammerCell && pHammerCell >= pChr->m_FastInventory && pHammerCell < pChr->m_FastInventory + NUM_CELLS_LINE)
 		pChr->SetInventoryItem((int)(pHammerCell - pChr->m_FastInventory));
-
-	// MineTee: sync the food level and restart the hunger timers
-	const int ClientID = pChr->GetPlayer()->GetCid();
-	if(ClientID >= 0 && ClientID < MAX_CLIENTS)
-	{
-		m_aLastFoodTick[ClientID] = Server()->Tick();
-		m_aLastStarveTick[ClientID] = Server()->Tick();
-		SendFood(ClientID);
-	}
-}
-
-int CGameControllerMineTee::OnCharacterDeath(class CCharacter *pVictim, class CPlayer *pKiller, int Weapon)
-{
-	const int ModeSpecial = IGameController::OnCharacterDeath(pVictim, pKiller, Weapon);
-
-	// MineTee: killing another player feeds the killer
-	const int VictimCID = pVictim->GetPlayer()->GetCid();
-	const int KillerCID = pKiller ? pKiller->GetCid() : -1;
-	if(KillerCID >= 0 && KillerCID < MAX_CLIENTS && KillerCID != VictimCID && Weapon != WEAPON_GAME)
-	{
-		const int FoodGain = 4 * (NUM_WEAPONS - 1);
-		m_aFood[KillerCID] = std::min(MINETEE_FOOD_MAX, m_aFood[KillerCID] + FoodGain);
-		SendFood(KillerCID);
-
-		char aBuf[64];
-		str_format(aBuf, sizeof(aBuf), "You gained %d food!", FoodGain);
-		GameServer()->SendChatTarget(KillerCID, aBuf);
-	}
-
-	return ModeSpecial;
 }
 
 void CGameControllerMineTee::GenerateMapSpawn()
@@ -983,32 +820,9 @@ bool CGameControllerMineTee::OnFunctionalBlock(int BlockID, ivec2 TilePos)
 
 bool CGameControllerMineTee::OnChat(int ClientId, int Team, const char *pMsg)
 {
-	// MineTee: "/eat" eats food from the inventory (only possible at home)
 	char aBuf[128];
 	str_copy(aBuf, pMsg, sizeof(aBuf));
 	char *pCmd = strtok(aBuf, " \n\t");
-	if(pCmd && str_comp_nocase(pCmd, "/eat") == 0)
-	{
-		DoEat(ClientId);
-		return false; // the command was handled, don't run it as a console command
-	}
-
-	// MineTee test aid: "/starve [food]" sets the food of every player
-	// (default 0, which starts the starvation loop immediately) so effects
-	// like the tombstone and the mining tests can run in a stable state
-	if(pCmd && str_comp_nocase(pCmd, "/starve") == 0)
-	{
-		char *pArg = strtok(nullptr, " \n\t");
-		int Food = pArg ? atoi(pArg) : 0;
-		Food = std::clamp(Food, 0, MINETEE_FOOD_MAX);
-		for(int i = 0; i < MAX_CLIENTS; i++)
-		{
-			m_aFood[i] = Food;
-			m_aLastStarveTick[i] = Server()->Tick();
-			SendFood(i);
-		}
-		return false;
-	}
 
 	// MineTee test aid: "/tp <tiles>" teleports the player <tiles> tiles to the
 	// right of the map spawn, on top of the first solid tile, outside the
@@ -1161,8 +975,11 @@ void CGameControllerMineTee::LoadData()
 		}
 		else if(ItemType == TYPE_MAP_SPAWN)
 			io_read(File, &m_MapSpawn, sizeof(vec2)); // get map spawn
-		else if(ItemType == TYPE_FOOD) // MineTee: persisted food levels
-			io_read(File, m_aFood, sizeof(m_aFood));
+		else if(ItemType == TYPE_FOOD) // MineTee: legacy food levels in old v2 saves, skip them
+		{
+			int aLegacyFood[MAX_CLIENTS];
+			io_read(File, aLegacyFood, sizeof(aLegacyFood));
+		}
 	}
 
 	io_close(File);
@@ -1178,7 +995,7 @@ void CGameControllerMineTee::SaveData()
 		return;
 
 	// save file version
-	short Version = 2; // MineTee: version 2 stores the food levels
+	short Version = 2; // MineTee: current minetee.dat format version
 	io_write(File, &Version, sizeof(short));
 
 	// save item count (patched at the end, when the real count is known)
@@ -1219,14 +1036,6 @@ void CGameControllerMineTee::SaveData()
 	NumRegs = 1;
 	io_write(File, &NumRegs, sizeof(unsigned));
 	io_write(File, &m_MapSpawn, sizeof(vec2)); // the map spawn
-
-	// save food levels (MineTee)
-	++ItemCount;
-	ItemType = TYPE_FOOD;
-	io_write(File, &ItemType, sizeof(unsigned));
-	NumRegs = 1;
-	io_write(File, &NumRegs, sizeof(unsigned));
-	io_write(File, m_aFood, sizeof(m_aFood));
 
 	// now the item count is known, write it
 	io_seek(File, ItemCountOffset, EIoSeekOrigin::START);

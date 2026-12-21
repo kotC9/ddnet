@@ -213,7 +213,6 @@ public:
 	const CCellData *GetLatestCells(int *pNum, int *pCellsType);
 	int AddExtraProjectile(const CNetObj_Projectile *pProj);
 	const CNetObj_Projectile *GetExtraProjectiles(int *pNum);
-	int GetFood(int ClientID) const { return m_aFood[ClientID]; } // MineTee
 	void ResetMineTeeState();
 	//
 
@@ -254,7 +253,6 @@ private:
 	enum { MAX_EXTRA_PROJECTILES = 32 }; // MineTee
 	CNetObj_Projectile m_aExtraProjectiles[MAX_EXTRA_PROJECTILES]; // MineTee: fired projectiles not yet in a snapshot
 	int m_NumExtraProjectiles = 0; // MineTee
-	int m_aFood[MAX_CLIENTS]; // MineTee: food level of each player (hunger system)
 	CUi m_UI;
 	CRaceHelper m_RaceHelper;
 

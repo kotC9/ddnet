@@ -79,7 +79,6 @@ class CHud : public CComponent
 
 	int m_LastSpectatorCountTick;
 	void RenderSpectatorCount();
-	void RenderMineTeeFood(); // MineTee
 	void RenderDummyActions();
 	void RenderMovementInformation();
 
