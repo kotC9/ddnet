@@ -353,7 +353,6 @@ void CGameControllerMineTee::OnPlayerPutBlock(int ClientID, ivec2 TilePos, int B
 
 void CGameControllerMineTee::OnPlayerDestroyBlock(int ClientID, ivec2 TilePos)
 {
-	log_info("minetee", "destroy block at %d,%d", TilePos.x, TilePos.y);
 	const vec2 WorldTilePos = vec2(TilePos.x * 32.0f + 16.0f, TilePos.y * 32.0f + 16.0f);
 	CTile *pTile = GameServer()->Collision()->GetMineTeeTileAt(WorldTilePos);
 	if(!pTile)
