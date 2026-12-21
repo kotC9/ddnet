@@ -351,8 +351,16 @@ void CInfoMessages::RenderKillMsg(const CInfoMsg &InfoMsg, float x, float y)
 	x -= 32.0f;
 	if(InfoMsg.m_Weapon >= 0)
 	{
-		Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeapons[InfoMsg.m_Weapon]);
-		Graphics()->RenderQuadContainerAsSprite(m_SpriteQuadContainerIndex, 4 + InfoMsg.m_Weapon, x, y + 28);
+		// MineTee: kills with a block (item id at NUM_WEAPONS and above) draw
+		// the block icon from the MineTee tileset, like on the original.
+		if(InfoMsg.m_Weapon >= NUM_WEAPONS)
+			GameClient()->m_ModalCell.RenderItem(InfoMsg.m_Weapon, vec2(x - 12.0f, y + 20.0f), 16.0f);
+		else
+		{
+			Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeapons[InfoMsg.m_Weapon]);
+			Graphics()->RenderQuadContainerAsSprite(m_SpriteQuadContainerIndex, 4 + InfoMsg.m_Weapon, x, y + 28);
+		}
+		//
 	}
 	x -= 52.0f;
 

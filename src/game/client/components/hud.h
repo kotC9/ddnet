@@ -67,6 +67,8 @@ class CHud : public CComponent
 
 	void RenderCursor();
 
+	void RenderMineTeeInventoryHud(); // MineTee: fast inventory hotbar
+
 	void RenderTextInfo();
 	void RenderConnectionWarning();
 	void RenderTeambalanceWarning();

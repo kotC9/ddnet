@@ -565,6 +565,12 @@ public:
 		bool m_SpecCharPresent;
 		vec2 m_SpecChar;
 
+		// MineTee: the owner's fast inventory for the hotbar HUD
+		bool m_MineTeeInventoryPresent;
+		int m_aMineTeeItems[9];
+		int m_aMineTeeAmmo[9];
+		int m_MineTeeSelected;
+
 		void UpdateSkinInfo();
 		void UpdateSkin7HatSprite(int Dummy);
 		void UpdateSkin7BotDecoration(int Dummy);

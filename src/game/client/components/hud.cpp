@@ -20,8 +20,11 @@
 #include <game/client/components/voting.h>
 #include <game/client/gameclient.h>
 #include <game/client/prediction/entities/character.h>
+#include <game/client/ui_rect.h>
 #include <game/layers.h>
 #include <game/localization.h>
+
+#include "modalcell.h" // MineTee: item icon rendering for the hotbar
 
 #include <cmath>
 
@@ -620,6 +623,11 @@ void CHud::RenderCursor()
 	{
 		// Render local cursor
 		CurWeapon = std::max(0, GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_Predicted.m_ActiveWeapon);
+		// MineTee: holding a block (item id at NUM_WEAPONS and above) uses the
+		// hammer cursor, like on the original MineTee.
+		if(CurWeapon >= NUM_WEAPONS)
+			CurWeapon = WEAPON_HAMMER;
+		//
 		TargetPos = GameClient()->m_Controls.m_aTargetPos[g_Config.m_ClDummy];
 	}
 	else
@@ -652,6 +660,82 @@ void CHud::RenderCursor()
 	Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeaponCursors[CurWeapon]);
 	Graphics()->RenderQuadContainerAsSprite(m_HudQuadContainerIndex, m_aCursorOffset[CurWeapon], TargetPos.x, TargetPos.y);
 }
+
+// MineTee: the fast inventory hotbar at the bottom center of the screen,
+// fed by the CNetObj_Inventory netobj the server sends to the owner.
+void CHud::RenderMineTeeInventoryHud()
+{
+	const int LocalID = GameClient()->m_Snap.m_LocalClientId;
+	if(LocalID < 0 || LocalID >= MAX_CLIENTS)
+		return;
+
+	const CGameClient::CClientData &ClientData = GameClient()->m_aClients[LocalID];
+	if(!ClientData.m_MineTeeInventoryPresent || !ClientData.m_Active)
+		return;
+	if(GameClient()->m_Chat.IsActive())
+		return;
+
+	constexpr int NumSlots = 9;
+	const float SlotSize = 30.0f;
+	const float BarWidth = NumSlots * SlotSize + 4.0f;
+	const CUIRect Bar = {(m_Width - BarWidth) / 2.0f, m_Height - 36.0f, BarWidth, SlotSize + 4.0f};
+	Bar.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.6f), IGraphics::CORNER_ALL, 5.0f);
+
+	const int Selected = std::clamp(ClientData.m_MineTeeSelected, 0, NumSlots - 1);
+	for(int i = 0; i < NumSlots; i++)
+	{
+		const int Item = ClientData.m_aMineTeeItems[i];
+		const int Ammo = ClientData.m_aMineTeeAmmo[i];
+		const CUIRect Slot = {Bar.x + 2.0f + i * SlotSize, Bar.y + 2.0f, SlotSize, SlotSize};
+
+		if(i == Selected)
+			Slot.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_ALL, 4.0f);
+
+		if(Item == 0)
+			continue;
+
+		// item icon: blocks from the MineTee tileset, weapons from the skin
+		if(Item >= NUM_WEAPONS)
+			GameClient()->m_ModalCell.RenderItem(Item, vec2(Slot.x - 0.5f, Slot.y + 3.5f), 16.0f);
+		else
+			GameClient()->m_ModalCell.RenderItem(Item, vec2(Slot.x + (SlotSize - 24.0f) / 2.0f, Slot.y + (SlotSize - 16.0f) / 2.0f), 16.0f);
+
+		// stack/ammo count in the bottom right corner
+		if(Ammo > 0)
+		{
+			char aBuf[16];
+			str_format(aBuf, sizeof(aBuf), "%d", Ammo);
+			const float FontSize = 7.0f;
+			TextRender()->TextOutlineColor(ColorRGBA(0.0f, 0.0f, 0.0f, 0.8f));
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
+			TextRender()->Text(Slot.x + SlotSize - 3.0f - TextRender()->TextWidth(FontSize, aBuf), Slot.y + SlotSize - FontSize - 2.0f, FontSize, aBuf);
+		}
+	}
+
+	// name of the selected item above the bar
+	const int SelectedItem = ClientData.m_aMineTeeItems[Selected];
+	if(SelectedItem != 0)
+	{
+		const char *pName = nullptr;
+		if(SelectedItem >= NUM_WEAPONS)
+		{
+			const CBlockManager::CBlockInfo *pBlockInfo = GameClient()->Collision()->BlockManager()->GetBlockInfo((unsigned char)(SelectedItem - NUM_WEAPONS));
+			if(pBlockInfo)
+				pName = pBlockInfo->m_aName;
+		}
+		else
+			pName = g_pData->m_Weapons.m_aId[SelectedItem].m_pName;
+
+		if(pName)
+		{
+			const float FontSize = 8.0f;
+			TextRender()->TextOutlineColor(ColorRGBA(0.0f, 0.0f, 0.0f, 0.8f));
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
+			TextRender()->Text((m_Width - TextRender()->TextWidth(FontSize, pName)) / 2.0f, Bar.y - FontSize - 2.0f, FontSize, pName);
+		}
+	}
+}
+//
 
 void CHud::PrepareAmmoHealthAndArmorQuads()
 {
@@ -1695,6 +1779,7 @@ void CHud::OnRender()
 			RenderSpectatorCount();
 			RenderMovementInformation();
 			RenderDDRaceEffects();
+			RenderMineTeeInventoryHud(); // MineTee: fast inventory hotbar
 		}
 		else if(GameClient()->m_Snap.m_SpecInfo.m_Active)
 		{

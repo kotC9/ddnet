@@ -2042,6 +2042,23 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 					pClient->m_SpecChar.y = pSpecCharData->m_Y;
 				}
 			}
+			// MineTee: the owner's fast inventory for the hotbar HUD
+			else if(Item.m_Type == NETOBJTYPE_INVENTORY)
+			{
+				const CNetObj_Inventory *pInventory = (const CNetObj_Inventory *)Item.m_pData;
+				if(Item.m_Id < MAX_CLIENTS)
+				{
+					CClientData *pClient = &m_aClients[Item.m_Id];
+					pClient->m_MineTeeInventoryPresent = true;
+					for(int k = 0; k < 9; k++)
+					{
+						pClient->m_aMineTeeItems[k] = pInventory->m_aItems[k];
+						pClient->m_aMineTeeAmmo[k] = pInventory->m_aAmmo[k];
+					}
+					pClient->m_MineTeeSelected = pInventory->m_Selected;
+				}
+			}
+			//
 			else if(Item.m_Type == NETOBJTYPE_SPECTATORINFO)
 			{
 				m_Snap.m_pSpectatorInfo = (const CNetObj_SpectatorInfo *)Item.m_pData;
@@ -3167,6 +3184,13 @@ void CGameClient::CClientData::Reset()
 	std::fill(std::begin(m_aPredTick), std::end(m_aPredTick), 0);
 	m_SpecCharPresent = false;
 	m_SpecChar = vec2(0.0f, 0.0f);
+
+	// MineTee
+	m_MineTeeInventoryPresent = false;
+	std::fill(std::begin(m_aMineTeeItems), std::end(m_aMineTeeItems), 0);
+	std::fill(std::begin(m_aMineTeeAmmo), std::end(m_aMineTeeAmmo), 0);
+	m_MineTeeSelected = 0;
+	//
 
 	for(auto &Info : m_aSixup)
 		Info.Reset();

@@ -1116,7 +1116,10 @@ void CModalCell::RenderItem(int ItemID, vec2 Pos, float Scale)
 		Graphics()->TextureSet(Texture);
 		Graphics()->QuadsBegin();
 		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-		IGraphics::CQuadItem QuadItem(Pos.x, Pos.y, 24.0f, 16.0f);
+		// MineTee: scale relative to the 16px reference size so small HUD
+		// icons (hotbar) shrink correctly; 16 keeps the previous size.
+		const float ItemScale = Scale / 16.0f;
+		IGraphics::CQuadItem QuadItem(Pos.x, Pos.y, 24.0f * ItemScale, 16.0f * ItemScale);
 		Graphics()->QuadsDrawTL(&QuadItem, 1);
 		Graphics()->QuadsEnd();
 	}
