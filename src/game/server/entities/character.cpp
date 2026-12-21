@@ -2074,9 +2074,11 @@ void CCharacter::SnapCharacter(int SnappingClient, int MapId)
 		Server()->SnapNewItem(MapId, Character);
 	}
 
-	// MineTee: send the fast inventory of the owner to the owner
+	// MineTee: send the fast inventory of the owner to the owner. Sent every
+	// tick instead of one-shot: the client may still be joining and drop the
+	// snapshot that carries the single inventory update right after spawn.
 	if(GameServer()->IsMineTeeSrv() && !Server()->IsSixup(SnappingClient) &&
-		m_pPlayer->GetCid() == SnappingClient && m_NeedSendFastInventory)
+		m_pPlayer->GetCid() == SnappingClient)
 	{
 		CNetObj_Inventory Inventory = {};
 		for(int i = 0; i < NUM_CELLS_LINE; i++)
