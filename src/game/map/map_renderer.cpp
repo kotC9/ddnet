@@ -55,18 +55,21 @@ void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImag
 			// MineTee: the game layer only mirrors the blocks for the vanilla
 			// collision code; the visible blocks are rendered from the mt-break
 			// layer (like in the original MineTee, which never drew the game layer).
+			// The visible layer must stay in the background pass so that the
+			// players are drawn in front of the blocks.
+			const bool MineTeeLayer = pLayers->MineTeeLayer() && pLayer->m_Type == LAYERTYPE_TILES && (CMapItemLayerTilemap *)pLayer == pLayers->MineTeeLayer();
 			if(LayerType == LAYER_GAME && pLayers->MineTeeLayer())
 				continue;
 			//
 
 			if(Type == ERenderType::RENDERTYPE_BACKGROUND_FORCE || Type == ERenderType::RENDERTYPE_BACKGROUND)
 			{
-				if(PassedGameLayer)
+				if(PassedGameLayer && !MineTeeLayer)
 					return;
 			}
 			else if(Type == ERenderType::RENDERTYPE_FOREGROUND)
 			{
-				if(!PassedGameLayer)
+				if(!PassedGameLayer || MineTeeLayer)
 					continue;
 			}
 
@@ -152,7 +155,7 @@ void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImag
 				// runtime tile modifications (mined/placed blocks) update the map
 				// data directly and the buffered geometry is never rebuilt
 				bool LayerTileAndQuadBuffering = TileAndQuadBuffering;
-				if(pLayers->MineTeeLayer() && pLayer->m_Type == LAYERTYPE_TILES && (CMapItemLayerTilemap *)pLayer == pLayers->MineTeeLayer())
+				if(MineTeeLayer)
 					LayerTileAndQuadBuffering = false;
 				//
 

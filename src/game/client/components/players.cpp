@@ -22,6 +22,7 @@
 #include <game/client/components/flow.h>
 #include <game/client/components/skins.h>
 #include <game/client/components/sounds.h>
+#include <game/block_manager.h> // MineTee: EMPTY_INDICATOR
 #include <game/client/gameclient.h>
 #include <game/collision.h>
 #include <game/gamecore.h>
@@ -685,8 +686,89 @@ void CPlayers::RenderPlayer(
 	if(!InAir && WantOtherDir && length(Vel * 50) > 500.0f)
 		GameClient()->m_Effects.SkidTrail(Position, Vel, Player.m_Direction, Alpha, Volume);
 
-	// draw gun
-	if(Player.m_Weapon >= 0)
+	// draw gun / held block
+	if(Player.m_Weapon >= NUM_WEAPONS)
+	{
+		// MineTee: item ids at NUM_WEAPONS and above are blocks. Draw the
+		// held block in the player's hand and the construction target like
+		// in the original MineTee.
+		CLayers *pLayers = GameClient()->Layers();
+		if(pLayers && pLayers->MineTeeLayer() && !(RenderInfo.m_TeeRenderFlags & TEE_NO_WEAPON))
+		{
+			const int ImageIndex = pLayers->MineTeeLayer()->m_Image;
+			if(ImageIndex >= 0 && ImageIndex < GameClient()->m_MapImages.Num())
+			{
+				const bool ShowConstructUI = ClientId >= 0 && GameClient()->m_aClients[ClientId].m_Team <= TEAM_BLUE;
+				const bool PaintMode = (Player.m_PlayerFlags & (PLAYERFLAG_BGPAINT | PLAYERFLAG_FGPAINT)) != 0;
+				Graphics()->SetColor(1.0f, 1.0f, 1.0f, Alpha);
+				Graphics()->TextureSet(GameClient()->m_MapImages.Get(ImageIndex));
+
+				if(!PaintMode)
+				{
+					bool CanConstruct = false;
+					vec2 ProjStartPos = Position + Direction * 38.0f;
+					vec2 colTilePos = ProjStartPos + Direction * MAX_CONSTRUCT_DISTANCE;
+					if(ShowConstructUI && Collision()->IntersectLine(ProjStartPos, colTilePos, &colTilePos, nullptr, true))
+					{
+						colTilePos -= Direction * 16.0f;
+						if(distance(Position, colTilePos) > 42.0f)
+						{
+							colTilePos = vec2(std::floor(colTilePos.x / 32.0f) * 32.0f + 16.0f, std::floor(colTilePos.y / 32.0f) * 32.0f + 16.0f);
+							CanConstruct = true;
+							GameClient()->m_ModalCell.RenderTile(Player.m_Weapon - NUM_WEAPONS, colTilePos - vec2(16.0f, 16.0f), 32.0f, Alpha * 0.5f);
+						}
+					}
+					else
+					{
+						// hold the block in front of the player
+						vec2 HandPos = Position + vec2(State.GetAttach()->m_X, State.GetAttach()->m_Y);
+						HandPos.y -= 16.0f;
+						if(Direction.x < 0.0f)
+							HandPos.x -= 46.0f;
+						else
+							HandPos.x += 12.0f;
+						GameClient()->m_ModalCell.RenderTile(Player.m_Weapon - NUM_WEAPONS, HandPos, 32.0f, Alpha);
+					}
+
+					if(ShowConstructUI)
+					{
+						Graphics()->TextureClear(); // MineTee: draw the line untextured
+						Graphics()->LinesBegin();
+						Graphics()->SetColor(CanConstruct ? 0.0f : 1.0f, CanConstruct ? 1.0f : 0.0f, 0.0f, Alpha);
+						IGraphics::CLineItem LineItem(ProjStartPos.x, ProjStartPos.y, colTilePos.x, colTilePos.y);
+						Graphics()->LinesDraw(&LineItem, 1);
+						Graphics()->LinesEnd();
+						Graphics()->SetColor(1.0f, 1.0f, 1.0f, Alpha);
+					}
+				}
+				else if(Local)
+				{
+					// painting: show the block ghost at the mouse tile
+					vec2 MousePos = GameClient()->m_Controls.m_aTargetPos[g_Config.m_ClDummy];
+					MousePos = vec2(std::trunc(MousePos.x / 32.0f) * 32.0f, std::trunc(MousePos.y / 32.0f) * 32.0f);
+					GameClient()->m_ModalCell.RenderTile(Player.m_Weapon - NUM_WEAPONS, MousePos, 32.0f, Alpha * 0.5f);
+				}
+			}
+		}
+	}
+	else if(Player.m_Weapon == WEAPON_HAMMER && Local && (Player.m_PlayerFlags & (PLAYERFLAG_BGPAINT | PLAYERFLAG_FGPAINT)))
+	{
+		// MineTee: painting with the hammer shows the empty-tile indicator
+		CLayers *pLayers = GameClient()->Layers();
+		if(pLayers && pLayers->MineTeeLayer())
+		{
+			const int ImageIndex = pLayers->MineTeeLayer()->m_Image;
+			if(ImageIndex >= 0 && ImageIndex < GameClient()->m_MapImages.Num())
+			{
+				Graphics()->SetColor(1.0f, 1.0f, 1.0f, Alpha);
+				Graphics()->TextureSet(GameClient()->m_MapImages.Get(ImageIndex));
+				vec2 MousePos = GameClient()->m_Controls.m_aTargetPos[g_Config.m_ClDummy];
+				MousePos = vec2(std::trunc(MousePos.x / 32.0f) * 32.0f, std::trunc(MousePos.y / 32.0f) * 32.0f);
+				GameClient()->m_ModalCell.RenderTile(CBlockManager::EMPTY_INDICATOR, MousePos, 32.0f, Alpha * 0.5f);
+			}
+		}
+	}
+	else if(Player.m_Weapon >= 0)
 	{
 		if(!(RenderInfo.m_TeeRenderFlags & TEE_NO_WEAPON))
 		{
