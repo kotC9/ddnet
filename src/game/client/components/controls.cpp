@@ -115,6 +115,11 @@ void CControls::ConKeyInputSet(IConsole::IResult *pResult, void *pUserData)
 	if(pResult->GetInteger(0))
 	{
 		*pSet->m_apVariables[g_Config.m_ClDummy] = pSet->m_Value;
+
+		// MineTee: mirror the direct weapon selection to the fast inventory
+		// cell selection, because the MineTee server switches items via
+		// m_WantedInventoryItem (number keys map to inventory slots there)
+		pSet->m_pControls->m_aInputData[g_Config.m_ClDummy].m_WantedInventoryItem = pSet->m_Value;
 	}
 }
 
@@ -123,6 +128,8 @@ void CControls::ConKeyInputNextPrevWeapon(IConsole::IResult *pResult, void *pUse
 	CInputSet *pSet = (CInputSet *)pUserData;
 	ConKeyInputCounter(pResult, pSet);
 	pSet->m_pControls->m_aInputData[g_Config.m_ClDummy].m_WantedWeapon = 0;
+	// MineTee: clear the direct inventory selection mirror as well
+	pSet->m_pControls->m_aInputData[g_Config.m_ClDummy].m_WantedInventoryItem = 0;
 
 	// MineTee: mirror the weapon switch presses to the fast inventory cell
 	// switch, because MineTeeFireWeapon picks the item from the inventory

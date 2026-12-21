@@ -641,6 +641,9 @@ void IGameController::Snap(int SnappingClient)
 		GameInfoEx.m_Flags2 |= GAMEINFOFLAG2_NO_WEAK_HOOK;
 	if(g_Config.m_SvOldLaser)
 		GameInfoEx.m_Flags2 |= GAMEINFOFLAG2_OLD_LASER;
+	// MineTee: show the standard health/armor/ammo HUD bars
+	if(GameServer()->IsMineTeeSrv())
+		GameInfoEx.m_Flags2 |= GAMEINFOFLAG2_HUD_HEALTH_ARMOR | GAMEINFOFLAG2_HUD_AMMO;
 	GameInfoEx.m_Version = GAMEINFO_CURVERSION;
 	GameInfoEx.m_MinTeamSize = g_Config.m_SvMinTeamSize;
 	GameInfoEx.m_MaxTeamSize = g_Config.m_SvMaxTeamSize;
