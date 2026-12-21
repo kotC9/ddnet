@@ -392,6 +392,16 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 	CEntity *apEnts[MAX_CLIENTS];
 	float Radius = 135.0f;
 	float InnerRadius = 48.0f;
+	// MineTee: exploding blocks (item ids at NUM_WEAPONS and above, e.g. TNT)
+	// use a much bigger blast radius than weapons, like on the original.
+	const bool BlockExplosion = IsMineTeeSrv() && Weapon >= NUM_WEAPONS;
+	if(BlockExplosion)
+	{
+		Radius = 230.0f;
+		InnerRadius = 160.0f;
+	}
+	//
+
 	int Num = m_World.FindEntities(Pos, Radius, apEnts, MAX_CLIENTS, CGameWorld::ENTTYPE_CHARACTER);
 	CClientMask TeamMask = CClientMask().set();
 	for(int i = 0; i < Num; i++)
@@ -443,7 +453,9 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 	// block damage and falls off with the distance to the explosion center.
 	if(IsMineTeeSrv() && !NoDamage)
 	{
-		const int ExplosionSize = g_pData->m_Weapons.m_aId[Weapon].m_Blockdamage;
+		// MineTee: block explosions have no weapon entry, use the original's
+		// fixed magic damage size (the value from blocks.json is not exposed).
+		const int ExplosionSize = BlockExplosion ? 8 : g_pData->m_Weapons.m_aId[Weapon].m_Blockdamage;
 		for(int e = 0; e <= ExplosionSize; e++)
 		{
 			const int Half = (ExplosionSize - e) / 2;
