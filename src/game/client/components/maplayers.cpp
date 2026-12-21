@@ -4,8 +4,12 @@
 
 #include <engine/map.h>
 
+#include <generated/client_data.h> // MineTee
+
+#include <game/block_manager.h> // MineTee
 #include <game/client/gameclient.h>
 #include <game/localization.h>
+#include <game/mapitems.h> // MineTee
 
 CMapLayers::CMapLayers(ERenderType Type, bool OnlineOnly)
 {
@@ -75,8 +79,12 @@ void CMapLayers::OnRender()
 	m_MapRenderer.Render(m_Params);
 
 	// MineTee: update the tile lighting (mt-light layer) for the current view
+	// and draw the damage cracks over damaged blocks
 	if(m_pLayers && m_pLayers->MineTeeLayer())
+	{
 		UpdateMineTeeLights();
+		RenderMineTeeDamage();
+	}
 	//
 }
 
@@ -133,4 +141,53 @@ void CMapLayers::UpdateMineTeeLights()
 
 	const CScreenRect Screen = Graphics()->GetScreen();
 	pClient->Collision()->UpdateLayerLights(Screen.m_TopLeft.x, Screen.m_TopLeft.y, Screen.m_BottomRight.x, Screen.m_BottomRight.y, LightLevel);
+}
+
+// MineTee: draw damage cracks over the blocks whose remaining health is below
+// the block's maximum health, like the mat_shatter overlay in the original
+// MineTee client. The shatter texture is a strip of ten 64x64 damage sprites,
+// selected by the fraction of health that is missing.
+void CMapLayers::RenderMineTeeDamage()
+{
+	CMapItemLayerTilemap *pTilemap = m_pLayers->MineTeeLayer();
+	const CTile *pTiles = (const CTile *)m_pLayers->Map()->GetData(pTilemap->m_Data);
+	if(!pTiles)
+		return;
+
+	const CScreenRect Screen = Graphics()->GetScreen();
+	int StartY = (int)(Screen.m_TopLeft.y / 32.0f) - 1;
+	int StartX = (int)(Screen.m_TopLeft.x / 32.0f) - 1;
+	int EndY = (int)(Screen.m_BottomRight.y / 32.0f) + 1;
+	int EndX = (int)(Screen.m_BottomRight.x / 32.0f) + 1;
+	if(StartX < 0)
+		StartX = 0;
+	if(StartY < 0)
+		StartY = 0;
+	if(EndX > pTilemap->m_Width)
+		EndX = pTilemap->m_Width;
+	if(EndY > pTilemap->m_Height)
+		EndY = pTilemap->m_Height;
+
+	Graphics()->TextureSet(g_pData->m_aImages[IMAGE_MAT_SHATTER].m_Id);
+	Graphics()->QuadsBegin();
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.8f);
+	for(int y = StartY; y < EndY; y++)
+	{
+		for(int x = StartX; x < EndX; x++)
+		{
+			const CTile &Tile = pTiles[y * pTilemap->m_Width + x];
+			if(!Tile.m_Index)
+				continue;
+			const CBlockManager::CBlockInfo *pBlockInfo = GameClient()->Collision()->BlockManager()->GetBlockInfo(Tile.m_Index);
+			if(!pBlockInfo || pBlockInfo->m_Health <= 0 || Tile.m_MustBe0 >= pBlockInfo->m_Health)
+				continue;
+			const int DmgSprite = 9 - (Tile.m_MustBe0 * 9) / pBlockInfo->m_Health;
+			const float U0 = DmgSprite / 10.0f;
+			const float U1 = (DmgSprite + 1) / 10.0f;
+			Graphics()->QuadsSetSubsetFree(U0, 0.0f, U1, 0.0f, U1, 1.0f, U0, 1.0f);
+			const IGraphics::CQuadItem QuadItem(x * 32.0f, y * 32.0f, 32.0f, 32.0f);
+			Graphics()->QuadsDrawTL(&QuadItem, 1);
+		}
+	}
+	Graphics()->QuadsEnd();
 }
