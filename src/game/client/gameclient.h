@@ -793,8 +793,13 @@ public:
 		IGraphics::CTextureHandle m_SpriteWeaponGrenadeCursor;
 		IGraphics::CTextureHandle m_SpriteWeaponNinjaCursor;
 		IGraphics::CTextureHandle m_SpriteWeaponLaserCursor;
+		IGraphics::CTextureHandle m_SpriteWeaponNoneCursor; // MineTee
+		IGraphics::CTextureHandle m_SpriteWeaponRifleCursor; // MineTee
+		IGraphics::CTextureHandle m_SpriteWeaponHammerStoneCursor; // MineTee
+		IGraphics::CTextureHandle m_SpriteWeaponHammerIronCursor; // MineTee
 
-		IGraphics::CTextureHandle m_aSpriteWeaponCursors[6];
+		// MineTee: sized by the MineTee weapon enum (NUM_WEAPONS=10)
+		IGraphics::CTextureHandle m_aSpriteWeaponCursors[NUM_WEAPONS];
 
 		// weapons and hook
 		IGraphics::CTextureHandle m_SpriteHookChain;
@@ -805,8 +810,13 @@ public:
 		IGraphics::CTextureHandle m_SpriteWeaponGrenade;
 		IGraphics::CTextureHandle m_SpriteWeaponNinja;
 		IGraphics::CTextureHandle m_SpriteWeaponLaser;
+		IGraphics::CTextureHandle m_SpriteWeaponNone; // MineTee
+		IGraphics::CTextureHandle m_SpriteWeaponRifle; // MineTee
+		IGraphics::CTextureHandle m_SpriteWeaponHammerStone; // MineTee
+		IGraphics::CTextureHandle m_SpriteWeaponHammerIron; // MineTee
 
-		IGraphics::CTextureHandle m_aSpriteWeapons[6];
+		// MineTee: sized by the MineTee weapon enum (NUM_WEAPONS=10)
+		IGraphics::CTextureHandle m_aSpriteWeapons[NUM_WEAPONS];
 
 		// particles
 		IGraphics::CTextureHandle m_aSpriteParticles[9];
@@ -821,15 +831,20 @@ public:
 		IGraphics::CTextureHandle m_SpriteWeaponHammerProjectile;
 		IGraphics::CTextureHandle m_SpriteWeaponNinjaProjectile;
 		IGraphics::CTextureHandle m_SpriteWeaponLaserProjectile;
+		IGraphics::CTextureHandle m_SpriteWeaponNoneProjectile; // MineTee
+		IGraphics::CTextureHandle m_SpriteWeaponRifleProjectile; // MineTee
+		IGraphics::CTextureHandle m_SpriteWeaponHammerStoneProjectile; // MineTee
+		IGraphics::CTextureHandle m_SpriteWeaponHammerIronProjectile; // MineTee
 
-		IGraphics::CTextureHandle m_aSpriteWeaponProjectiles[6];
+		// MineTee: sized by the MineTee weapon enum (NUM_WEAPONS=10)
+		IGraphics::CTextureHandle m_aSpriteWeaponProjectiles[NUM_WEAPONS];
 
 		// muzzles
 		IGraphics::CTextureHandle m_aSpriteWeaponGunMuzzles[3];
 		IGraphics::CTextureHandle m_aSpriteWeaponShotgunMuzzles[3];
 		IGraphics::CTextureHandle m_aaSpriteWeaponNinjaMuzzles[3];
 
-		IGraphics::CTextureHandle m_aaSpriteWeaponsMuzzles[6][3];
+		IGraphics::CTextureHandle m_aaSpriteWeaponsMuzzles[NUM_WEAPONS][3]; // MineTee: sized by the MineTee weapon enum
 
 		// pickups
 		IGraphics::CTextureHandle m_SpritePickupHealth;
@@ -846,7 +861,7 @@ public:
 		IGraphics::CTextureHandle m_SpritePickupGun;
 		IGraphics::CTextureHandle m_SpritePickupHammer;
 
-		IGraphics::CTextureHandle m_aSpritePickupWeapons[6];
+		IGraphics::CTextureHandle m_aSpritePickupWeapons[NUM_WEAPONS]; // MineTee: sized by the MineTee weapon enum
 		IGraphics::CTextureHandle m_aSpritePickupWeaponArmor[4];
 
 		// flags

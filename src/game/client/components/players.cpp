@@ -675,7 +675,8 @@ void CPlayers::RenderPlayer(
 	}
 
 	const float HammerAnimationTimeScale = 5.0f;
-	if(Player.m_Weapon == WEAPON_HAMMER)
+	// MineTee: all three hammers swing
+	if(Player.m_Weapon == WEAPON_HAMMER || Player.m_Weapon == WEAPON_HAMMER_STONE || Player.m_Weapon == WEAPON_HAMMER_IRON)
 		State.Add(&g_pData->m_aAnimations[ANIM_HAMMER_SWING], std::clamp(LastAttackTime * HammerAnimationTimeScale, 0.0f, 1.0f), 1.0f);
 	if(Player.m_Weapon == WEAPON_NINJA)
 		State.Add(&g_pData->m_aAnimations[ANIM_NINJA_SWING], std::clamp(LastAttackTime * 2.0f, 0.0f, 1.0f), 1.0f);
@@ -700,7 +701,8 @@ void CPlayers::RenderPlayer(
 			vec2 WeaponPosition;
 			bool IsSit = Inactive && !InAir && Stationary;
 
-			if(Player.m_Weapon == WEAPON_HAMMER)
+			// MineTee: all three hammers share the hammer draw branch
+			if(Player.m_Weapon == WEAPON_HAMMER || Player.m_Weapon == WEAPON_HAMMER_STONE || Player.m_Weapon == WEAPON_HAMMER_IRON)
 			{
 				// static position for hammer
 				WeaponPosition = Position + vec2(State.GetAttach()->m_X, State.GetAttach()->m_Y);

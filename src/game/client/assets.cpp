@@ -52,6 +52,10 @@ void CGameClient::LoadGameSkin(const char *pPath, bool AsDir)
 		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponGrenadeCursor);
 		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponNinjaCursor);
 		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponLaserCursor);
+		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponNoneCursor); // MineTee
+		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponRifleCursor); // MineTee
+		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponHammerStoneCursor); // MineTee
+		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponHammerIronCursor); // MineTee
 
 		std::fill(std::begin(m_GameSkin.m_aSpriteWeaponCursors), std::end(m_GameSkin.m_aSpriteWeaponCursors), IGraphics::CTextureHandle());
 
@@ -63,6 +67,10 @@ void CGameClient::LoadGameSkin(const char *pPath, bool AsDir)
 		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponGrenade);
 		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponNinja);
 		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponLaser);
+		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponNone); // MineTee
+		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponRifle); // MineTee
+		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponHammerStone); // MineTee
+		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponHammerIron); // MineTee
 
 		std::fill(std::begin(m_GameSkin.m_aSpriteWeapons), std::end(m_GameSkin.m_aSpriteWeapons), IGraphics::CTextureHandle());
 
@@ -82,6 +90,10 @@ void CGameClient::LoadGameSkin(const char *pPath, bool AsDir)
 		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponHammerProjectile);
 		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponNinjaProjectile);
 		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponLaserProjectile);
+		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponNoneProjectile); // MineTee
+		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponRifleProjectile); // MineTee
+		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponHammerStoneProjectile); // MineTee
+		Graphics()->UnloadTexture(&m_GameSkin.m_SpriteWeaponHammerIronProjectile); // MineTee
 
 		std::fill(std::begin(m_GameSkin.m_aSpriteWeaponProjectiles), std::end(m_GameSkin.m_aSpriteWeaponProjectiles), IGraphics::CTextureHandle());
 
@@ -150,13 +162,23 @@ void CGameClient::LoadGameSkin(const char *pPath, bool AsDir)
 		m_GameSkin.m_SpriteWeaponGrenadeCursor = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_GRENADE_CURSOR]);
 		m_GameSkin.m_SpriteWeaponNinjaCursor = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_NINJA_CURSOR]);
 		m_GameSkin.m_SpriteWeaponLaserCursor = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_LASER_CURSOR]);
+		// MineTee weapons
+		m_GameSkin.m_SpriteWeaponNoneCursor = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_NONE_CURSOR]);
+		m_GameSkin.m_SpriteWeaponRifleCursor = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_RIFLE_CURSOR]);
+		m_GameSkin.m_SpriteWeaponHammerStoneCursor = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_HAMMER_STONE_CURSOR]);
+		m_GameSkin.m_SpriteWeaponHammerIronCursor = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_HAMMER_IRON_CURSOR]);
 
-		m_GameSkin.m_aSpriteWeaponCursors[0] = m_GameSkin.m_SpriteWeaponHammerCursor;
-		m_GameSkin.m_aSpriteWeaponCursors[1] = m_GameSkin.m_SpriteWeaponGunCursor;
-		m_GameSkin.m_aSpriteWeaponCursors[2] = m_GameSkin.m_SpriteWeaponShotgunCursor;
-		m_GameSkin.m_aSpriteWeaponCursors[3] = m_GameSkin.m_SpriteWeaponGrenadeCursor;
-		m_GameSkin.m_aSpriteWeaponCursors[4] = m_GameSkin.m_SpriteWeaponLaserCursor;
-		m_GameSkin.m_aSpriteWeaponCursors[5] = m_GameSkin.m_SpriteWeaponNinjaCursor;
+		// MineTee: index the arrays by the MineTee weapon enum
+		m_GameSkin.m_aSpriteWeaponCursors[WEAPON_NONE] = m_GameSkin.m_SpriteWeaponNoneCursor;
+		m_GameSkin.m_aSpriteWeaponCursors[WEAPON_HAMMER] = m_GameSkin.m_SpriteWeaponHammerCursor;
+		m_GameSkin.m_aSpriteWeaponCursors[WEAPON_GUN] = m_GameSkin.m_SpriteWeaponGunCursor;
+		m_GameSkin.m_aSpriteWeaponCursors[WEAPON_SHOTGUN] = m_GameSkin.m_SpriteWeaponShotgunCursor;
+		m_GameSkin.m_aSpriteWeaponCursors[WEAPON_GRENADE] = m_GameSkin.m_SpriteWeaponGrenadeCursor;
+		m_GameSkin.m_aSpriteWeaponCursors[WEAPON_RIFLE] = m_GameSkin.m_SpriteWeaponRifleCursor;
+		m_GameSkin.m_aSpriteWeaponCursors[WEAPON_LASER] = m_GameSkin.m_SpriteWeaponLaserCursor;
+		m_GameSkin.m_aSpriteWeaponCursors[WEAPON_NINJA] = m_GameSkin.m_SpriteWeaponNinjaCursor;
+		m_GameSkin.m_aSpriteWeaponCursors[WEAPON_HAMMER_STONE] = m_GameSkin.m_SpriteWeaponHammerStoneCursor;
+		m_GameSkin.m_aSpriteWeaponCursors[WEAPON_HAMMER_IRON] = m_GameSkin.m_SpriteWeaponHammerIronCursor;
 
 		// weapons and hook
 		m_GameSkin.m_SpriteHookChain = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_HOOK_CHAIN]);
@@ -167,13 +189,23 @@ void CGameClient::LoadGameSkin(const char *pPath, bool AsDir)
 		m_GameSkin.m_SpriteWeaponGrenade = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_GRENADE_BODY]);
 		m_GameSkin.m_SpriteWeaponNinja = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_NINJA_BODY]);
 		m_GameSkin.m_SpriteWeaponLaser = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_LASER_BODY]);
+		// MineTee weapons
+		m_GameSkin.m_SpriteWeaponNone = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_NONE_BODY]);
+		m_GameSkin.m_SpriteWeaponRifle = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_RIFLE_BODY]);
+		m_GameSkin.m_SpriteWeaponHammerStone = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_HAMMER_STONE_BODY]);
+		m_GameSkin.m_SpriteWeaponHammerIron = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_HAMMER_IRON_BODY]);
 
-		m_GameSkin.m_aSpriteWeapons[0] = m_GameSkin.m_SpriteWeaponHammer;
-		m_GameSkin.m_aSpriteWeapons[1] = m_GameSkin.m_SpriteWeaponGun;
-		m_GameSkin.m_aSpriteWeapons[2] = m_GameSkin.m_SpriteWeaponShotgun;
-		m_GameSkin.m_aSpriteWeapons[3] = m_GameSkin.m_SpriteWeaponGrenade;
-		m_GameSkin.m_aSpriteWeapons[4] = m_GameSkin.m_SpriteWeaponLaser;
-		m_GameSkin.m_aSpriteWeapons[5] = m_GameSkin.m_SpriteWeaponNinja;
+		// MineTee: index the arrays by the MineTee weapon enum
+		m_GameSkin.m_aSpriteWeapons[WEAPON_NONE] = m_GameSkin.m_SpriteWeaponNone;
+		m_GameSkin.m_aSpriteWeapons[WEAPON_HAMMER] = m_GameSkin.m_SpriteWeaponHammer;
+		m_GameSkin.m_aSpriteWeapons[WEAPON_GUN] = m_GameSkin.m_SpriteWeaponGun;
+		m_GameSkin.m_aSpriteWeapons[WEAPON_SHOTGUN] = m_GameSkin.m_SpriteWeaponShotgun;
+		m_GameSkin.m_aSpriteWeapons[WEAPON_GRENADE] = m_GameSkin.m_SpriteWeaponGrenade;
+		m_GameSkin.m_aSpriteWeapons[WEAPON_RIFLE] = m_GameSkin.m_SpriteWeaponRifle;
+		m_GameSkin.m_aSpriteWeapons[WEAPON_LASER] = m_GameSkin.m_SpriteWeaponLaser;
+		m_GameSkin.m_aSpriteWeapons[WEAPON_NINJA] = m_GameSkin.m_SpriteWeaponNinja;
+		m_GameSkin.m_aSpriteWeapons[WEAPON_HAMMER_STONE] = m_GameSkin.m_SpriteWeaponHammerStone;
+		m_GameSkin.m_aSpriteWeapons[WEAPON_HAMMER_IRON] = m_GameSkin.m_SpriteWeaponHammerIron;
 
 		// particles
 		for(int i = 0; i < 9; ++i)
@@ -198,12 +230,23 @@ void CGameClient::LoadGameSkin(const char *pPath, bool AsDir)
 
 		m_GameSkin.m_SpriteWeaponLaserProjectile = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_LASER_PROJ]);
 
-		m_GameSkin.m_aSpriteWeaponProjectiles[0] = m_GameSkin.m_SpriteWeaponHammerProjectile;
-		m_GameSkin.m_aSpriteWeaponProjectiles[1] = m_GameSkin.m_SpriteWeaponGunProjectile;
-		m_GameSkin.m_aSpriteWeaponProjectiles[2] = m_GameSkin.m_SpriteWeaponShotgunProjectile;
-		m_GameSkin.m_aSpriteWeaponProjectiles[3] = m_GameSkin.m_SpriteWeaponGrenadeProjectile;
-		m_GameSkin.m_aSpriteWeaponProjectiles[4] = m_GameSkin.m_SpriteWeaponLaserProjectile;
-		m_GameSkin.m_aSpriteWeaponProjectiles[5] = m_GameSkin.m_SpriteWeaponNinjaProjectile;
+		// MineTee weapons
+		m_GameSkin.m_SpriteWeaponNoneProjectile = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_NONE_PROJ]);
+		m_GameSkin.m_SpriteWeaponRifleProjectile = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_RIFLE_PROJ]);
+		m_GameSkin.m_SpriteWeaponHammerStoneProjectile = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_HAMMER_STONE_PROJ]);
+		m_GameSkin.m_SpriteWeaponHammerIronProjectile = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_HAMMER_IRON_PROJ]);
+
+		// MineTee: index the arrays by the MineTee weapon enum
+		m_GameSkin.m_aSpriteWeaponProjectiles[WEAPON_NONE] = m_GameSkin.m_SpriteWeaponNoneProjectile;
+		m_GameSkin.m_aSpriteWeaponProjectiles[WEAPON_HAMMER] = m_GameSkin.m_SpriteWeaponHammerProjectile;
+		m_GameSkin.m_aSpriteWeaponProjectiles[WEAPON_GUN] = m_GameSkin.m_SpriteWeaponGunProjectile;
+		m_GameSkin.m_aSpriteWeaponProjectiles[WEAPON_SHOTGUN] = m_GameSkin.m_SpriteWeaponShotgunProjectile;
+		m_GameSkin.m_aSpriteWeaponProjectiles[WEAPON_GRENADE] = m_GameSkin.m_SpriteWeaponGrenadeProjectile;
+		m_GameSkin.m_aSpriteWeaponProjectiles[WEAPON_RIFLE] = m_GameSkin.m_SpriteWeaponRifleProjectile;
+		m_GameSkin.m_aSpriteWeaponProjectiles[WEAPON_LASER] = m_GameSkin.m_SpriteWeaponLaserProjectile;
+		m_GameSkin.m_aSpriteWeaponProjectiles[WEAPON_NINJA] = m_GameSkin.m_SpriteWeaponNinjaProjectile;
+		m_GameSkin.m_aSpriteWeaponProjectiles[WEAPON_HAMMER_STONE] = m_GameSkin.m_SpriteWeaponHammerStoneProjectile;
+		m_GameSkin.m_aSpriteWeaponProjectiles[WEAPON_HAMMER_IRON] = m_GameSkin.m_SpriteWeaponHammerIronProjectile;
 
 		// muzzles
 		for(int i = 0; i < 3; ++i)
@@ -212,9 +255,10 @@ void CGameClient::LoadGameSkin(const char *pPath, bool AsDir)
 			m_GameSkin.m_aSpriteWeaponShotgunMuzzles[i] = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_SHOTGUN_MUZZLE1 + i]);
 			m_GameSkin.m_aaSpriteWeaponNinjaMuzzles[i] = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_WEAPON_NINJA_MUZZLE1 + i]);
 
-			m_GameSkin.m_aaSpriteWeaponsMuzzles[1][i] = m_GameSkin.m_aSpriteWeaponGunMuzzles[i];
-			m_GameSkin.m_aaSpriteWeaponsMuzzles[2][i] = m_GameSkin.m_aSpriteWeaponShotgunMuzzles[i];
-			m_GameSkin.m_aaSpriteWeaponsMuzzles[5][i] = m_GameSkin.m_aaSpriteWeaponNinjaMuzzles[i];
+			// MineTee: index the muzzles by the MineTee weapon enum
+			m_GameSkin.m_aaSpriteWeaponsMuzzles[WEAPON_GUN][i] = m_GameSkin.m_aSpriteWeaponGunMuzzles[i];
+			m_GameSkin.m_aaSpriteWeaponsMuzzles[WEAPON_SHOTGUN][i] = m_GameSkin.m_aSpriteWeaponShotgunMuzzles[i];
+			m_GameSkin.m_aaSpriteWeaponsMuzzles[WEAPON_NINJA][i] = m_GameSkin.m_aaSpriteWeaponNinjaMuzzles[i];
 		}
 
 		// pickups
@@ -232,12 +276,18 @@ void CGameClient::LoadGameSkin(const char *pPath, bool AsDir)
 		m_GameSkin.m_SpritePickupArmorNinja = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_PICKUP_ARMOR_NINJA]);
 		m_GameSkin.m_SpritePickupArmorLaser = Graphics()->LoadSpriteTexture(ImgInfo, FallbackImgInfo, &g_pData->m_aSprites[SPRITE_PICKUP_ARMOR_LASER]);
 
-		m_GameSkin.m_aSpritePickupWeapons[0] = m_GameSkin.m_SpritePickupHammer;
-		m_GameSkin.m_aSpritePickupWeapons[1] = m_GameSkin.m_SpritePickupGun;
-		m_GameSkin.m_aSpritePickupWeapons[2] = m_GameSkin.m_SpritePickupShotgun;
-		m_GameSkin.m_aSpritePickupWeapons[3] = m_GameSkin.m_SpritePickupGrenade;
-		m_GameSkin.m_aSpritePickupWeapons[4] = m_GameSkin.m_SpritePickupLaser;
-		m_GameSkin.m_aSpritePickupWeapons[5] = m_GameSkin.m_SpritePickupNinja;
+		// MineTee: index the pickup sprites by the MineTee weapon enum; weapons
+		// without a dedicated pickup sprite reuse the closest one
+		m_GameSkin.m_aSpritePickupWeapons[WEAPON_NONE] = IGraphics::CTextureHandle();
+		m_GameSkin.m_aSpritePickupWeapons[WEAPON_HAMMER] = m_GameSkin.m_SpritePickupHammer;
+		m_GameSkin.m_aSpritePickupWeapons[WEAPON_GUN] = m_GameSkin.m_SpritePickupGun;
+		m_GameSkin.m_aSpritePickupWeapons[WEAPON_SHOTGUN] = m_GameSkin.m_SpritePickupShotgun;
+		m_GameSkin.m_aSpritePickupWeapons[WEAPON_GRENADE] = m_GameSkin.m_SpritePickupGrenade;
+		m_GameSkin.m_aSpritePickupWeapons[WEAPON_RIFLE] = m_GameSkin.m_SpritePickupLaser;
+		m_GameSkin.m_aSpritePickupWeapons[WEAPON_LASER] = m_GameSkin.m_SpritePickupLaser;
+		m_GameSkin.m_aSpritePickupWeapons[WEAPON_NINJA] = m_GameSkin.m_SpritePickupNinja;
+		m_GameSkin.m_aSpritePickupWeapons[WEAPON_HAMMER_STONE] = m_GameSkin.m_SpritePickupHammer;
+		m_GameSkin.m_aSpritePickupWeapons[WEAPON_HAMMER_IRON] = m_GameSkin.m_SpritePickupHammer;
 
 		m_GameSkin.m_aSpritePickupWeaponArmor[0] = m_GameSkin.m_SpritePickupArmorShotgun;
 		m_GameSkin.m_aSpritePickupWeaponArmor[1] = m_GameSkin.m_SpritePickupArmorGrenade;
