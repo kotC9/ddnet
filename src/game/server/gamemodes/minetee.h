@@ -108,6 +108,7 @@ public:
 	void MtPick(); // MineTee: temporary debug aid, lists all pickup entities
 	void MtPos(); // MineTee: temporary debug aid, prints player positions and inventory state
 	void MtTp(int Cid, int X, int Y); // MineTee: temporary debug aid, teleports a player
+	void MtKill(int Cid); // MineTee: temporary debug aid, kills a player
 	void SetTimeOfDay(int Seconds); // MineTee: sets the day/night phase (mt_time command)
 	void GenerateMapSpawn(); // MineTee: find a safe spawn position in the generated world
 	//

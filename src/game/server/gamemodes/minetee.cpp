@@ -46,6 +46,17 @@ static void ConMtPos(IConsole::IResult *pResult, void *pUserData)
 	static_cast<CGameControllerMineTee *>(pUserData)->MtPos();
 }
 
+// MineTee - kill a player. "mt_kill <cid>"
+static void ConMtKill(IConsole::IResult *pResult, void *pUserData)
+{
+	if(pResult->NumArguments() < 1)
+	{
+		log_info("minetee", "usage: mt_kill <cid>");
+		return;
+	}
+	static_cast<CGameControllerMineTee *>(pUserData)->MtKill(pResult->GetInteger(0));
+}
+
 // MineTee - teleport a player. "mt_tp <cid> <x> <y>"
 static void ConMtTp(IConsole::IResult *pResult, void *pUserData)
 {
@@ -88,6 +99,7 @@ CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
 	GameServer()->Console()->Register("mt_pick", "", CFGFLAG_SERVER, ConMtPick, this, "List all pickup entities (debug aid)");
 	GameServer()->Console()->Register("mt_pos", "", CFGFLAG_SERVER, ConMtPos, this, "Print player positions and inventory (debug aid)");
 	GameServer()->Console()->Register("mt_tp", "i[cid] i[x] i[y]", CFGFLAG_SERVER, ConMtTp, this, "Teleport a player to the given position (debug aid)");
+	GameServer()->Console()->Register("mt_kill", "i[cid]", CFGFLAG_SERVER, ConMtKill, this, "Kill a player (debug aid)");
 	GameServer()->Console()->Register("mt_time", "s[day|night|seconds]", CFGFLAG_SERVER, ConMtTime, this, "Set the day/night phase: day, night or seconds (0..299)");
 
 	// MineTee
@@ -177,6 +189,18 @@ void CGameControllerMineTee::MtTp(int Cid, int X, int Y)
 	{
 		pChar->SetPosition(vec2((float)X, (float)Y));
 		log_info("minetee", "teleported player %d to %d,%d", Cid, X, Y);
+	}
+	else
+		log_info("minetee", "no alive player with cid %d", Cid);
+}
+
+void CGameControllerMineTee::MtKill(int Cid)
+{
+	CCharacter *pChar = GameServer()->GetPlayerChar(Cid);
+	if(pChar && pChar->IsAlive())
+	{
+		pChar->TakeDamage(vec2(0.0f, -1.0f), 100, -1, WEAPON_NINJA);
+		log_info("minetee", "killed player %d", Cid);
 	}
 	else
 		log_info("minetee", "no alive player with cid %d", Cid);
