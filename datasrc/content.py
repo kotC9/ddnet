@@ -319,6 +319,8 @@ container.images.Add(image_hud)
 container.images.Add(image_extras)
 container.images.Add(Image("raceflag", "race_flag.png"))
 container.images.Add(Image("mat_shatter", "mat_shatter.png")) # MineTee
+container.images.Add(Image("minetee_fx_water", "fx_water.png")) # MineTee
+container.images.Add(Image("minetee_fx_lava", "fx_lava.png")) # MineTee
 
 container.pickups.Add(Pickup("health"))
 container.pickups.Add(Pickup("armor"))
