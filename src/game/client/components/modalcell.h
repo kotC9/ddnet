@@ -30,9 +30,12 @@ class CModalCell : public CComponent
 	void DrawToolTipItemName(int ItemID);
 	void DoMoveCell(int From, int To, int Qty);
 
-	// MineTee: draw an inventory item (weapon sprite or block tile)
+	// MineTee: draw an inventory item (weapon sprite or block tile). Shared
+	// with the world pickup renderer in items.cpp.
+public:
 	void RenderItem(int ItemID, vec2 Pos, float Scale);
-	void RenderTile(int Index, vec2 Pos, float Scale);
+	void RenderTile(int Index, vec2 Pos, float Scale, float Alpha = 1.0f);
+private:
 
 	// MineTee test aid: scripted press/release drag sequence
 	void RunTestDrag();

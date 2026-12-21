@@ -132,6 +132,34 @@ void CItems::RenderPickup(const CNetObj_Pickup *pPrev, const CNetObj_Pickup *pCu
 	int QuadOffset = 2;
 	float IntraTick = IsPredicted ? Client()->PredIntraGameTick(g_Config.m_ClDummy) : Client()->IntraGameTick(g_Config.m_ClDummy);
 	vec2 Pos = mix(vec2(pPrev->m_X, pPrev->m_Y), vec2(pCurrent->m_X, pCurrent->m_Y), IntraTick);
+
+	// MineTee: block and dropped-item pickups are drawn from the MineTee
+	// tileset like in the inventory UI. POWERUP_BLOCK carries the block index
+	// in the subtype, POWERUP_DROPITEM+item id carries the amount in it.
+	if(pCurrent->m_Type == POWERUP_BLOCK || pCurrent->m_Type >= POWERUP_DROPITEM)
+	{
+		static float s_MineTeeTime = 0.0f;
+		static float s_MineTeeLastLocalTime = LocalTime();
+		float Offset = Pos.y / 32.0f + Pos.x / 32.0f;
+		s_MineTeeTime += (LocalTime() - s_MineTeeLastLocalTime) * GameClient()->GetAnimationPlaybackSpeed();
+		Pos += direction(s_MineTeeTime * 2.0f + Offset) * 2.5f;
+		s_MineTeeLastLocalTime = LocalTime();
+
+		const int ItemID = (pCurrent->m_Type == POWERUP_BLOCK) ? NUM_WEAPONS + pCurrent->m_Subtype : pCurrent->m_Type - POWERUP_DROPITEM;
+		Graphics()->QuadsSetRotation(0);
+		GameClient()->m_ModalCell.RenderItem(ItemID, Pos, 16.0f);
+
+		if(pCurrent->m_Type >= POWERUP_DROPITEM)
+		{
+			char aBuf[16];
+			str_format(aBuf, sizeof(aBuf), "x%d", pCurrent->m_Subtype);
+			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.85f);
+			TextRender()->Text(Pos.x + 8.0f, Pos.y + 16.0f, 8.0f, aBuf);
+			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
+		}
+		return;
+	}
+
 	if(pCurrent->m_Type == POWERUP_HEALTH)
 	{
 		QuadOffset = m_PickupHealthOffset;

@@ -1127,10 +1127,10 @@ void CModalCell::RenderItem(int ItemID, vec2 Pos, float Scale)
 // original CRenderTools::RenderTile; in UI space Scale is already in screen
 // pixels, so the mipmap edge correction only uses the ratio between the
 // rendered size and the original tile size.
-void CModalCell::RenderTile(int Index, vec2 Pos, float Scale)
+void CModalCell::RenderTile(int Index, vec2 Pos, float Scale, float Alpha)
 {
 	Graphics()->QuadsBegin();
-	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, Alpha);
 
 	const float RefTileSize = 1024.0f / 32.0f;
 	const float FinalTileScale = Scale / RefTileSize;
