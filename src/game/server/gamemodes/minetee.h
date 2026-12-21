@@ -102,10 +102,12 @@ public:
 	virtual void SendCellsData(int ClientID, int CellsType) override;
 	virtual bool OnChat(int ClientId, int Team, const char *pMsg) override;
 	virtual void OnCharacterSpawn(class CCharacter *pChr) override; // MineTee: starter inventory
+	virtual int OnCharacterDeath(class CCharacter *pVictim, class CPlayer *pKiller, int Weapon) override; // MineTee: drop blocks on death
 	virtual void Tick() override;
 	void MtDump(); // MineTee: temporary debug aid, dumps the tile layer to a file
 	void MtPick(); // MineTee: temporary debug aid, lists all pickup entities
 	void MtPos(); // MineTee: temporary debug aid, prints player positions and inventory state
+	void MtTp(int Cid, int X, int Y); // MineTee: temporary debug aid, teleports a player
 	void SetTimeOfDay(int Seconds); // MineTee: sets the day/night phase (mt_time command)
 	void GenerateMapSpawn(); // MineTee: find a safe spawn position in the generated world
 	//

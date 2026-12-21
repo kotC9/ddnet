@@ -45,6 +45,17 @@ static void ConMtPos(IConsole::IResult *pResult, void *pUserData)
 	static_cast<CGameControllerMineTee *>(pUserData)->MtPos();
 }
 
+// MineTee - teleport a player. "mt_tp <cid> <x> <y>"
+static void ConMtTp(IConsole::IResult *pResult, void *pUserData)
+{
+	if(pResult->NumArguments() < 3)
+	{
+		log_info("minetee", "usage: mt_tp <cid> <x> <y>");
+		return;
+	}
+	static_cast<CGameControllerMineTee *>(pUserData)->MtTp(pResult->GetInteger(0), pResult->GetInteger(1), pResult->GetInteger(2));
+}
+
 // MineTee - set the day/night phase. "mt_time day", "mt_time night" or
 // "mt_time <seconds>" (0..299) shifts the round start tick so both the
 // server logic and the client lighting follow at once.
@@ -75,6 +86,7 @@ CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
 	GameServer()->Console()->Register("mt_dump", "", CFGFLAG_SERVER, ConMtDump, this, "Dump the MineTee tile layer to a file (debug aid)");
 	GameServer()->Console()->Register("mt_pick", "", CFGFLAG_SERVER, ConMtPick, this, "List all pickup entities (debug aid)");
 	GameServer()->Console()->Register("mt_pos", "", CFGFLAG_SERVER, ConMtPos, this, "Print player positions and inventory (debug aid)");
+	GameServer()->Console()->Register("mt_tp", "i[cid] i[x] i[y]", CFGFLAG_SERVER, ConMtTp, this, "Teleport a player to the given position (debug aid)");
 	GameServer()->Console()->Register("mt_time", "s[day|night|seconds]", CFGFLAG_SERVER, ConMtTime, this, "Set the day/night phase: day, night or seconds (0..299)");
 
 	// MineTee
@@ -157,6 +169,18 @@ void CGameControllerMineTee::SetTimeOfDay(int Seconds)
 }
 
 // MineTee: temporary debug aid, prints position, health and inventory of all players
+void CGameControllerMineTee::MtTp(int Cid, int X, int Y)
+{
+	CCharacter *pChar = GameServer()->GetPlayerChar(Cid);
+	if(pChar && pChar->IsAlive())
+	{
+		pChar->SetPosition(vec2((float)X, (float)Y));
+		log_info("minetee", "teleported player %d to %d,%d", Cid, X, Y);
+	}
+	else
+		log_info("minetee", "no alive player with cid %d", Cid);
+}
+
 void CGameControllerMineTee::MtPos()
 {
 	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
@@ -766,6 +790,30 @@ void CGameControllerMineTee::OnCharacterSpawn(class CCharacter *pChr)
 	if(pHammerCell && pHammerCell >= pChr->m_FastInventory && pHammerCell < pChr->m_FastInventory + NUM_CELLS_LINE)
 		pChr->SetInventoryItem((int)(pHammerCell - pChr->m_FastInventory));
 }
+
+// MineTee: when killed by another player with a weapon, all blocks in the
+// fast inventory are dropped into the world, like on the original MineTee.
+int CGameControllerMineTee::OnCharacterDeath(class CCharacter *pVictim, class CPlayer *pKiller, int Weapon)
+{
+	if(pKiller && pVictim->GetPlayer() != pKiller && Weapon > WEAPON_WORLD)
+	{
+		for(int i = 0; i < NUM_CELLS_LINE; i++)
+		{
+			const int Index = pVictim->m_FastInventory[i].m_ItemId;
+			if(Index != 0 && Index >= NUM_WEAPONS)
+			{
+				CPickup *pPickup = new CPickup(&GameServer()->m_World, POWERUP_DROPITEM, Index, 0, 0, 0);
+				pPickup->m_Pos = pVictim->m_Pos;
+				pPickup->m_Pos.y -= 18.0f;
+				pPickup->m_Vel = vec2(((rand() % 2) == 0 ? 1 : -1) * (float)(rand() % 10), -5.0f);
+				pPickup->m_Amount = pVictim->m_FastInventory[i].m_Amount;
+				pPickup->m_Owner = pVictim->GetPlayer()->GetCid();
+			}
+		}
+	}
+	return 0;
+}
+//
 
 void CGameControllerMineTee::GenerateMapSpawn()
 {
