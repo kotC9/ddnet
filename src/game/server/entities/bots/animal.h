@@ -10,6 +10,9 @@
 #include <game/gamecore.h>
 #include "../character.h"
 
+// MineTee: temporary debug aid - number of CAnimal::Tick calls since server start
+extern int g_MineTeeAnimalTicks;
+
 class CAnimal : public CCharacter
 {
 	MACRO_ALLOC_POOL_ID()
@@ -24,6 +27,7 @@ public:
 	bool TakeDamage(vec2 Force, int Dmg, int From, int Weapon) override;
 
 private:
+	friend class CGameControllerMineTee; // MineTee: mt_pos debug
 	vec2 m_BotLastPos;
 	int m_BotDir;
 	int m_BotStuckCount;

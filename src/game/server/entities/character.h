@@ -132,6 +132,7 @@ private:
 	friend class CMonster;
 	friend class CPet;
 	friend class CBossDune;
+	friend class CGameControllerMineTee; // MineTee: mt_pos debug
 	//
 
 	bool m_Alive;

@@ -319,6 +319,7 @@ void CMonster::TickBotAI()
 
 	m_LatestPrevInput = m_LatestInput;
 	m_LatestInput = m_Input;
+	m_SavedInput = m_Input; // MineTee: DDRaceTick restores m_Input from m_SavedInput every tick - keep bot input alive
 	m_BotLastPos = m_Pos;
 	CCharacter::FireWeapon();
 }

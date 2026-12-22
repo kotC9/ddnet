@@ -13,6 +13,9 @@
 
 MACRO_ALLOC_POOL_ID_IMPL(CAnimal, MAX_CLIENTS)
 
+// MineTee: temporary debug aid
+int g_MineTeeAnimalTicks = 0;
+
 CAnimal::CAnimal(CGameWorld *pWorld)
 : CCharacter(pWorld, CNetObj_PlayerInput())
 {
@@ -31,6 +34,7 @@ CAnimal::CAnimal(CGameWorld *pWorld)
 
 void CAnimal::Tick()
 {
+	g_MineTeeAnimalTicks++; // MineTee: temporary debug aid
 	if (g_Config.m_SvAnimals == 0)
 	{
 		CCharacter::Die(m_pPlayer->GetCid(), WEAPON_GAME);
@@ -180,5 +184,6 @@ void CAnimal::TickBotAI()
 		m_Input.m_Jump = 0;
 
 	m_LatestPrevInput = m_LatestInput = m_Input;
+	m_SavedInput = m_Input; // MineTee: DDRaceTick restores m_Input from m_SavedInput every tick - keep bot input alive
 	m_BotLastPos = m_Pos;
 }

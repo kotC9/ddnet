@@ -14,6 +14,7 @@
 #include <game/version.h> // MineTee: MINETEE_VERSION for the /info and welcome messages
 
 #include <game/server/entities/character.h>
+#include <game/server/entities/bots/animal.h> // MineTee: g_MineTeeAnimalTicks debug counter
 #include <game/server/entities/bots/pet.h> // MineTee: /pet command
 #include <game/server/entities/pickup.h>
 #include <game/server/gamecontext.h>
@@ -317,8 +318,11 @@ void CGameControllerMineTee::MtPos()
 			Len += str_format(aBuf + Len, sizeof(aBuf) - Len, "%d:(id%d x%d) ", i, pChar->m_FastInventory[i].m_ItemId, pChar->m_FastInventory[i].m_Amount);
 		}
 		const CCharacterCore &Core = *pChar->Core();
-		log_info("minetee", "player %d pos=%.1f,%.1f vel=%.1f,%.1f health=%d active=%d items: %s",
-			ClientId, Core.m_Pos.x, Core.m_Pos.y, Core.m_Vel.x, Core.m_Vel.y, pChar->Health(), pChar->GetActiveInventoryItem(), aBuf);
+		log_info("minetee", "player %d pos=%.1f,%.1f vel=%.1f,%.1f health=%d active=%d paused=%d grounded=%d inwater=%d tile=%d botdir=%d items: %s",
+			ClientId, Core.m_Pos.x, Core.m_Pos.y, Core.m_Vel.x, Core.m_Vel.y, pChar->Health(), pChar->GetActiveInventoryItem(),
+			pChar->IsPaused() ? 1 : 0, pChar->IsGrounded() ? 1 : 0, pChar->m_InWater ? 1 : 0,
+			GameServer()->Collision()->GetMineTeeTileIndexAt(pChar->m_Pos),
+			pPlayer->IsBot() ? static_cast<CAnimal *>(pChar)->m_BotDir : 0, aBuf);
 	}
 }
 
@@ -337,8 +341,8 @@ void CGameControllerMineTee::MtBotDebug()
 		log_info("minetee", "botdebug type=%d: ok=%d noarea=%d outzone=%d pos=%d noise=%d entity=%d light=%d",
 			Type, aReasons[0], aReasons[1], aReasons[2], aReasons[3], aReasons[4], aReasons[5], aReasons[6]);
 	}
-	log_info("minetee", "botdebug: tilelights=%s day=%s",
-		GameServer()->Layers()->TileLights() ? "present" : "NULL", IsMineTeeDay() ? "yes" : "no");
+	log_info("minetee", "botdebug: tilelights=%s day=%s animalticks=%d",
+		GameServer()->Layers()->TileLights() ? "present" : "NULL", IsMineTeeDay() ? "yes" : "no", g_MineTeeAnimalTicks); // MineTee: debug
 
 	// MineTee: count alive bots per type
 	int aAlive[4] = {0};
