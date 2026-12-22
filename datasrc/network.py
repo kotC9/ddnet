@@ -721,7 +721,7 @@ Messages = [
 	]),
 
 	NetMessageEx("Cl_DropItemInventary", "drop-item-inventary@netmsg.minetee.org", [
-		NetIntRange("m_Index", 0, 'NUM_CELLS_LINE-1'),
+		NetIntRange("m_Index", -1, 'NUM_CELLS_LINE-1'), # -1 = drop the active inventory item
 	], teehistorian=False),
 
 	NetMessageEx("Cl_MTInput", "mt-input@netmsg.minetee.org", [
