@@ -656,7 +656,9 @@ void CGameControllerMineTee::VegetationTick(CTile *pTempTiles, const int *pTileI
 
 void CGameControllerMineTee::CookTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo)
 {
-	if(pTileIndex[TILE_CENTER] == CBlockManager::OVEN_ON)
+	// MineTee: skip ovens with an empty top tile - re-clearing air would inflate
+	// the skip chain behind it on every Cook cycle (same overshoot as above)
+	if(pTileIndex[TILE_CENTER] == CBlockManager::OVEN_ON && pTileIndex[TILE_TOP] != 0)
 	{
 		CBlockManager::CBlockInfo *pCookedBlock = GameServer()->BlockManager()->GetBlockInfo(pTileIndex[TILE_TOP]);
 		if(pCookedBlock)
@@ -1007,7 +1009,14 @@ void CGameControllerMineTee::OnPlayerDestroyBlock(int ClientID, ivec2 TilePos)
 
 	GameServer()->CreateBlockRubble(WorldTilePos, TileIndex);
 	GameServer()->SendTileModif(-1, TilePos, GameServer()->Layers()->GetMineTeeGroupIndex(), GameServer()->Layers()->GetMineTeeLayerIndex(), 0, 0, 0);
-	GameServer()->Collision()->ModifTile(TilePos, GameServer()->Layers()->GetMineTeeGroupIndex(), GameServer()->Layers()->GetMineTeeLayerIndex(), 0, 0, 0);
+	// MineTee: only clear the tile if it still holds a block. The oven-fuel path
+	// (EnvirionmentTick) deletes the coal tile before calling this, so the tile is
+	// already empty here. Deleting it a second time inflates the skip chain behind
+	// it (RegenerateSkip's delete path adds to the neighbor's skip), which makes the
+	// periodic tile scan jump over the following block - the lit oven itself - so its
+	// Cook/Wear ticks stop running.
+	if(TileIndex != 0)
+		GameServer()->Collision()->ModifTile(TilePos, GameServer()->Layers()->GetMineTeeGroupIndex(), GameServer()->Layers()->GetMineTeeLayerIndex(), 0, 0, 0);
 
 	if(pBlockInfo->m_Explode)
 	{
