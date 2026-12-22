@@ -342,6 +342,12 @@ void CScoreboard::RenderSpectators(CUIRect Spectators)
 	{
 		if(!pInfo || pInfo->m_Team != TEAM_SPECTATORS)
 			continue;
+		// MineTee: the animal/monster/pet/bot clients live on the spectator
+		// team, but the original MineTee kept them on a separate TEAM_BOT and
+		// hid them from the scoreboard, so skip the bot slot range here.
+		if(pInfo->m_ClientId >= MAX_CLIENTS - MAX_BOTS)
+			continue;
+		//
 		++RemainingSpectators;
 	}
 
@@ -356,6 +362,8 @@ void CScoreboard::RenderSpectators(CUIRect Spectators)
 	for(const CNetObj_PlayerInfo *pInfo : GameClient()->m_Snap.m_apInfoByName)
 	{
 		if(!pInfo || pInfo->m_Team != TEAM_SPECTATORS)
+			continue;
+		if(pInfo->m_ClientId >= MAX_CLIENTS - MAX_BOTS) // MineTee: hide the bot clients
 			continue;
 
 		if(CommaNeeded)
