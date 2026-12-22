@@ -46,6 +46,21 @@ static void ConMtPos(IConsole::IResult *pResult, void *pUserData)
 	static_cast<CGameControllerMineTee *>(pUserData)->MtPos();
 }
 
+// MineTee: temporary debug aid - give an item to a player. "mt_give <cid> <id> <amount>"
+static void ConMtGive(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameControllerMineTee *pSelf = static_cast<CGameControllerMineTee *>(pUserData);
+	if(pResult->NumArguments() < 3)
+	{
+		log_info("minetee", "usage: mt_give <cid> <itemid> <amount>");
+		return;
+	}
+	int Cid = pResult->GetInteger(0);
+	int ItemId = pResult->GetInteger(1);
+	int Amount = pResult->GetInteger(2);
+	pSelf->MtGive(Cid, ItemId, Amount);
+}
+
 // MineTee - kill a player. "mt_kill <cid>"
 static void ConMtKill(IConsole::IResult *pResult, void *pUserData)
 {
@@ -98,6 +113,7 @@ CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
 	GameServer()->Console()->Register("mt_dump", "", CFGFLAG_SERVER, ConMtDump, this, "Dump the MineTee tile layer to a file (debug aid)");
 	GameServer()->Console()->Register("mt_pick", "", CFGFLAG_SERVER, ConMtPick, this, "List all pickup entities (debug aid)");
 	GameServer()->Console()->Register("mt_pos", "", CFGFLAG_SERVER, ConMtPos, this, "Print player positions and inventory (debug aid)");
+	GameServer()->Console()->Register("mt_give", "i[cid] i[id] i[amount]", CFGFLAG_SERVER, ConMtGive, this, "Give an item to a player (debug aid)");
 	GameServer()->Console()->Register("mt_tp", "i[cid] i[x] i[y]", CFGFLAG_SERVER, ConMtTp, this, "Teleport a player to the given position (debug aid)");
 	GameServer()->Console()->Register("mt_kill", "i[cid]", CFGFLAG_SERVER, ConMtKill, this, "Kill a player (debug aid)");
 	GameServer()->Console()->Register("mt_time", "s[day|night|seconds]", CFGFLAG_SERVER, ConMtTime, this, "Set the day/night phase: day, night or seconds (0..299)");
@@ -132,29 +148,40 @@ void CGameControllerMineTee::MtDump()
 	CMapItemLayerTilemap *pLayer = (CMapItemLayerTilemap *)pLayers->MineTeeLayer();
 	if(!pLayer)
 		return;
-	const CTile *pTiles = (const CTile *)GameServer()->Map()->GetData(pLayer->m_Data);
-	if(!pTiles)
-		return;
 
-	char aPath[IO_MAX_PATH_LENGTH];
-	str_format(aPath, sizeof(aPath), "worlds/%s/mttest2_dump.txt", g_Config.m_SvMap);
-	IOHANDLE File = GameServer()->Storage()->OpenFile(aPath, IOFLAG_WRITE, IStorage::TYPE_SAVE);
-	if(!File)
-		return;
-
-	char aBuf[64];
-	for(int y = 0; y < pLayer->m_Height; y++)
+	// MineTee: dump the main layer plus the background/foreground paint layers
+	auto DumpLayer = [this](CMapItemLayerTilemap *pTMap, const char *pSuffix)
 	{
-		for(int x = 0; x < pLayer->m_Width; x++)
+		if(!pTMap)
+			return;
+		const CTile *pTiles = (const CTile *)GameServer()->Map()->GetData(pTMap->m_Data);
+		if(!pTiles)
+			return;
+
+		char aPath[IO_MAX_PATH_LENGTH];
+		str_format(aPath, sizeof(aPath), "worlds/%s/mttest2%s.txt", g_Config.m_SvMap, pSuffix);
+		IOHANDLE File = GameServer()->Storage()->OpenFile(aPath, IOFLAG_WRITE, IStorage::TYPE_SAVE);
+		if(!File)
+			return;
+
+		char aBuf[64];
+		for(int y = 0; y < pTMap->m_Height; y++)
 		{
-			const CTile &Tile = pTiles[y * pLayer->m_Width + x];
-			str_format(aBuf, sizeof(aBuf), "%d %d ", Tile.m_Index, (int)Tile.m_MustBe0);
-			io_write(File, aBuf, str_length(aBuf));
+			for(int x = 0; x < pTMap->m_Width; x++)
+			{
+				const CTile &Tile = pTiles[y * pTMap->m_Width + x];
+				str_format(aBuf, sizeof(aBuf), "%d %d ", Tile.m_Index, (int)Tile.m_MustBe0);
+				io_write(File, aBuf, str_length(aBuf));
+			}
+			io_write(File, "\n", 1);
 		}
-		io_write(File, "\n", 1);
-	}
-	io_close(File);
-	log_info("minetee", "dumped %dx%d MineTee layer to %s", pLayer->m_Width, pLayer->m_Height, aPath);
+		io_close(File);
+		log_info("minetee", "dumped %dx%d layer to %s", pTMap->m_Width, pTMap->m_Height, aPath);
+	};
+
+	DumpLayer(pLayer, "_dump");
+	DumpLayer((CMapItemLayerTilemap *)pLayers->MineTeeBGLayer(), "_bg_dump");
+	DumpLayer((CMapItemLayerTilemap *)pLayers->MineTeeFGLayer(), "_fg_dump");
 }
 
 // MineTee: temporary debug aid, lists all pickup entities
@@ -201,6 +228,20 @@ void CGameControllerMineTee::MtKill(int Cid)
 	{
 		pChar->TakeDamage(vec2(0.0f, -1.0f), 100, -1, WEAPON_NINJA);
 		log_info("minetee", "killed player %d", Cid);
+	}
+	else
+		log_info("minetee", "no alive player with cid %d", Cid);
+}
+
+void CGameControllerMineTee::MtGive(int Cid, int ItemId, int Amount)
+{
+	CCharacter *pChar = GameServer()->GetPlayerChar(Cid);
+	if(pChar)
+	{
+		if(pChar->GiveItem(ItemId, Amount))
+			log_info("minetee", "gave item %d x%d to cid %d", ItemId, Amount, Cid);
+		else
+			log_info("minetee", "failed to give item %d to cid %d", ItemId, Cid);
 	}
 	else
 		log_info("minetee", "no alive player with cid %d", Cid);
