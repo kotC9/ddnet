@@ -1715,10 +1715,15 @@ void CGameContext::OnClientDirectInput(int ClientId, const void *pInput)
 		m_apPlayers[ClientId]->OnDirectInput(pPlayerInput);
 
 	int Flags = pPlayerInput->m_PlayerFlags;
-	if((Flags & 256) || (Flags & 512))
+	// MineTee: only kick on flag bits outside the (extended) protocol. The
+	// upstream check (Flags & 256 || Flags & 512) collides with
+	// PLAYERFLAG_BGPAINT = 1<<9 in the MineTee flag layout.
+	constexpr int KnownPlayerFlags = PLAYERFLAG_PLAYING | PLAYERFLAG_IN_MENU | PLAYERFLAG_CHATTING | PLAYERFLAG_SCOREBOARD | PLAYERFLAG_AIM | PLAYERFLAG_SPEC_CAM | PLAYERFLAG_INPUT_ABSOLUTE | PLAYERFLAG_INPUT_MANUAL | PLAYERFLAG_ACTIVE | PLAYERFLAG_BGPAINT | PLAYERFLAG_FGPAINT;
+	if(Flags & ~KnownPlayerFlags)
 	{
 		Server()->Kick(ClientId, "please update your client or use DDNet client");
 	}
+	//
 }
 
 void CGameContext::OnClientPredictedInput(int ClientId, const void *pInput)
