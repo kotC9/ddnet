@@ -155,6 +155,8 @@ class CMiniClient
 	int m_InputJump = 0;
 	int m_InputFire = 0;
 	int m_InputHook = 0;
+	int m_BgPaint = 0; // MineTee: PLAYERFLAG_BGPAINT toggle for paint testing
+	int m_FgPaint = 0; // MineTee: PLAYERFLAG_FGPAINT toggle for paint testing
 	int m_WantedWeapon = 0;		// 1-based, 0 = no change
 	int m_WantedWeaponHold = 0; // keep the field set for N sends (server reads the previous tick's input)
 	int m_NextWeapon = 0;
@@ -397,7 +399,7 @@ private:
 		Input.m_Jump = m_InputJump;
 		Input.m_Fire = m_InputFire;
 		Input.m_Hook = m_InputHook;
-		Input.m_PlayerFlags = PLAYERFLAG_PLAYING;
+		Input.m_PlayerFlags = PLAYERFLAG_PLAYING | (m_BgPaint ? PLAYERFLAG_BGPAINT : 0) | (m_FgPaint ? PLAYERFLAG_FGPAINT : 0);
 		Input.m_WantedWeapon = m_WantedWeapon;
 		Input.m_NextWeapon = m_NextWeapon;
 		Input.m_PrevWeapon = m_PrevWeapon;
@@ -1103,6 +1105,18 @@ private:
 			printf("hook=%d\n", m_InputHook), fflush(stdout);
 			return;
 		}
+		if(str_comp(aCmd, "bgpaint") == 0) // MineTee
+		{
+			m_BgPaint = aArgs[0] == '0' ? 0 : 1;
+			printf("bgpaint=%d\n", m_BgPaint), fflush(stdout);
+			return;
+		}
+		if(str_comp(aCmd, "fgpaint") == 0) // MineTee
+		{
+			m_FgPaint = aArgs[0] == '0' ? 0 : 1;
+			printf("fgpaint=%d\n", m_FgPaint), fflush(stdout);
+			return;
+		}
 		if(str_comp(aCmd, "fire") == 0)
 		{
 			m_InputFire = aArgs[0] == '0' ? 0 : 1;
@@ -1256,6 +1270,8 @@ private:
 			"  stop                  stop moving\n"
 			"  jump [0|1]            set jump flag\n"
 			"  hook [0|1]            set hook flag\n"
+			"  bgpaint [0|1]         set the background-paint player flag\n"
+			"  fgpaint [0|1]         set the foreground-paint player flag\n"
 			"  fire [0|1]            set fire flag\n"
 			"  aim <x> <y>           set aim direction vector\n"
 			"  select <1-9>          select fast inventory slot\n"
