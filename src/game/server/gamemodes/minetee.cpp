@@ -1068,6 +1068,18 @@ void CGameControllerMineTee::OnPlayerDestroyBlock(int ClientID, ivec2 TilePos)
 				pPickup->m_Owner = ClientID;
 			}
 			m_lpChests.erase(it);
+			// MineTee: a mutated large chest has two map entries pointing at the same
+			// CChest. Erase all remaining aliases (like the original) before freeing,
+			// otherwise the other half drops the content a second time and the chest
+			// memory is freed twice.
+			auto Alias = m_lpChests.begin();
+			while(Alias != m_lpChests.end())
+			{
+				if(Alias->second == pChest)
+					Alias = m_lpChests.erase(Alias);
+				else
+					++Alias;
+			}
 			free(pChest->m_apItems);
 			free(pChest);
 		}
