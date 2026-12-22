@@ -3345,6 +3345,7 @@ if(TOOLS)
     map_replace_image.cpp
     map_resave.cpp
     map_test.cpp
+    miniclient.cpp
     packetgen.cpp
     stun.cpp
     twping.cpp
