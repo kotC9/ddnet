@@ -24,7 +24,7 @@ class CMineTeeFx : public CComponent
 		float m_EndSize;
 		float m_Gravity;
 		float m_Friction;
-		int m_TileIndex; // tile index in the MineTee tileset, -1 for a plain grey quad
+		int m_TileIndex; // tile index in the MineTee tileset, -1 for a tombstone
 	};
 
 	enum
