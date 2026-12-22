@@ -1121,7 +1121,14 @@ private:
 		}
 		if(str_comp(aCmd, "fire") == 0)
 		{
-			m_InputFire = aArgs[0] == '0' ? 0 : 1;
+			// MineTee: mimic the real client's fire-key counter. The server
+			// counts presses by cycling through the INPUT_STATE_MASK states,
+			// so a raw 1 -> 0 toggle would be seen as a burst of presses on
+			// release (extra shots for non-fullauto weapons).
+			const int Stroke = aArgs[0] == '0' ? 0 : 1;
+			if(((m_InputFire) & 1) != Stroke)
+				m_InputFire++;
+			m_InputFire &= INPUT_STATE_MASK;
 			printf("fire=%d\n", m_InputFire), fflush(stdout);
 			return;
 		}
