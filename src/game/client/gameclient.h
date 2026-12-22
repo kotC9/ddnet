@@ -250,6 +250,7 @@ private:
 	CCellData *m_apLatestCells = nullptr; // MineTee: last Sv_CellData payload received
 	int m_NumLatestCells = 0; // MineTee
 	int m_LatestCellsType = 0; // MineTee
+	int m_PaintMode = PAINT_NORMAL; // MineTee: hammer paint mode (bgpaint/fgpaint)
 	enum { MAX_EXTRA_PROJECTILES = 32 }; // MineTee
 	CNetObj_Projectile m_aExtraProjectiles[MAX_EXTRA_PROJECTILES]; // MineTee: fired projectiles not yet in a snapshot
 	int m_NumExtraProjectiles = 0; // MineTee
@@ -295,6 +296,8 @@ private:
 	static void ConSetAim(IConsole::IResult *pResult, void *pUserData); // MineTee
 	static void ConSetCellPos(IConsole::IResult *pResult, void *pUserData); // MineTee
 	static void ConMtDrag(IConsole::IResult *pResult, void *pUserData); // MineTee
+	static void ConBackgroundPaint(IConsole::IResult *pResult, void *pUserData); // MineTee
+	static void ConForegroundPaint(IConsole::IResult *pResult, void *pUserData); // MineTee
 
 	static void ConchainMenuMap(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 
@@ -331,6 +334,13 @@ public:
 	CCollision *Collision() { return &m_Collision; }
 	const CCollision *Collision() const { return &m_Collision; }
 	const CRaceHelper *RaceHelper() const { return &m_RaceHelper; }
+	enum EMineTeePaintMode // MineTee: hammer paint mode toggled by bgpaint/fgpaint
+	{
+		PAINT_NORMAL = 0,
+		PAINT_BACKGROUND,
+		PAINT_FOREGROUND
+	};
+	int MineTeePaintMode() const { return m_PaintMode; } // MineTee
 	class IEditor *Editor() { return m_pEditor; }
 	class IFriends *Friends() { return m_pFriends; }
 	class IFriends *Foes() { return m_pFoes; }

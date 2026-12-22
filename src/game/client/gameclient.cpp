@@ -210,6 +210,8 @@ void CGameClient::OnConsoleInit()
 	Console()->Register("set_aim", "i[x] i[y]", CFGFLAG_CLIENT, ConSetAim, this, "Set the aim offset directly (testing aid)");
 	Console()->Register("mt_cellpos", "f[x] f[y]", CFGFLAG_CLIENT, ConSetCellPos, this, "Set the inventory modal cursor position (testing aid)");
 	Console()->Register("mt_drag", "f[x1] f[y1] f[x2] f[y2]", CFGFLAG_CLIENT, ConMtDrag, this, "Run a scripted inventory drag between two positions (testing aid)");
+	Console()->Register("bgpaint", "", CFGFLAG_CLIENT, ConBackgroundPaint, this, "Toggle background paint mode"); // MineTee
+	Console()->Register("fgpaint", "", CFGFLAG_CLIENT, ConForegroundPaint, this, "Toggle foreground paint mode"); // MineTee
 	//
 
 	for(auto &pComponent : m_vpAll)
@@ -4430,6 +4432,19 @@ void CGameClient::ConDropItem(IConsole::IResult *pResult, void *pUserData)
 	((CGameClient *)pUserData)->SendDropItem(ItemID);
 }
 
+// MineTee: toggle the background/foreground paint mode, like the original
+void CGameClient::ConBackgroundPaint(IConsole::IResult *pResult, void *pUserData)
+{
+	bool IsCurrentBG = ((CGameClient *)pUserData)->m_PaintMode == PAINT_BACKGROUND;
+	((CGameClient *)pUserData)->m_PaintMode = IsCurrentBG ? PAINT_NORMAL : PAINT_BACKGROUND;
+}
+
+void CGameClient::ConForegroundPaint(IConsole::IResult *pResult, void *pUserData)
+{
+	bool IsCurrentFG = ((CGameClient *)pUserData)->m_PaintMode == PAINT_FOREGROUND;
+	((CGameClient *)pUserData)->m_PaintMode = IsCurrentFG ? PAINT_NORMAL : PAINT_FOREGROUND;
+}
+
 void CGameClient::ConActiveBlock(IConsole::IResult *pResult, void *pUserData)
 {
 	((CGameClient *)pUserData)->SendMTInput(true, false);
@@ -4528,6 +4543,7 @@ void CGameClient::ResetMineTeeState()
 	m_NumLatestCells = 0;
 	m_LatestCellsType = 0;
 	m_NumExtraProjectiles = 0;
+	m_PaintMode = PAINT_NORMAL; // MineTee
 }
 //
 

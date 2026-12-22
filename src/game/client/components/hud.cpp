@@ -679,7 +679,14 @@ void CHud::RenderMineTeeInventoryHud()
 	const float SlotSize = 30.0f;
 	const float BarWidth = NumSlots * SlotSize + 4.0f;
 	const CUIRect Bar = {(m_Width - BarWidth) / 2.0f, m_Height - 36.0f, BarWidth, SlotSize + 4.0f};
-	Bar.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.6f), IGraphics::CORNER_ALL, 5.0f);
+	// MineTee: tint the hotbar like the original outbox to show the paint mode
+	ColorRGBA BarColor = ColorRGBA(0.0f, 0.0f, 0.0f, 0.6f);
+	if(GameClient()->MineTeePaintMode() == CGameClient::PAINT_BACKGROUND)
+		BarColor = ColorRGBA(1.0f, 0.5f, 0.25f, 0.6f);
+	else if(GameClient()->MineTeePaintMode() == CGameClient::PAINT_FOREGROUND)
+		BarColor = ColorRGBA(0.25f, 0.5f, 1.0f, 0.6f);
+	//
+	Bar.Draw(BarColor, IGraphics::CORNER_ALL, 5.0f);
 
 	const int Selected = std::clamp(ClientData.m_MineTeeSelected, 0, NumSlots - 1);
 	for(int i = 0; i < NumSlots; i++)

@@ -272,6 +272,13 @@ int CControls::SnapInput(int *pData)
 	if(GameClient()->m_Scoreboard.IsActive())
 		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags |= PLAYERFLAG_SCOREBOARD;
 
+	// MineTee: apply the hammer paint mode toggled by bgpaint/fgpaint
+	if(GameClient()->MineTeePaintMode() == CGameClient::PAINT_BACKGROUND)
+		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags |= PLAYERFLAG_BGPAINT;
+	else if(GameClient()->MineTeePaintMode() == CGameClient::PAINT_FOREGROUND)
+		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags |= PLAYERFLAG_FGPAINT;
+	//
+
 	if(Client()->ServerCapAnyPlayerFlag() && GameClient()->m_Controls.m_aShowHookColl[g_Config.m_ClDummy])
 		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags |= PLAYERFLAG_AIM;
 
