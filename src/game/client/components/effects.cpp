@@ -450,7 +450,12 @@ void CEffects::MineTeeAmbient()
 	if(!pTiles)
 		return;
 
-	const CScreenRect Screen = Graphics()->GetScreen();
+	// CEffects::OnRender runs before the map layers map the world screen, so
+	// Graphics()->GetScreen() still holds a stale rectangle here. Compute the
+	// visible world region from the camera the same way CRenderLayerGroup does.
+	const CScreenRect Screen = Graphics()->MapScreenToWorld(
+		GameClient()->m_Camera.m_Center.x, GameClient()->m_Camera.m_Center.y,
+		100.0f, 100.0f, 100.0f, 0.0f, 0.0f, Graphics()->ScreenAspect(), GameClient()->m_Camera.m_Zoom);
 	const int Width = pTilemap->m_Width;
 	const int Height = pTilemap->m_Height;
 	const int StartX = std::clamp((int)(Screen.m_TopLeft.x / 32.0f) - 1, 0, Width);
@@ -497,10 +502,10 @@ void CEffects::MineTeeAmbient()
 			{
 				if(Index == CBlockManager::LAVA_D && pTiles[(y - 1) * Width + x].m_Index == 0)
 				{
-					if(!rand() % 512)
+					if(!(rand() % 512))
 						FireSplit(vec2(x * 32.0f + 16.0f, y * 32.0f + 16.0f), vec2(0.0f, -1.0f));
 				}
-				else if(Index == CBlockManager::OVEN_ON && !rand() % 215)
+				else if(Index == CBlockManager::OVEN_ON && !(rand() % 215))
 					OvenSmoke(vec2(x * 32.0f + 16.0f, y * 32.0f - 6.0f), vec2(0.0f, -5.0f));
 			}
 		}
@@ -557,13 +562,16 @@ void CEffects::FireSplit(vec2 Pos, vec2 Dir)
 		p.m_Gravity = random_float(0.0f, 3000.0f);
 		p.m_Friction = 0.7f;
 		p.m_Color = LavaColor;
-		GameClient()->m_Particles.Add(CParticles::GROUP_PROJECTILE_TRAIL, &p);
+		// the original draws particles on top of the map; ddnet renders the
+		// projectile-trail group behind the foreground tiles, which would hide
+		// the sparks inside the lava, so use the general group instead
+		GameClient()->m_Particles.Add(CParticles::GROUP_GENERAL, &p);
 	}
 }
 
 void CEffects::OvenSmoke(vec2 Pos, vec2 Vel)
 {
-	if(!m_Add10hz)
+	if(!m_Add50hz)
 		return;
 
 	CParticle p;
