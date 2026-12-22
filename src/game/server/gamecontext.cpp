@@ -3,6 +3,10 @@
 #include "gamecontext.h"
 
 #include "entities/character.h"
+#include "entities/bots/animal.h" // MineTee
+#include "entities/bots/bossdune.h" // MineTee
+#include "entities/bots/monster.h" // MineTee
+#include "entities/bots/pet.h" // MineTee
 #include "gamemodes/ddnet.h"
 #include "gamemodes/minetee.h" // MineTee
 #include "gamemodes/mod.h"
@@ -255,6 +259,42 @@ CCharacter *CGameContext::GetPlayerChar(int ClientId)
 	return m_apPlayers[ClientId]->GetCharacter();
 }
 
+// MineTee: ported for the bot AI (skeletee and pet target detection)
+int CGameContext::IntersectCharacter(vec2 OrgPos, vec2 NewPos, vec2 *pNewPos2, int ownID)
+{
+	float PhysSize = 28.0f;
+	float Distance = 0.0f;
+	int ClosestID = -1;
+	CCharacter *pOwnChar = GetPlayerChar(ownID);
+
+	if(ownID != -1 && !pOwnChar)
+		return ClosestID;
+
+	for(int i = 0; i < MAX_CLIENTS; i++)
+	{
+		if(i == ownID)
+			continue;
+
+		CCharacter *pChar = GetPlayerChar(i);
+		if(!pChar)
+			continue;
+
+		vec2 Position = pChar->GetCore().m_Pos;
+		vec2 ClosestPoint;
+		if(!closest_point_on_line(OrgPos, NewPos, Position, ClosestPoint))
+			continue;
+		if(distance(Position, ClosestPoint) < PhysSize+2.0f && (distance(OrgPos, Position) < Distance || Distance == 0.0f))
+		{
+			if(pNewPos2)
+				*pNewPos2 = Position;
+			ClosestID = i;
+			Distance = distance(OrgPos, Position);
+		}
+	}
+
+	return ClosestID;
+}
+
 const CCharacter *CGameContext::GetPlayerChar(int ClientId) const
 {
 	if(ClientId < 0 || ClientId >= MAX_CLIENTS || !m_apPlayers[ClientId])
@@ -378,7 +418,7 @@ void CGameContext::CreateHammerHit(vec2 Pos, CClientMask Mask)
 	}
 }
 
-void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamage, int ActivatedTeam, CClientMask Mask)
+void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamage, int ActivatedTeam, CClientMask Mask, int NotThis) // MineTee: NotThis
 {
 	// create the event
 	CNetEvent_Explosion *pEvent = m_Events.Create<CNetEvent_Explosion>(Mask);
@@ -407,6 +447,8 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 	for(int i = 0; i < Num; i++)
 	{
 		auto *pChar = static_cast<CCharacter *>(apEnts[i]);
+		if(NotThis != -1 && pChar->GetPlayer()->GetCid() == NotThis) // MineTee: skip the excluded character
+			continue;
 		vec2 Diff = pChar->m_Pos - Pos;
 		vec2 ForceDir(0, 1);
 
@@ -4402,6 +4444,7 @@ void CGameContext::OnInit(const void *pPersistentData)
 	{
 		m_IsMineTeeSrv = true;
 		m_MapGen.Init(&m_Layers, &m_Collision, &m_BlockManager);
+		m_MapGen.InitNoise(g_Config.m_SvMapGenerationSeed); // MineTee: the spawn search needs the noise generator even for saved worlds
 		if(m_MapGenerated)
 		{
 			m_MapGen.FillMap(g_Config.m_SvMapGenerationSeed);
@@ -4597,10 +4640,169 @@ void CGameContext::OnInit(const void *pPersistentData)
 	// load map info from database
 	Score()->LoadMapInfo();
 
+	if(m_IsMineTeeSrv) // MineTee: create the bot players (animals, monsters, pets and bosses)
+	{
+		int CurID = 0;
+		for(int o = 0; o < NUM_BOTS_ANIMAL; o++, CurID++)
+			CreateBot(CurID, BOT_ANIMAL);
+		for(int o = 0; o < NUM_BOTS_MONSTER; o++, CurID++)
+			CreateBot(CurID, BOT_MONSTER);
+		for(int o = 0; o < NUM_BOTS_PET; o++, CurID++)
+			CreateBot(CurID, BOT_PET);
+		for(int o = 0; o < NUM_BOTS_BOSS; o++, CurID++)
+			CreateBot(CurID, BOT_BOSS);
+	}
+
 	// create all entities from the game layer
 	CreateAllEntities(true);
 
 	m_pAntibot->RoundStart(this);
+}
+
+// MineTee: create a bot player in the fixed bot slot range. Bots live in
+// [MAX_CLIENTS-MAX_BOTS, MAX_CLIENTS) and use the spectator team.
+void CGameContext::CreateBot(int ClientID, int BotType)
+{
+	const int BotClientID = MAX_CLIENTS - MAX_BOTS + ClientID;
+	if(!m_apPlayers[BotClientID])
+	{
+		m_apPlayers[BotClientID] = new(BotClientID) CPlayer(this, m_NextUniqueClientId, BotClientID, TEAM_SPECTATORS);
+		m_NextUniqueClientId += 1;
+		m_apPlayers[BotClientID]->SetBotType(BotType);
+		Server()->InitClientBot(BotClientID);
+	}
+}
+
+// MineTee: assign the name and skin of a bot based on its type
+void CGameContext::UpdateBotInfo(int ClientID)
+{
+	CPlayer *pPlayer = m_apPlayers[ClientID];
+	if(!pPlayer)
+		return;
+
+	char aNameSkin[64];
+	const int BotType = pPlayer->GetBotType();
+	const int BotSubType = pPlayer->GetBotSubType();
+
+	if(BotType == BOT_ANIMAL)
+	{
+		if(BotSubType == BOT_ANIMAL_COW)
+			str_copy(aNameSkin, "x_animal_teecow", sizeof(aNameSkin));
+		else if(BotSubType == BOT_ANIMAL_PIG)
+			str_copy(aNameSkin, "x_animal_teepig", sizeof(aNameSkin));
+		else if(BotSubType == BOT_ANIMAL_SHEEP)
+			str_copy(aNameSkin, "x_animal_teesheep", sizeof(aNameSkin));
+		else
+			str_copy(aNameSkin, "default", sizeof(aNameSkin));
+	}
+	else if(BotType == BOT_MONSTER)
+	{
+		if(BotSubType == BOT_MONSTER_SKELETEE)
+			str_copy(aNameSkin, "x_monster_skeletee", sizeof(aNameSkin));
+		else if(BotSubType == BOT_MONSTER_TEEPER)
+			str_copy(aNameSkin, "x_monster_teeper", sizeof(aNameSkin));
+		else if(BotSubType == BOT_MONSTER_ZOMBITEE)
+			str_copy(aNameSkin, "x_monster_zombitee", sizeof(aNameSkin));
+		else if(BotSubType == BOT_MONSTER_EYE)
+			str_copy(aNameSkin, "x_monster_eye", sizeof(aNameSkin));
+		else
+			str_copy(aNameSkin, "default", sizeof(aNameSkin));
+	}
+	else if(BotType == BOT_BOSS)
+	{
+		if(BotSubType == BOT_BOSS_DUNE)
+			str_copy(aNameSkin, "x_boss_dune", sizeof(aNameSkin));
+		else
+			str_copy(aNameSkin, "default", sizeof(aNameSkin));
+	}
+	else if(BotType == BOT_PET)
+	{
+		if(BotSubType == BOT_PET_DEFAULT)
+			str_copy(aNameSkin, "x_pet_default", sizeof(aNameSkin));
+		else if(BotSubType == BOT_PET_FIRE)
+			str_copy(aNameSkin, "x_pet_fire", sizeof(aNameSkin));
+		else if(BotSubType == BOT_PET_GHOST)
+			str_copy(aNameSkin, "x_pet_ghost", sizeof(aNameSkin));
+		else if(BotSubType == BOT_PET_GRIFFIN)
+			str_copy(aNameSkin, "x_pet_griffin", sizeof(aNameSkin));
+		else if(BotSubType == BOT_PET_ICE)
+			str_copy(aNameSkin, "x_pet_ice", sizeof(aNameSkin));
+		else if(BotSubType == BOT_PET_NOSEY)
+			str_copy(aNameSkin, "x_pet_nosey", sizeof(aNameSkin));
+		else if(BotSubType == BOT_PET_ONION)
+			str_copy(aNameSkin, "x_pet_onion", sizeof(aNameSkin));
+		else if(BotSubType == BOT_PET_PIG)
+			str_copy(aNameSkin, "x_pet_pig", sizeof(aNameSkin));
+		else
+			str_copy(aNameSkin, "default", sizeof(aNameSkin));
+	}
+	else
+		str_copy(aNameSkin, "default", sizeof(aNameSkin));
+
+	Server()->ResetBotInfo(ClientID, BotType, BotSubType);
+	CTeeInfo TeeInfo = pPlayer->TeeInfos();
+	str_copy(TeeInfo.m_aSkinName, aNameSkin);
+	TeeInfo.m_UseCustomColor = false;
+	pPlayer->SetTeeInfos(TeeInfo);
+}
+
+// MineTee: give the owner one of the free pet slots
+CPet *CGameContext::SpawnPet(CPlayer *pOwner, vec2 Pos)
+{
+	if(!pOwner || pOwner->GetPet())
+		return nullptr;
+
+	CPet *pPet = nullptr;
+	for(int i = 0; i < MAX_CLIENTS; i++)
+	{
+		CPlayer *pPlayer = m_apPlayers[i];
+		if(!pPlayer || pPlayer->GetBotType() != BOT_PET || pPlayer->GetCharacter())
+			continue;
+
+		pPet = new(pPlayer->GetCid()) CPet(&m_World);
+		pPlayer->SetBotType(BOT_PET);
+		pPlayer->SetBotSubType(BOT_PET_DEFAULT);
+		pPlayer->SetCharacter(pPet);
+		pPet->Spawn(pPlayer, Pos);
+		pOwner->SetPet(pPet);
+		UpdateBotInfo(pPlayer->GetCid());
+		break;
+	}
+
+	return pPet;
+}
+
+// MineTee: give one of the free boss slots to a new boss character
+CCharacter *CGameContext::SpawnBoss(vec2 Pos, int Type)
+{
+	for(int i = 0; i < MAX_CLIENTS; i++)
+	{
+		CPlayer *pPlayer = m_apPlayers[i];
+		if(!pPlayer || pPlayer->GetBotType() != BOT_BOSS || pPlayer->GetCharacter())
+			continue;
+
+		if(Type == BOT_BOSS_DUNE)
+		{
+			CBossDune *pBossDune = new(pPlayer->GetCid()) CBossDune(&m_World);
+			pPlayer->SetCharacter(pBossDune);
+			if(pBossDune->Spawn(pPlayer, Pos))
+			{
+				pBossDune->GiveItem(WEAPON_GUN, 255);
+				pBossDune->GiveItem(WEAPON_GRENADE, 255);
+				pBossDune->GiveItem(WEAPON_HAMMER_IRON, 255);
+				pBossDune->GiveItem(WEAPON_RIFLE, 255);
+				pBossDune->IncreaseHealth(200);
+				pBossDune->SetInventoryItem(0);
+			}
+		}
+
+		pPlayer->SetBotType(BOT_BOSS);
+		pPlayer->SetBotSubType(Type);
+		UpdateBotInfo(pPlayer->GetCid());
+		return pPlayer->GetCharacter();
+	}
+
+	return nullptr;
 }
 
 void CGameContext::CreateAllEntities(bool Initial)
@@ -4644,9 +4846,7 @@ void CGameContext::CreateAllEntities(bool Initial)
 					dbg_msg("game_layer", "found no player hooking tile");
 				}
 				else if(GameIndex >= ENTITY_OFFSET)
-				{
 					m_pController->OnEntity(GameIndex - ENTITY_OFFSET, x, y, LAYER_GAME, pTiles[Index].m_Flags, Initial);
-				}
 			}
 
 			if(pFront)

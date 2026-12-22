@@ -14,6 +14,7 @@
 #include <game/version.h> // MineTee: MINETEE_VERSION for the /info and welcome messages
 
 #include <game/server/entities/character.h>
+#include <game/server/entities/bots/pet.h> // MineTee: /pet command
 #include <game/server/entities/pickup.h>
 #include <game/server/gamecontext.h>
 #include <game/server/player.h>
@@ -23,6 +24,7 @@
 #include <game/block_manager.h>
 #include <game/layers.h>
 #include <game/mapitems.h>
+#include <game/server/mapgen.h> // MineTee: TUNNEL_LEVEL/PercOf for the bot spawn area
 
 #include <algorithm>
 #include <cstdlib>
@@ -44,6 +46,12 @@ static void ConMtPick(IConsole::IResult *pResult, void *pUserData)
 static void ConMtPos(IConsole::IResult *pResult, void *pUserData)
 {
 	static_cast<CGameControllerMineTee *>(pUserData)->MtPos();
+}
+
+// MineTee: temporary debug aid, runs the bot spawn search and reports why it fails
+static void ConMtBotDebug(IConsole::IResult *pResult, void *pUserData)
+{
+	static_cast<CGameControllerMineTee *>(pUserData)->MtBotDebug();
 }
 
 // MineTee: temporary debug aid - give an item to a player. "mt_give <cid> <id> <amount>"
@@ -104,6 +112,17 @@ static void ConMtTime(IConsole::IResult *pResult, void *pUserData)
 		TimeOfDay = atoi(pArg);
 	pSelf->SetTimeOfDay(TimeOfDay);
 }
+
+// MineTee - spawn a boss dune near the given player (debug aid, saved
+// worlds generated before boss tiles existed have no boss spawn tile).
+static void ConMtBoss(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameControllerMineTee *pSelf = static_cast<CGameControllerMineTee *>(pUserData);
+	int Cid = 0;
+	if(pResult->NumArguments() >= 1)
+		Cid = pResult->GetInteger(0);
+	pSelf->MtBoss(Cid);
+}
 //
 
 CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
@@ -113,10 +132,12 @@ CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
 	GameServer()->Console()->Register("mt_dump", "", CFGFLAG_SERVER, ConMtDump, this, "Dump the MineTee tile layer to a file (debug aid)");
 	GameServer()->Console()->Register("mt_pick", "", CFGFLAG_SERVER, ConMtPick, this, "List all pickup entities (debug aid)");
 	GameServer()->Console()->Register("mt_pos", "", CFGFLAG_SERVER, ConMtPos, this, "Print player positions and inventory (debug aid)");
+	GameServer()->Console()->Register("mt_botdebug", "", CFGFLAG_SERVER, ConMtBotDebug, this, "Test bot spawn generation and report failure reasons (debug aid)");
 	GameServer()->Console()->Register("mt_give", "i[cid] i[id] i[amount]", CFGFLAG_SERVER, ConMtGive, this, "Give an item to a player (debug aid)");
 	GameServer()->Console()->Register("mt_tp", "i[cid] i[x] i[y]", CFGFLAG_SERVER, ConMtTp, this, "Teleport a player to the given position (debug aid)");
 	GameServer()->Console()->Register("mt_kill", "i[cid]", CFGFLAG_SERVER, ConMtKill, this, "Kill a player (debug aid)");
 	GameServer()->Console()->Register("mt_time", "s[day|night|seconds]", CFGFLAG_SERVER, ConMtTime, this, "Set the day/night phase: day, night or seconds (0..299)");
+	GameServer()->Console()->Register("mt_boss", "?i[cid]", CFGFLAG_SERVER, ConMtBoss, this, "Spawn a boss dune near a player (debug aid)");
 
 	// MineTee
 	m_MapSpawn = vec2(0.0f, 0.0f);
@@ -247,6 +268,33 @@ void CGameControllerMineTee::MtGive(int Cid, int ItemId, int Amount)
 		log_info("minetee", "no alive player with cid %d", Cid);
 }
 
+void CGameControllerMineTee::MtBoss(int Cid)
+{
+	CCharacter *pChar = GameServer()->GetPlayerChar(Cid);
+	if(!pChar)
+	{
+		log_info("minetee", "mt_boss: no alive player with cid %d", Cid);
+		return;
+	}
+	CCharacter *pBoss = GameServer()->SpawnBoss(pChar->m_Pos + vec2(0.0f, -64.0f), BOT_BOSS_DUNE);
+	if(pBoss)
+		log_info("minetee", "mt_boss: spawned boss dune near cid %d", Cid);
+	else
+		log_info("minetee", "mt_boss: no free boss slot");
+}
+
+// MineTee: the map generator writes the boss spawn tile into the base game
+// layer; turning it into a live boss follows the original OnEntity handler.
+bool CGameControllerMineTee::OnEntity(int Index, int x, int y, int Layer, int Flags, bool Initial, int Number)
+{
+	if(Index == ENTITY_SPAWN_BOSS_DUNE)
+	{
+		GameServer()->SpawnBoss(vec2(x * 32.0f + 16.0f, y * 32.0f + 16.0f), BOT_BOSS_DUNE);
+		return true;
+	}
+	return IGameController::OnEntity(Index, x, y, Layer, Flags, Initial, Number);
+}
+
 void CGameControllerMineTee::MtPos()
 {
 	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
@@ -272,6 +320,39 @@ void CGameControllerMineTee::MtPos()
 		log_info("minetee", "player %d pos=%.1f,%.1f vel=%.1f,%.1f health=%d active=%d items: %s",
 			ClientId, Core.m_Pos.x, Core.m_Pos.y, Core.m_Vel.x, Core.m_Vel.y, pChar->Health(), pChar->GetActiveInventoryItem(), aBuf);
 	}
+}
+
+// MineTee: temporary debug aid, runs the bot spawn search and reports why it fails
+void CGameControllerMineTee::MtBotDebug()
+{
+	for(int Type = BOT_ANIMAL; Type <= BOT_MONSTER; Type++)
+	{
+		int aReasons[7] = {0};
+		for(int i = 0; i < 500; i++)
+		{
+			CSpawnEval Eval;
+			GenerateRandomSpawn(&Eval, Type);
+			aReasons[std::clamp(m_DebugSpawnFail, 0, 6)]++;
+		}
+		log_info("minetee", "botdebug type=%d: ok=%d noarea=%d outzone=%d pos=%d noise=%d entity=%d light=%d",
+			Type, aReasons[0], aReasons[1], aReasons[2], aReasons[3], aReasons[4], aReasons[5], aReasons[6]);
+	}
+	log_info("minetee", "botdebug: tilelights=%s day=%s",
+		GameServer()->Layers()->TileLights() ? "present" : "NULL", IsMineTeeDay() ? "yes" : "no");
+
+	// MineTee: count alive bots per type
+	int aAlive[4] = {0};
+	for(int i = 0; i < MAX_CLIENTS; i++)
+	{
+		CPlayer *pPlayer = GameServer()->m_apPlayers[i];
+		if(!pPlayer || !pPlayer->IsBot() || !pPlayer->GetCharacter())
+			continue;
+		aAlive[std::clamp(pPlayer->GetBotType(), 0, 3)]++;
+		const CCharacterCore &Core = *pPlayer->GetCharacter()->Core();
+		log_info("minetee", "botdebug bot %d type=%d subtype=%d pos=%.0f,%.0f health=%d",
+			i, pPlayer->GetBotType(), pPlayer->GetBotSubType(), Core.m_Pos.x, Core.m_Pos.y, pPlayer->GetCharacter()->Health()); // MineTee: debug
+	}
+	log_info("minetee", "botdebug alive: animals=%d monsters=%d pets=%d boss=%d", aAlive[0], aAlive[1], aAlive[2], aAlive[3]);
 }
 
 // MineTee: day/night check following the client light cycle (300 second
@@ -927,8 +1008,29 @@ void CGameControllerMineTee::GenerateMapSpawn()
 }
 
 // MineTee
-bool CGameControllerMineTee::CanSpawn(int Team, vec2 *pOutPos, int ClientId)
+bool CGameControllerMineTee::CanSpawn(int Team, vec2 *pOutPos, int ClientId, int BotType, int BotSubType)
 {
+	// MineTee: animals and monsters pick a random spawn around the players,
+	// this has to run before the bed/map spawn checks below
+	if(BotType != -1)
+	{
+		CSpawnEval Eval;
+
+		if((g_Config.m_SvMonsters == 0 && BotType == BOT_MONSTER) ||
+			(g_Config.m_SvAnimals == 0 && BotType == BOT_ANIMAL))
+			return false;
+
+		GenerateRandomSpawn(&Eval, BotType);
+
+		// eyes only spawn above the tunnel level
+		const int EyeSpawnLevel = PercOf(TUNNEL_LEVEL, GameServer()->Layers()->MineTeeLayer()->m_Height);
+		if(BotType == BOT_MONSTER && BotSubType == BOT_MONSTER_EYE && Eval.m_Pos.y < EyeSpawnLevel)
+			Eval.m_Got = false;
+
+		*pOutPos = Eval.m_Pos;
+		return Eval.m_Got;
+	}
+
 	// players that set a bed as home spawn there
 	if(ClientId >= 0 && ClientId < MAX_CLIENTS && m_aBedPos[ClientId] != vec2(0.0f, 0.0f))
 	{
@@ -944,7 +1046,184 @@ bool CGameControllerMineTee::CanSpawn(int Team, vec2 *pOutPos, int ClientId)
 		return true;
 	}
 
-	return IGameController::CanSpawn(Team, pOutPos, ClientId);
+	return IGameController::CanSpawn(Team, pOutPos, ClientId, BotType, BotSubType);
+}
+
+// MineTee: find a spawn position for an animal or a monster. Bots only spawn
+// inside (an enlarged) area around a human player, animals on the surface and
+// monsters anywhere. The position must be quiet (noise check), free of other
+// characters and have the right light level.
+void CGameControllerMineTee::GenerateRandomSpawn(CSpawnEval *pEval, int BotType)
+{
+	vec2 P;
+	m_DebugSpawnFail = 0; // MineTee: debug
+
+	for(int q = 0; q < g_Config.m_SvMaxClients; q++)
+	{
+		int StartX, StartY, EndX, EndY;
+		if(!GetPlayerArea(q, &StartX, &EndX, &StartY, &EndY)) // the bot only spawns inside the player area
+			continue;
+
+		// increase the area so bots can spawn outside the player vision
+		StartX = std::max(1, StartX - 10);
+		EndX = std::min(GameServer()->Collision()->GetWidth(), EndX + 10);
+		StartY = std::max(1, StartY - 10);
+		EndY = std::min(GameServer()->Collision()->GetHeight(), EndY + 10);
+
+		if(EndX <= 0 || EndY <= 0 ||
+			StartX >= GameServer()->Collision()->GetWidth() || StartY >= GameServer()->Collision()->GetHeight()) // totally out of the game zone
+		{
+			m_DebugSpawnFail = 2; // MineTee: debug
+			pEval->m_Got = false;
+			return;
+		}
+
+		if(BotType != BOT_ANIMAL) // enemies can spawn underground or outside
+		{
+			P = vec2(rand() % (EndX - StartX + 1) + StartX, rand() % (EndY - StartY + 1) + StartY);
+			P = vec2(P.x * 32.0f + 16.0f, P.y * 32.0f + 16.0f);
+
+			const int TileIndex = GameServer()->Collision()->GetMineTeeTileIndexAt(P);
+			if(GameServer()->Collision()->CheckPoint(P, true) || !GameServer()->Collision()->CheckPoint(vec2(P.x, P.y + 32.0f), true) || GameServer()->BlockManager()->IsFluid(TileIndex))
+			{
+				m_DebugSpawnFail = 3; // MineTee: debug
+				pEval->m_Got = false;
+				return;
+			}
+		}
+		else // animals only spawn on the outside
+		{
+			bool Found = false;
+
+			P = vec2(rand() % (EndX - StartX + 1) + StartX, 0);
+			P = vec2(P.x * 32.0f + 16.0f, 16.0f);
+			const int TotalH = GameServer()->Collision()->GetHeight() * 32;
+			for(int i = (int)P.y; i < TotalH - 32; i += 32)
+			{
+				const int TileIndex = GameServer()->Collision()->GetMineTeeTileIndexAt(vec2(P.x, (float)(i - 32)));
+				if(GameServer()->Collision()->CheckPoint(vec2(P.x, (float)i), true) && !GameServer()->BlockManager()->IsFluid(TileIndex))
+				{
+					P.y = (float)(i - 32);
+					Found = true;
+					break;
+				}
+			}
+
+			if(!Found)
+			{
+				m_DebugSpawnFail = 3; // MineTee: debug
+				pEval->m_Got = false;
+				return;
+			}
+		}
+
+		float S = EvaluateSpawnPos(pEval, P, -1);
+		if(!pEval->m_Got || pEval->m_Score > S)
+		{
+			pEval->m_Got = true;
+			pEval->m_Score = S;
+			P.y -= 8.0f; // be secure that not spawn stuck
+			pEval->m_Pos = P;
+		}
+
+		// check position
+		const float frequency = 64.0f / (float)GameServer()->Layers()->MineTeeLayer()->m_Width;
+		const ivec2 MapPos(ivec2(P.x / 32, P.y / 32));
+		const double noise = GameServer()->m_MapGen.GetNoise()->Noise((double)MapPos.x * frequency, (double)MapPos.y * frequency);
+		if(noise < 0.3)
+		{
+			pEval->m_Got = false;
+			m_DebugSpawnFail = 4; // MineTee: debug
+		}
+
+		if(pEval->m_Got)
+		{
+			// other bots/players near?
+			CEntity *aEnts[MAX_BOTS];
+			int Num = GameServer()->m_World.FindEntities(P, 1200.0f, aEnts, MAX_BOTS, CGameWorld::ENTTYPE_CHARACTER);
+			if(Num)
+			{
+				m_DebugSpawnFail = 5; // MineTee: debug
+				pEval->m_Got = false;
+				return;
+			}
+
+			// good light?
+			UpdateLayerLights(P);
+			CTile *pMTLTiles = GameServer()->Layers()->TileLights();
+			const int TileLightIndex = (int)(P.y / 32) * GameServer()->Layers()->MineTeeLights()->m_Width + (int)(P.x / 32);
+			if(TileLightIndex < 0 || TileLightIndex >= GameServer()->Layers()->MineTeeLights()->m_Width * GameServer()->Layers()->MineTeeLights()->m_Height)
+				pEval->m_Got = false;
+			else if(BotType == BOT_ANIMAL && pMTLTiles[TileLightIndex].m_Index != 0)
+				pEval->m_Got = false; // animals need daylight
+			else if(BotType != BOT_ANIMAL && pMTLTiles[TileLightIndex].m_Index != 202)
+				pEval->m_Got = false; // monsters need darkness
+			if(!pEval->m_Got)
+				m_DebugSpawnFail = 6; // MineTee: debug
+		}
+	}
+
+	if(pEval->m_Got)
+		m_DebugSpawnFail = 0; // MineTee: debug
+	else if(m_DebugSpawnFail == 0)
+		m_DebugSpawnFail = 1; // MineTee: debug: no player area found
+}
+
+// MineTee: chunk of tiles (24 tiles in each direction) around a world position
+void CGameControllerMineTee::GetPlayerArea(vec2 Pos, int *pStartX, int *pEndX, int *pStartY, int *pEndY)
+{
+	const int MapChunkSize = 24;
+	*pStartX = *pEndX = *pStartY = *pEndY = 0;
+	const ivec2 ClientMapPos(Pos.x / 32, Pos.y / 32);
+
+	*pStartX = std::max(ClientMapPos.x - MapChunkSize, 1);
+	*pEndX = std::min(ClientMapPos.x + MapChunkSize, GameServer()->Collision()->GetWidth() - 2);
+	*pStartY = std::max(ClientMapPos.y - MapChunkSize, 1);
+	*pEndY = std::min(ClientMapPos.y + MapChunkSize, GameServer()->Collision()->GetHeight() - 2);
+}
+
+// MineTee: recompute the light tiles around a position for the current day/night
+// phase, mirroring CMapLayers::UpdateMineTeeLights on the client.
+void CGameControllerMineTee::UpdateLayerLights(vec2 Pos)
+{
+	const bool IsDay = IsMineTeeDay();
+	const int DayNightDuration = 300;
+	int TimeOfDay = ((Server()->Tick() - m_RoundStartTick) / Server()->TickSpeed()) % DayNightDuration;
+	if(TimeOfDay < 0)
+		TimeOfDay += DayNightDuration;
+	const float Tt = (float)TimeOfDay / (float)DayNightDuration;
+
+	int LightLevel = 0;
+	if(IsDay)
+	{
+		// day, with a short dawn transition after the day starts
+		if(Tt < 0.01f)
+			LightLevel = 4;
+		else if(Tt < 0.02f)
+			LightLevel = 3;
+		else if(Tt < 0.03f)
+			LightLevel = 2;
+		else if(Tt < 0.04f)
+			LightLevel = 1;
+	}
+	else
+	{
+		// night, with a short dusk transition after the night starts
+		if(Tt < 0.51f)
+			LightLevel = 0;
+		else if(Tt < 0.52f)
+			LightLevel = 1;
+		else if(Tt < 0.53f)
+			LightLevel = 2;
+		else if(Tt < 0.54f)
+			LightLevel = 3;
+		else
+			LightLevel = 4;
+	}
+
+	int ScreenX0, ScreenY0, ScreenX1, ScreenY1;
+	GetPlayerArea(Pos, &ScreenX0, &ScreenX1, &ScreenY0, &ScreenY1);
+	GameServer()->Collision()->UpdateLayerLights((float)ScreenX0 * 32.0f, (float)ScreenY0 * 32.0f, (float)ScreenX1 * 32.0f, (float)ScreenY1 * 32.0f, LightLevel);
 }
 
 bool CGameControllerMineTee::CheckBlockPosition(ivec2 MapPos)
@@ -1686,6 +1965,55 @@ bool CGameControllerMineTee::OnChat(int ClientId, int Team, const char *pMsg)
 			NewCore.m_Vel = vec2(0.0f, 0.0f);
 			pChar->SetCore(NewCore);
 			log_info("minetee", "tp player %d to %f,%f", ClientId, Pos.x, Pos.y);
+		}
+		return false;
+	}
+
+	// MineTee: "/pet create|name|die|info" manages the player's pet
+	if(pCmd && str_comp_nocase(pCmd, "/pet") == 0)
+	{
+		char *pSub = strtok(nullptr, " \n\t");
+		if(!pSub)
+		{
+			GameServer()->SendChatTarget(ClientId, "--------------------------- --------- --------");
+			GameServer()->SendChatTarget(ClientId, "AVAILABLE PET COMMANDS");
+			GameServer()->SendChatTarget(ClientId, "======================================");
+			GameServer()->SendChatTarget(ClientId, " ");
+			GameServer()->SendChatTarget(ClientId, " - /pet create    > Create a new pet");
+			GameServer()->SendChatTarget(ClientId, " - /pet name <n>  > Change the pet name");
+			GameServer()->SendChatTarget(ClientId, " - /pet die       > Kill your pet");
+			GameServer()->SendChatTarget(ClientId, " - /pet info      > Know your pet");
+			return false;
+		}
+
+		if(str_comp_nocase(pSub, "create") == 0)
+		{
+			CCharacter *pChar = GameServer()->GetPlayerChar(ClientId);
+			if(pChar)
+			{
+				const vec2 SpawnPos = pChar->m_Pos - vec2(CPet::ms_PhysSize * 1.25f, CPet::ms_PhysSize * 1.25f);
+				if(GameServer()->SpawnPet(pChar->GetPlayer(), SpawnPos))
+					GameServer()->SendChatTarget(ClientId, "Pet Created!");
+			}
+		}
+		else if(str_comp_nocase(pSub, "name") == 0)
+		{
+			char *pName = strtok(nullptr, " \n\t");
+			CPlayer *pPlayer = GameServer()->m_apPlayers[ClientId];
+			if(pName && pPlayer && pPlayer->GetPet())
+				Server()->SetClientName(pPlayer->GetPet()->GetPlayer()->GetCid(), pName);
+		}
+		else if(str_comp_nocase(pSub, "die") == 0)
+		{
+			CPlayer *pPlayer = GameServer()->m_apPlayers[ClientId];
+			if(pPlayer && pPlayer->GetPet())
+				pPlayer->GetPet()->Die(ClientId, WEAPON_GAME);
+		}
+		else if(str_comp_nocase(pSub, "info") == 0)
+		{
+			GameServer()->SendChatTarget(ClientId, "--------------------------- --------- --------");
+			GameServer()->SendChatTarget(ClientId, "PET INFORMATION");
+			GameServer()->SendChatTarget(ClientId, "======================================");
 		}
 		return false;
 	}

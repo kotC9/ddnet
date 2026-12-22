@@ -1373,6 +1373,12 @@ void CCollision::InitMineTee(CBlockManager *pBlockManager)
 		if(m_pMineTeeTiles[i].m_MustBe0 == 0)
 			m_pMineTeeTiles[i].m_MustBe0 = pBlockInfo->m_Health;
 
+		// MineTee: entity tiles in the game layer (boss spawn points and other
+		// ENTITY_OFFSET+ tiles) must survive a world reload - the block mirror
+		// must not overwrite them.
+		if(m_pTiles[i].m_Index >= ENTITY_OFFSET)
+			continue;
+
 		// Mirror the block into the game layer exactly like CCollision::ModifTile
 		// does. Air and fluids must not become solid, otherwise reloading a saved
 		// world would fill all air with TILE_SOLID on the next save.

@@ -2,17 +2,23 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "player.h"
 
+#include "entities/bots/animal.h" // MineTee
 #include "entities/character.h"
+#include "entities/bots/monster.h" // MineTee
+#include "entities/bots/pet.h" // MineTee
 #include "gamecontext.h"
 #include "gamecontroller.h"
+#include "gamemodes/minetee.h" // MineTee
 #include "score.h"
 
 #include <base/dbg.h>
+#include <base/log.h>
 #include <base/mem.h>
 #include <base/str.h>
 #include <base/time.h>
 
 #include <engine/antibot.h>
+#include <engine/console.h>
 #include <engine/server.h>
 #include <engine/shared/config.h>
 #include <engine/shared/protocol.h>
@@ -33,6 +39,11 @@ CPlayer::CPlayer(CGameContext *pGameServer, uint32_t UniqueClientId, int ClientI
 	m_ClientId = ClientId;
 	dbg_assert(GameServer()->m_pController->IsValidTeam(Team), "Invalid Team: %d", Team);
 	m_Team = Team;
+	// MineTee: bots live in the fixed slot range [MAX_CLIENTS-MAX_BOTS, MAX_CLIENTS)
+	m_pPet = nullptr;
+	m_Bot = ClientId >= MAX_CLIENTS - MAX_BOTS;
+	m_BotType = -1;
+	m_BotSubType = -1;
 	m_NumInputs = 0;
 	Reset();
 	GameServer()->Antibot()->OnPlayerInit(m_ClientId);
@@ -44,6 +55,16 @@ CPlayer::~CPlayer()
 	delete m_pLastTarget;
 	delete m_pCharacter;
 	m_pCharacter = nullptr;
+	delete m_pPet; // MineTee
+	m_pPet = nullptr;
+}
+
+// MineTee
+void CPlayer::SetPet(CPet *pPet)
+{
+	m_pPet = pPet;
+	if(m_pPet)
+		m_pPet->SetOwner(this);
 }
 
 void CPlayer::Reset()
@@ -821,17 +842,45 @@ void CPlayer::TryRespawn()
 {
 	vec2 SpawnPos;
 
-	if(!GameServer()->m_pController->CanSpawn(m_Team, &SpawnPos, m_ClientId))
+	// MineTee: pass the bot type so the MineTee controller can pick a bot spawn
+	if(!GameServer()->m_pController->CanSpawn(m_Team, &SpawnPos, m_ClientId, m_BotType, m_BotSubType))
 		return;
 
 	m_WeakHookSpawn = false;
 	m_Spawning = false;
-	m_pCharacter = new(m_ClientId) CCharacter(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientId));
+
+	if(IsBot())
+	{
+		if(m_BotType == BOT_ANIMAL)
+		{
+			// animals only spawn during the day
+			if(!static_cast<CGameControllerMineTee *>(GameServer()->m_pController)->IsMineTeeDay())
+				return;
+			m_BotSubType = rand()%NUM_ANIMALS;
+		}
+		else if(m_BotType == BOT_MONSTER)
+			m_BotSubType = rand()%NUM_MONSTERS;
+		else
+			return;
+
+		GameServer()->UpdateBotInfo(m_ClientId);
+
+		if(m_BotType == BOT_MONSTER)
+			m_pCharacter = new(m_ClientId) CMonster(&GameServer()->m_World);
+		else
+			m_pCharacter = new(m_ClientId) CAnimal(&GameServer()->m_World);
+
+		log_info("minetee", "bot %d type=%d spawned at %.0f,%.0f", m_ClientId, m_BotType, SpawnPos.x, SpawnPos.y);
+	}
+	else
+	{
+		m_pCharacter = new(m_ClientId) CCharacter(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientId));
+	}
 	m_ViewPos = SpawnPos;
 	m_pCharacter->Spawn(this, SpawnPos);
 	GameServer()->CreatePlayerSpawn(SpawnPos, GameServer()->m_pController->GetMaskForPlayerWorldEvent(m_ClientId));
 
-	if(g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
+	if(!IsBot() && g_Config.m_SvTeam == SV_TEAM_FORCED_SOLO)
 		m_pCharacter->SetSolo(true);
 }
 

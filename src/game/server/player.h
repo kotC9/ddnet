@@ -18,9 +18,12 @@
 #include <memory>
 #include <optional>
 
+class CAnimal; // MineTee
 class CCharacter;
 class CGameContext;
 class IServer;
+class CPet; // MineTee
+class CMonster; // MineTee
 struct CVoteOptionServer;
 struct CNetObj_PlayerInput;
 struct CScorePlayerResult;
@@ -51,6 +54,16 @@ public:
 	CCharacter *ForceSpawn(vec2 Pos); // required for loading savegames
 	void SetTeam(int Team, bool DoChatMsg = true);
 	int GetTeam() const { return m_Team; }
+
+	// MineTee: non-human bot players
+	bool IsBot() const { return m_Bot; }
+	int GetBotType() const { return m_BotType; }
+	void SetBotType(int BotType) { m_BotType = BotType; }
+	int GetBotSubType() const { return m_BotSubType; }
+	void SetBotSubType(int BotSubType) { m_BotSubType = BotSubType; }
+	CPet *GetPet() const { return m_pPet; }
+	void SetPet(CPet *pPet);
+	//
 	int GetCid() const { return m_ClientId; }
 	uint32_t GetUniqueCid() const { return m_UniqueClientId; }
 	int GetClientVersion() const;
@@ -75,6 +88,7 @@ public:
 	void KillCharacter(int Weapon = WEAPON_GAME, bool SendKillMsg = true);
 	CCharacter *GetCharacter();
 	const CCharacter *GetCharacter() const;
+	void SetCharacter(CCharacter *pCharacter) { m_pCharacter = pCharacter; } // MineTee: used to attach bot characters
 
 	void SpectatePlayerName(const char *pName);
 
@@ -152,6 +166,12 @@ private:
 
 	const uint32_t m_UniqueClientId;
 	CCharacter *m_pCharacter;
+	// MineTee: non-human bot players
+	class CPet *m_pPet;
+	bool m_Bot;
+	int m_BotType;
+	int m_BotSubType;
+	//
 	int m_NumInputs;
 	CGameContext *m_pGameServer;
 

@@ -212,7 +212,7 @@ public:
 	virtual CFinishTime SnapMapBestTime(int SnappingClient) { return CFinishTime::Unset(); }
 
 	// spawn
-	virtual bool CanSpawn(int Team, vec2 *pOutPos, int ClientId);
+	virtual bool CanSpawn(int Team, vec2 *pOutPos, int ClientId, int BotType = -1, int BotSubType = -1); // MineTee: bot spawn types
 
 	virtual void DoTeamChange(class CPlayer *pPlayer, int Team, bool DoChatMsg);
 

@@ -38,6 +38,12 @@ void CMapGen::Init(CLayers *pLayers, CCollision *pCollision, CBlockManager *pBlo
 	m_pBlockManager = pBlockManager;
 }
 
+void CMapGen::InitNoise(int Seed)
+{
+	delete m_pNoise;
+	m_pNoise = new CPerlinOctave(7, (uint32_t)Seed);
+}
+
 void CMapGen::FillMap(int Seed)
 {
 	if(!m_pLayers->MineTeeLayer())
@@ -45,8 +51,7 @@ void CMapGen::FillMap(int Seed)
 
 	dbg_msg("mapgen", "started map generation with seed=%d", Seed);
 
-	delete m_pNoise;
-	m_pNoise = new CPerlinOctave(7, (uint32_t)Seed);
+	InitNoise(Seed);
 
 	int64_t ProcessTime = 0;
 	int64_t TotalTime = time_get();
@@ -537,8 +542,6 @@ void CMapGen::GenerateBossZones()
 {
 	const int BossLevel = PercOf(BOSS_LEVEL, m_pLayers->MineTeeLayer()->m_Height);
 
-	// TODO: MineTee: boss entities are out of scope, only the spawn
-	// structures are generated for now.
 	constexpr int NumBosses = 1;
 	for(int i = 0; i < NumBosses; i++)
 	{
@@ -546,8 +549,12 @@ void CMapGen::GenerateBossZones()
 		SpawnPos.x = m_pNoise->Perlin()->GetURandom(1, m_pLayers->MineTeeLayer()->m_Width - 1);
 		SpawnPos.y = m_pNoise->Perlin()->GetURandom(BossLevel, m_pLayers->MineTeeLayer()->m_Height - 1);
 
-		if(i == 0)
+		if(i == BOT_BOSS_DUNE)
 			CreateStructure(STRUCTURE_SPAWN_BOSS_DUNE, SpawnPos);
+
+		// MineTee: write the boss spawn tile into the base game layer, the
+		// entity scan turns it into a live boss via OnEntity.
+		ModifTile(SpawnPos, m_pLayers->GetGameLayerIndex(), ENTITY_OFFSET + ENTITY_SPAWN_BOSS_DUNE + i);
 	}
 }
 

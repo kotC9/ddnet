@@ -86,12 +86,12 @@ public:
 	void ResetInput();
 	void FireWeapon();
 
-	void Die(int Killer, int Weapon, bool SendKillMsg = true);
-	bool TakeDamage(vec2 Force, int Dmg, int From, int Weapon);
+	virtual void Die(int Killer, int Weapon, bool SendKillMsg = true); // MineTee: virtual so bot characters can override it
+	virtual bool TakeDamage(vec2 Force, int Dmg, int From, int Weapon); // MineTee: virtual so bot characters can override it
 	void SendDeathMessageIfNotInLockedTeam(int Killer, int Weapon, int ModeSpecial);
 	void CancelSwapRequests();
 
-	bool Spawn(class CPlayer *pPlayer, vec2 Pos);
+	virtual bool Spawn(class CPlayer *pPlayer, vec2 Pos); // MineTee: virtual so bot characters can override it
 	bool Remove();
 
 	bool IncreaseHealth(int Amount);
@@ -126,6 +126,13 @@ public:
 private:
 	// player controlling this character
 	class CPlayer *m_pPlayer;
+
+	// MineTee: bot characters need access to the private character state
+	friend class CAnimal;
+	friend class CMonster;
+	friend class CPet;
+	friend class CBossDune;
+	//
 
 	bool m_Alive;
 	bool m_Paused;

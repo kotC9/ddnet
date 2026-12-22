@@ -302,6 +302,17 @@ void CCharacter::SetTelegunLaser(bool Active)
 
 bool CCharacter::IsGrounded()
 {
+	// MineTee: the ground consists of MineTee blocks, which the ddnet tile
+	// restrictions don't see, so check the block layer like the original did.
+	if(Collision()->HasMineTeeLayer())
+	{
+		if(Collision()->CheckPoint(m_Pos.x + GetProximityRadius() / 2, m_Pos.y + GetProximityRadius() / 2 + 5))
+			return true;
+		if(Collision()->CheckPoint(m_Pos.x - GetProximityRadius() / 2, m_Pos.y + GetProximityRadius() / 2 + 5))
+			return true;
+		return false;
+	}
+
 	if(Collision()->IsOnGround(m_Pos, GetProximityRadius()))
 		return true;
 
@@ -1691,7 +1702,7 @@ void CCharacter::TickDeferred()
 			m_TriggeredEvents7 |= protocol7::COREEVENTFLAG_HOOK_HIT_NOHOOK;
 	}
 
-	if(m_pPlayer->GetTeam() == TEAM_SPECTATORS)
+	if(m_pPlayer->GetTeam() == TEAM_SPECTATORS && !m_pPlayer->IsBot()) // MineTee: bots keep their physics position
 	{
 		m_Pos.x = m_Input.m_TargetX;
 		m_Pos.y = m_Input.m_TargetY;

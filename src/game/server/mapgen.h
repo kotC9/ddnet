@@ -100,6 +100,7 @@ public:
 	void FillMap(int Seed);
 	void Init(CLayers *pLayers, CCollision *pCollision, CBlockManager *pBlockManager);
 	CPerlinOctave *GetNoise() { return m_pNoise; }
+	void InitNoise(int Seed); // MineTee: create the noise generator without regenerating the map
 };
 
 inline int PercOf(int Prc, int Total) { return Prc * Total * 0.01f; }

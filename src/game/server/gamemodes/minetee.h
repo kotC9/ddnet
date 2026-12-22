@@ -91,13 +91,14 @@ public:
 	~CGameControllerMineTee();
 
 	// MineTee
-	virtual bool CanSpawn(int Team, vec2 *pOutPos, int ClientId) override;
+	virtual bool CanSpawn(int Team, vec2 *pOutPos, int ClientId, int BotType = -1, int BotSubType = -1) override; // MineTee: bot spawn types
 	virtual bool CheckBlockPosition(ivec2 MapPos) override;
 	virtual bool OnFunctionalBlock(int BlockID, ivec2 TilePos) override;
 	virtual void OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID, int BlockFlags, int Reserved) override;
 	virtual void OnPlayerDestroyBlock(int ClientID, ivec2 TilePos) override;
 	virtual bool TakeBlockDamage(vec2 WorldPos, int WeaponItemID, int Dmg, int Owner) override;
 	virtual void OnClientActiveBlock(int ClientID) override;
+	virtual bool OnEntity(int Index, int x, int y, int Layer, int Flags, bool Initial, int Number = 0) override; // MineTee: boss spawn tile
 	virtual void OnClientMoveCell(int ClientID, int From, int To, unsigned char Qty) override;
 	virtual void SendCellsData(int ClientID, int CellsType) override;
 	virtual bool OnChat(int ClientId, int Team, const char *pMsg) override;
@@ -106,12 +107,16 @@ public:
 	virtual void Tick() override;
 	void MtDump(); // MineTee: temporary debug aid, dumps the tile layer to a file
 	void MtPick(); // MineTee: temporary debug aid, lists all pickup entities
+	void MtBotDebug(); // MineTee: temporary debug aid, tests bot spawn generation
+	int m_DebugSpawnFail; // MineTee: failure reason of the last GenerateRandomSpawn call
 	void MtPos(); // MineTee: temporary debug aid, prints player positions and inventory state
 	void MtTp(int Cid, int X, int Y); // MineTee: temporary debug aid, teleports a player
 	void MtKill(int Cid); // MineTee: temporary debug aid, kills a player
 	void MtGive(int Cid, int ItemId, int Amount); // MineTee: temporary debug aid, gives an item
+	void MtBoss(int Cid); // MineTee: temporary debug aid, spawns a boss at a player's position
 	void SetTimeOfDay(int Seconds); // MineTee: sets the day/night phase (mt_time command)
 	void GenerateMapSpawn(); // MineTee: find a safe spawn position in the generated world
+	bool IsMineTeeDay() const; // MineTee: day/night check following the client light cycle
 	//
 
 private:
@@ -133,8 +138,10 @@ private:
 	int m_TimeDestruction;
 	int m_TimeWear;
 	int m_TimeCook;
-	bool IsMineTeeDay() const; // MineTee: day/night check following the client light cycle
 	bool GetPlayerArea(int ClientID, int *pStartX, int *pEndX, int *pStartY, int *pEndY);
+	void GetPlayerArea(vec2 Pos, int *pStartX, int *pEndX, int *pStartY, int *pEndY); // MineTee: chunk around a world position
+	void UpdateLayerLights(vec2 Pos); // MineTee: refresh the server light tiles around a position
+	void GenerateRandomSpawn(CSpawnEval *pEval, int BotType); // MineTee: find a spawn position for animals/monsters
 	void EnvirionmentTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
 	void DestructionTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
 	void VegetationTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);

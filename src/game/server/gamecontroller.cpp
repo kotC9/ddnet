@@ -165,7 +165,7 @@ void IGameController::EvaluateSpawnType(CSpawnEval *pEval, ESpawnType SpawnType,
 	}
 }
 
-bool IGameController::CanSpawn(int Team, vec2 *pOutPos, int ClientId)
+bool IGameController::CanSpawn(int Team, vec2 *pOutPos, int ClientId, int BotType, int BotSubType)
 {
 	// spectators can't spawn
 	if(Team == TEAM_SPECTATORS)

@@ -128,6 +128,7 @@ class CGameContext : public IGameServer
 	CCollision m_Collision;
 	CBlockManager m_BlockManager; // MineTee
 	CMapGen m_MapGen; // MineTee
+	friend class CGameControllerMineTee; // MineTee: bot spawn search uses m_MapGen
 	protocol7::CNetObjHandler m_NetObjHandler7;
 	CNetObjHandler m_NetObjHandler;
 	CTuningParams m_aTuningList[TuneZone::NUM];
@@ -254,6 +255,7 @@ public:
 	// helper functions
 	CCharacter *GetPlayerChar(int ClientId);
 	const CCharacter *GetPlayerChar(int ClientId) const;
+	int IntersectCharacter(vec2 OrgPos, vec2 NewPos, vec2 *pNewPos2 = nullptr, int ownID = -1); // MineTee: used by bot AI
 	const CPlayer *FindPlayerByName(const char *pName) const;
 	// Returns `nullptr` if no player is found.
 	CPlayer *FindPlayerByName(const char *pName);
@@ -284,6 +286,11 @@ public:
 
 	void CreateAllEntities(bool Initial);
 	CPlayer *CreatePlayer(int ClientId, int StartTeam, bool Afk, int LastWhisperTo);
+	// MineTee: non-human bot players (animals, monsters, pets, bosses)
+	void CreateBot(int ClientID, int BotType);
+	void UpdateBotInfo(int ClientID);
+	class CPet *SpawnPet(CPlayer *pOwner, vec2 Pos);
+	class CCharacter *SpawnBoss(vec2 Pos, int Type);
 
 	char m_aDeleteTempfile[128];
 	void DeleteTempfile();
@@ -304,7 +311,7 @@ public:
 
 	// helper functions
 	void CreateDamageInd(vec2 Pos, float AngleMod, int Amount, CClientMask Mask = CClientMask().set());
-	void CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamage, int ActivatedTeam, CClientMask Mask = CClientMask().set());
+	void CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamage, int ActivatedTeam, CClientMask Mask = CClientMask().set(), int NotThis = -1); // MineTee: NotThis excludes a character from the blast
 	void CreateHammerHit(vec2 Pos, CClientMask Mask = CClientMask().set());
 	void CreatePlayerSpawn(vec2 Pos, CClientMask Mask = CClientMask().set());
 	void CreateDeath(vec2 Pos, int ClientId, CClientMask Mask = CClientMask().set());

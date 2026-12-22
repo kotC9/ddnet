@@ -158,6 +158,7 @@ public:
 	void RegenerateSkip(CTile *pTiles, int Width, int Height, ivec2 Pos, bool Delete);
 	int GetMineTeeTileIndexAt(vec2 Pos) const;
 	CTile *GetMineTeeTileAt(vec2 Pos) const;
+	bool HasMineTeeLayer() const { return m_pMineTeeTiles != 0; } // MineTee
 	void UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX1, float ScreenY1, int DarknessLevel);
 
 	//

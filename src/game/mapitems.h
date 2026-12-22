@@ -112,6 +112,10 @@ enum
 
 	// Doors
 	ENTITY_DOOR = 49,
+
+	// MineTee
+	ENTITY_SPAWN_BOSS_DUNE = 50, // MineTee: free id, ddnet entities use 0..49
+
 	// End Of Lower Tiles
 
 	ENTITY_OFFSET = 255 - 16 * 4,

@@ -3151,6 +3151,14 @@ if(SERVER)
     # tidy-alphabetical-start
     ddracechat.cpp
     ddracecommands.cpp
+    entities/bots/animal.cpp
+    entities/bots/animal.h
+    entities/bots/bossdune.cpp
+    entities/bots/bossdune.h
+    entities/bots/monster.cpp
+    entities/bots/monster.h
+    entities/bots/pet.cpp
+    entities/bots/pet.h
     entities/character.cpp
     entities/character.h
     entities/door.cpp
