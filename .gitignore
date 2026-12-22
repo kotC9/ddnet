@@ -157,3 +157,6 @@ tags
 *.vcxproj
 *.zip
 # tidy-alphabetical-end
+
+# miniclient map cache artifact
+miniclient_map_*.map
