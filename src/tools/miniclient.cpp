@@ -658,7 +658,9 @@ private:
 			ProcessSnapshot(Msg, pUnpacker);
 			break;
 		case NETMSG_INPUTTIMING:
-			// ignore
+		case NETMSG_RCON_CMD_ADD:
+		case NETMSG_RCON_CMD_REM:
+			// ignore (rcon command list for autocomplete)
 			break;
 		default:
 			log_warn(TOOL_NAME, "unhandled sys message %d (%s)", Msg, Msg >= OFFSET_UUID ? g_UuidManager.GetName(Msg) : "?");
