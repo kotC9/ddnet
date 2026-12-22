@@ -663,6 +663,12 @@ private:
 			// ignore (rcon command list for autocomplete)
 			break;
 		default:
+			if(Msg >= OFFSET_UUID)
+			{
+				const char *pName = g_UuidManager.GetName(Msg);
+				if(pName && (str_startswith(pName, "rcon-cmd") || str_startswith(pName, "sv-vote")))
+					break; // rcon command list / vote uuid messages, not useful
+			}
 			log_warn(TOOL_NAME, "unhandled sys message %d (%s)", Msg, Msg >= OFFSET_UUID ? g_UuidManager.GetName(Msg) : "?");
 			break;
 		}
@@ -763,9 +769,20 @@ private:
 		}
 		case NETMSGTYPE_SV_TUNEPARAMS:
 		case NETMSGTYPE_SV_VOTECLEAROPTIONS:
-			// ignore
+		case NETMSGTYPE_SV_VOTEOPTIONLISTADD:
+		case NETMSGTYPE_SV_VOTEOPTIONADD:
+		case NETMSGTYPE_SV_VOTEOPTIONREMOVE:
+		case NETMSGTYPE_SV_VOTESET:
+		case NETMSGTYPE_SV_VOTESTATUS:
+			// ignore (ddnet vote system, not useful for the miniclient)
 			break;
 		default:
+			if(Msg >= OFFSET_UUID)
+			{
+				const char *pName = g_UuidManager.GetName(Msg);
+				if(pName && str_startswith(pName, "sv-vote"))
+					break; // uuid vote messages, also not useful
+			}
 			log_warn(TOOL_NAME, "unhandled game message %d (%s)", Msg, Msg >= OFFSET_UUID ? g_UuidManager.GetName(Msg) : "?");
 			break;
 		}
