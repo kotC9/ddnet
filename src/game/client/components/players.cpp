@@ -1023,6 +1023,43 @@ void CPlayers::RenderPlayer(
 			Graphics()->QuadsSetRotation(0);
 		}
 	}
+
+	// MineTee: clear the darkness around a player that holds a torch, like
+	// the original MineTee client does in CPlayers::RenderPlayer. The
+	// mt-light tiles are rendered over the players by the foreground layer
+	// pass, so a torch carves a lit hole into the darkness overlay.
+	if(pPlayerChar->m_Weapon - NUM_WEAPONS == CBlockManager::TORCH)
+	{
+		CLayers *pLayers = GameClient()->Layers();
+		if(pLayers && pLayers->TileLights())
+		{
+			CTile *pLightsTemp = pLayers->TileLights();
+			const int aDarkness[5] = {0, 154, 170, 186, 202};
+			const int LightSize = 10;
+			const int w = pLayers->MineTeeLights()->m_Width;
+			const int h = pLayers->MineTeeLights()->m_Height;
+			int mx = std::clamp(static_cast<int>(Position.x / 32), 0, w - 1);
+			int my = std::clamp(static_cast<int>(Position.y / 32), 0, h - 1);
+			int c = mx + my * w;
+
+			for(int e = 0; e <= LightSize; e++)
+			{
+				int index = 4 - (e * 4) / LightSize;
+				for(int i = (LightSize - e) / 2; i >= -((LightSize - e) / 2); i--)
+				{
+					for(int o = -((LightSize - e) / 2); o <= (LightSize - e) / 2; o++)
+					{
+						int tc = std::clamp(mx + o, 0, w - 1) + std::clamp(my - i, 0, h - 1) * w;
+						if(aDarkness[index] < pLightsTemp[tc].m_Index)
+							pLightsTemp[tc].m_Index = aDarkness[index];
+					}
+				}
+			}
+
+			pLightsTemp[c].m_Index = 0;
+		}
+	}
+	//
 }
 
 inline bool CPlayers::IsPlayerInfoAvailable(int ClientId) const

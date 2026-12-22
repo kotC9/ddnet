@@ -75,6 +75,10 @@ public:
 
 	bool IsVisibleInClipRegion(const std::optional<CClipRegion> &ClipRegion) const;
 	int GetGroup() const { return m_GroupId; }
+	// MineTee: the tilemap data index of the layer, used to select individual
+	// layers for the split MineTee foreground render. -1 for non-tile layers.
+	virtual int GetDataIndex() const { return -1; }
+	//
 
 protected:
 	int m_GroupId;
@@ -125,7 +129,7 @@ public:
 	void Init() override;
 	void OnInit(IGraphics *pGraphics, ITextRender *pTextRender, CRenderMap *pRenderMap, std::shared_ptr<CEnvelopeManager> &pEnvelopeManager, IMap *pMap, IMapImages *pMapImages, std::optional<FCallbackLayerInit> &CallbackLayerInitOptional, bool TileAndQuadBuffering) override;
 
-	virtual int GetDataIndex() const;
+	int GetDataIndex() const override;
 	bool IsValid() const override;
 	void Unload() override;
 

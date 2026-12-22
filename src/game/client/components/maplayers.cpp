@@ -78,16 +78,38 @@ void CMapLayers::OnRender()
 	m_Params.m_DebugRenderClusterClips = g_Config.m_DbgRenderClusterClips;
 	m_Params.m_DebugRenderTileClips = g_Config.m_DbgRenderTileClips;
 
-	m_MapRenderer.Render(m_Params);
-
-	// MineTee: update the tile lighting (mt-light layer) for the current view
-	// and draw the damage cracks over damaged blocks
-	if(m_pLayers && m_pLayers->MineTeeLayer())
+	// MineTee: render the foreground in two parts, so that the damage cracks
+	// and the animated fluid overlays are drawn over the blocks but under the
+	// mt-light darkness layer, like in the original MineTee where both overlays
+	// are part of the mt-break layer render.
+	if(m_pLayers && m_pLayers->MineTeeLayer() && m_Type == ERenderType::RENDERTYPE_FOREGROUND)
 	{
-		UpdateMineTeeLights();
-		RenderMineTeeDamage();
-		RenderMineTeeFluids();
+		CMapItemLayerTilemap *pLights = m_pLayers->MineTeeLights();
+		if(pLights)
+		{
+			m_MapRenderer.Render(m_Params, pLights->m_Data, false);
+			RenderMineTeeDamage();
+			RenderMineTeeFluids();
+			m_MapRenderer.Render(m_Params, pLights->m_Data, true);
+		}
+		else
+		{
+			m_MapRenderer.Render(m_Params);
+			RenderMineTeeDamage();
+			RenderMineTeeFluids();
+		}
 	}
+	else
+	{
+		m_MapRenderer.Render(m_Params);
+	}
+
+	// MineTee: update the tile lighting (mt-light layer) for the current view.
+	// The update is guarded to run once per game tick, so it runs in the
+	// background pass - before the players carve the torch light holes into
+	// the buffer - and is skipped in the foreground pass.
+	if(m_pLayers && m_pLayers->MineTeeLayer())
+		UpdateMineTeeLights();
 	//
 }
 

@@ -16,7 +16,12 @@ public:
 
 	void Clear();
 	void Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImages, const IEnvelopeEval *pEnvelopeEval, std::optional<FCallbackMapRendererInit> CallbackMapRendererInitOptional, bool TileAndQuadBuffering);
-	void Render(const CRenderLayerParams &Params);
+	// MineTee: DataIndexFilter >= 0 restricts rendering to (or, with
+	// OnlyMatching false, excludes) the tile layer whose tilemap data index
+	// matches, so the MineTee damage/fluid overlays can be drawn between the
+	// block layers and the mt-light darkness layer.
+	void Render(const CRenderLayerParams &Params, int DataIndexFilter = -1, bool OnlyMatching = false);
+	//
 
 private:
 	int GetLayerType(const CMapItemLayer *pLayer) const;

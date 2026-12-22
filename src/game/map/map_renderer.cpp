@@ -54,22 +54,28 @@ void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImag
 
 			// MineTee: the game layer only mirrors the blocks for the vanilla
 			// collision code; the visible blocks are rendered from the mt-break
-			// layer (like in the original MineTee, which never drew the game layer).
-			// The visible layer must stay in the background pass so that the
-			// players are drawn in front of the blocks.
+			// layer (like in the original MineTee, which never drew the game
+			// layer). The background pass stops at the game layer and the
+			// mt-break layer is rendered in the foreground pass over the
+			// players, like in the original MineTee (a buried player is hidden
+			// under the blocks and the mt-light darkness).
 			const bool MineTeeLayer = pLayers->MineTeeLayer() && pLayer->m_Type == LAYERTYPE_TILES && (CMapItemLayerTilemap *)pLayer == pLayers->MineTeeLayer();
+			// MineTee: the mt-light layer's tile data is rewritten every tick
+			// (day/night darkness, torch lights), so it must render unbuffered
+			// as well, otherwise the buffer keeps a stale snapshot.
+			const bool MineTeeLightLayer = pLayers->MineTeeLights() && pLayer->m_Type == LAYERTYPE_TILES && (CMapItemLayerTilemap *)pLayer == pLayers->MineTeeLights();
 			if(LayerType == LAYER_GAME && pLayers->MineTeeLayer())
 				continue;
 			//
 
 			if(Type == ERenderType::RENDERTYPE_BACKGROUND_FORCE || Type == ERenderType::RENDERTYPE_BACKGROUND)
 			{
-				if(PassedGameLayer && !MineTeeLayer)
+				if(PassedGameLayer)
 					return;
 			}
 			else if(Type == ERenderType::RENDERTYPE_FOREGROUND)
 			{
-				if(!PassedGameLayer || MineTeeLayer)
+				if(!PassedGameLayer)
 					continue;
 			}
 
@@ -153,9 +159,10 @@ void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImag
 			{
 				// MineTee: render the block layer without tile buffering, because
 				// runtime tile modifications (mined/placed blocks) update the map
-				// data directly and the buffered geometry is never rebuilt
+				// data directly and the buffered geometry is never rebuilt. The
+				// mt-light layer is dynamic for the same reason.
 				bool LayerTileAndQuadBuffering = TileAndQuadBuffering;
-				if(MineTeeLayer)
+				if(MineTeeLayer || MineTeeLightLayer)
 					LayerTileAndQuadBuffering = false;
 				//
 
@@ -174,7 +181,7 @@ void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImag
 	}
 }
 
-void CMapRenderer::Render(const CRenderLayerParams &Params)
+void CMapRenderer::Render(const CRenderLayerParams &Params, int DataIndexFilter, bool OnlyMatching)
 {
 	CScreenRect ScreenRect = Graphics()->GetScreen();
 
@@ -187,8 +194,21 @@ void CMapRenderer::Render(const CRenderLayerParams &Params)
 		if(!DoRenderGroup)
 			continue;
 
-		if(pRenderLayer->DoRender(Params))
-			pRenderLayer->Render(Params);
+		if(!pRenderLayer->DoRender(Params))
+			continue;
+
+		// MineTee: optionally render only the tile layer with the given data
+		// index, or all tile layers except it (group objects are never filtered,
+		// they only set up the group clip and parallax screen).
+		if(DataIndexFilter >= 0 && !pRenderLayer->IsGroup())
+		{
+			const bool Match = pRenderLayer->GetDataIndex() == DataIndexFilter;
+			if(Match != OnlyMatching)
+				continue;
+		}
+		//
+
+		pRenderLayer->Render(Params);
 	}
 
 	// Reset clip from last group
