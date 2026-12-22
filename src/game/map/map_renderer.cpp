@@ -64,6 +64,11 @@ void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImag
 			// (day/night darkness, torch lights), so it must render unbuffered
 			// as well, otherwise the buffer keeps a stale snapshot.
 			const bool MineTeeLightLayer = pLayers->MineTeeLights() && pLayer->m_Type == LAYERTYPE_TILES && (CMapItemLayerTilemap *)pLayer == pLayers->MineTeeLights();
+			// MineTee: the background layer is rendered darkened (0.35), like in
+			// the original MineTee client, so it stays distinguishable from the
+			// foreground blocks.
+			const bool MineTeeBGLayer = pLayers->MineTeeBGLayer() && pLayer->m_Type == LAYERTYPE_TILES && (CMapItemLayerTilemap *)pLayer == pLayers->MineTeeBGLayer();
+			//
 			if(LayerType == LAYER_GAME && pLayers->MineTeeLayer())
 				continue;
 			//
@@ -164,6 +169,11 @@ void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImag
 				bool LayerTileAndQuadBuffering = TileAndQuadBuffering;
 				if(MineTeeLayer || MineTeeLightLayer)
 					LayerTileAndQuadBuffering = false;
+				//
+
+				// MineTee: darken the background layer like the original client.
+				if(MineTeeBGLayer)
+					static_cast<CRenderLayerTile *>(pRenderLayer.get())->SetColorRGB(0.35f, 0.35f, 0.35f);
 				//
 
 				pRenderLayer->OnInit(Graphics(), TextRender(), RenderMap(), pEnvelopeManager, pLayers->Map(), pMapImages, CallbackLayerInitOptional, LayerTileAndQuadBuffering);

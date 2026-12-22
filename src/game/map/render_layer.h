@@ -132,6 +132,16 @@ public:
 	int GetDataIndex() const override;
 	bool IsValid() const override;
 	void Unload() override;
+	// MineTee: the original MineTee client renders the background layer (mt-bg)
+	// darkened with SetColor(0.35, 0.35, 0.35) so it doesn't blend into the
+	// foreground blocks.
+	void SetColorRGB(float R, float G, float B)
+	{
+		m_Color.r = R;
+		m_Color.g = G;
+		m_Color.b = B;
+	}
+	//
 
 protected:
 	virtual void *GetRawData() const;
