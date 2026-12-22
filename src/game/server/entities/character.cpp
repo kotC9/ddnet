@@ -732,7 +732,12 @@ void CCharacter::HandleWeapons()
 	}
 
 	// fire Weapon, if wanted
-	FireWeapon();
+	// MineTee: firing and block placement are handled in OnDirectInput, like
+	// the original. Calling FireWeapon here as well made non-fullauto weapons
+	// (the gun) fire twice per click and mined blocks while painting.
+	if(!GameServer()->IsMineTeeSrv())
+		FireWeapon();
+	//
 }
 
 // MineTee
