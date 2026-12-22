@@ -382,6 +382,11 @@ public:
 	virtual bool IsSixup(int ClientId) const = 0;
 	virtual int GetMaxClients(int ClientId) const = 0;
 	virtual bool ClientSupportsServerMaxClients(int ClientId) const = 0;
+
+	// MineTee: non-human bot clients (animals, monsters, pets, bosses)
+	virtual void ResetBotInfo(int ClientId, int BotType, int BotSubType) = 0;
+	virtual void InitClientBot(int ClientId) = 0;
+	//
 };
 
 class IGameServer : public IInterface

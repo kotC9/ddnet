@@ -528,6 +528,34 @@ void CServer::SetClientFlags(int ClientId, int Flags)
 	m_aClients[ClientId].m_Flags = Flags;
 }
 
+// MineTee: non-human bot clients
+void CServer::InitClientBot(int ClientId)
+{
+	// bots live in the fixed client id range [MAX_CLIENTS-MAX_BOTS, MAX_CLIENTS)
+	if(ClientId < MAX_CLIENTS - MAX_BOTS || ClientId >= MAX_CLIENTS)
+		return;
+
+	m_aClients[ClientId].m_State = CClient::STATE_INGAME;
+}
+
+void CServer::ResetBotInfo(int ClientId, int BotType, int BotSubType)
+{
+	if(ClientId < 0 || ClientId >= MAX_CLIENTS)
+		return;
+
+	CClient &Client = m_aClients[ClientId];
+	if(BotType == BOT_BOSS && BotSubType == BOT_BOSS_DUNE)
+		str_copy(Client.m_aName, "DUNE BOSS", sizeof(Client.m_aName));
+	else
+		str_copy(Client.m_aName, "", sizeof(Client.m_aName));
+
+	str_copy(Client.m_aClan, "BOTijo", sizeof(Client.m_aClan));
+	Client.m_Country = 724;
+	Client.m_Score = 0;
+	Client.m_State = CClient::STATE_INGAME;
+}
+//
+
 void CServer::Kick(int ClientId, const char *pReason)
 {
 	if(ClientId < 0 || ClientId >= MAX_CLIENTS || m_aClients[ClientId].m_State == CClient::STATE_EMPTY)
@@ -3437,7 +3465,7 @@ int CServer::Run()
 	BindAddr.type = Config()->m_SvIpv4Only ? (NETTYPE_IPV4 | NETTYPE_WEBSOCKET_IPV4) : NETTYPE_ALL;
 
 	int Port = Config()->m_SvPort;
-	for(BindAddr.port = Port != 0 ? Port : 8303; !m_NetServer.Open(BindAddr, &m_ServerBan, Config()->m_SvMaxClients, Config()->m_SvMaxClientsPerIp); BindAddr.port++)
+	for(BindAddr.port = Port != 0 ? Port : 8303; !m_NetServer.Open(BindAddr, &m_ServerBan, Config()->m_SvMaxClients+MAX_BOTS, Config()->m_SvMaxClientsPerIp); BindAddr.port++) // MineTee: extra slots for the bots
 	{
 		if(Port != 0 || BindAddr.port >= 8310)
 		{

@@ -310,6 +310,11 @@ public:
 	void SetClientScore(int ClientId, std::optional<int> Score) override;
 	void SetClientFlags(int ClientId, int Flags) override;
 
+	// MineTee: non-human bot clients
+	void ResetBotInfo(int ClientId, int BotType, int BotSubType) override;
+	void InitClientBot(int ClientId) override;
+	//
+
 	void Kick(int ClientId, const char *pReason) override;
 	void Ban(int ClientId, int Seconds, const char *pReason, bool VerbatimReason) override;
 	void ReconnectClient(int ClientId);

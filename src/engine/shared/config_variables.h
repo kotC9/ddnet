@@ -472,7 +472,9 @@ MACRO_CONFIG_STR(SvMap, sv_map, 128, "Sunny Side Up", CFGFLAG_SERVER, "Map to us
 MACRO_CONFIG_STR(SvMapGenerationSize, sv_map_generation_size, 16, "medium", CFGFLAG_SERVER, "Set size of the generated MineTee world (small, medium, large, nomemory)") // MineTee
 MACRO_CONFIG_INT(SvMapGenerationSeed, sv_map_generation_seed, 0, 0, 2147483647, CFGFLAG_SERVER, "Set seed of the generated MineTee world") // MineTee
 MACRO_CONFIG_INT(SvMapAutoSave, sv_map_auto_save, 300, 0, 2147483647, CFGFLAG_SERVER, "Seconds between automatic saves of the generated MineTee world (0 to disable)") // MineTee
-MACRO_CONFIG_INT(SvMaxClients, sv_max_clients, SERVER_MAX_CLIENTS, 1, SERVER_MAX_CLIENTS, CFGFLAG_SERVER, "Maximum number of clients that are allowed on a server")
+MACRO_CONFIG_INT(SvMonsters, sv_monsters, 1, 0, 1, CFGFLAG_SERVER, "Enable/Disable MineTee monsters") // MineTee
+MACRO_CONFIG_INT(SvAnimals, sv_animals, 1, 0, 1, CFGFLAG_SERVER, "Enable/Disable MineTee animals") // MineTee
+MACRO_CONFIG_INT(SvMaxClients, sv_max_clients, MAX_CLIENTS - MAX_BOTS, 1, SERVER_MAX_CLIENTS, CFGFLAG_SERVER, "Maximum number of clients that are allowed on a server") // MineTee: default leaves room for the MineTee bots
 MACRO_CONFIG_INT(SvMaxClientsPerIp, sv_max_clients_per_ip, 4, 1, SERVER_MAX_CLIENTS, CFGFLAG_SERVER, "Maximum number of clients with the same IP that can connect to the server")
 MACRO_CONFIG_INT(SvHighBandwidth, sv_high_bandwidth, 0, 0, 1, CFGFLAG_SERVER, "Use high bandwidth mode. Doubles the bandwidth required for the server. LAN use only")
 MACRO_CONFIG_INT(SvPreInput, sv_preinput, 1, 0, 1, CFGFLAG_SERVER, "Sends client inputs to other clients before their correct tick. Increases the bandwidth required for the server")
