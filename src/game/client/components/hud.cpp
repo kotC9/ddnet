@@ -120,6 +120,12 @@ void CHud::OnInit()
 
 void CHud::RenderGameTimer()
 {
+	// MineTee: the original hides the vanilla match timer and score hud,
+	// MineTee has neither a time limit nor team scores.
+	if(GameClient()->Layers()->MineTeeLayer())
+		return;
+	//
+
 	float Half = m_Width / 2.0f;
 
 	if(!(GameClient()->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_SUDDENDEATH))
@@ -188,6 +194,11 @@ void CHud::RenderSuddenDeath()
 
 void CHud::RenderScoreHud()
 {
+	// MineTee: hide the vanilla score hud, like RenderGameTimer above.
+	if(GameClient()->Layers()->MineTeeLayer())
+		return;
+	//
+
 	// render small score hud
 	if(!(GameClient()->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_GAMEOVER))
 	{

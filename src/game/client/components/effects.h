@@ -19,7 +19,16 @@ private:
 	bool m_Add100hz;
 	int64_t m_LastUpdate100hz = 0;
 
+	bool m_Add10hz; // MineTee
+	int64_t m_LastUpdate10hz = 0; // MineTee
+
 	int64_t m_SkidSoundTimer = 0;
+
+	// MineTee: ambient tile particles (torch flames, lava sparks, oven smoke)
+	void MineTeeAmbient();
+	void LightFlame(vec2 Pos);
+	void FireSplit(vec2 Pos, vec2 Dir);
+	void OvenSmoke(vec2 Pos, vec2 Vel);
 
 public:
 	CEffects();

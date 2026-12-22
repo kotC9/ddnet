@@ -6,21 +6,26 @@
 #include <base/time.h>
 
 #include <engine/demo.h>
+#include <engine/map.h> // MineTee
 #include <engine/shared/config.h>
 
 #include <generated/client_data.h>
 
+#include <game/block_manager.h> // MineTee
 #include <game/client/components/damageind.h>
 #include <game/client/components/flow.h>
 #include <game/client/components/particles.h>
 #include <game/client/components/sounds.h>
 #include <game/client/gameclient.h>
+#include <game/layers.h> // MineTee
+#include <game/mapitems.h> // MineTee
 
 CEffects::CEffects()
 {
 	m_Add5hz = false;
 	m_Add50hz = false;
 	m_Add100hz = false;
+	m_Add10hz = false; // MineTee
 }
 
 void CEffects::AirJump(vec2 Pos, float Alpha, float Volume)
@@ -421,7 +426,155 @@ void CEffects::OnRender()
 	UpdateClock(m_Add5hz, m_LastUpdate5hz, 5);
 	UpdateClock(m_Add50hz, m_LastUpdate50hz, 50);
 	UpdateClock(m_Add100hz, m_LastUpdate100hz, 100);
+	UpdateClock(m_Add10hz, m_LastUpdate10hz, 10); // MineTee
 
 	if(m_Add50hz)
 		GameClient()->m_Flow.Update();
+
+	// MineTee: ambient particles from torches, lava and lit ovens
+	if(Layers() && Layers()->MineTeeLayer())
+		MineTeeAmbient();
+}
+
+// MineTee: spawn the ambient particles of the original MineTee client —
+// flames over torches, sparks over exposed lava and smoke over lit ovens.
+// The original scans the whole tilemap every frame; here only the visible
+// screen region is scanned, which looks the same and is cheaper.
+void CEffects::MineTeeAmbient()
+{
+	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+		return;
+
+	CMapItemLayerTilemap *pTilemap = Layers()->MineTeeLayer();
+	const CTile *pTiles = (const CTile *)Layers()->Map()->GetData(pTilemap->m_Data);
+	if(!pTiles)
+		return;
+
+	const CScreenRect Screen = Graphics()->GetScreen();
+	const int Width = pTilemap->m_Width;
+	const int Height = pTilemap->m_Height;
+	const int StartX = std::clamp((int)(Screen.m_TopLeft.x / 32.0f) - 1, 0, Width);
+	const int StartY = std::clamp((int)(Screen.m_TopLeft.y / 32.0f) - 1, 0, Height);
+	const int EndX = std::clamp((int)(Screen.m_BottomRight.x / 32.0f) + 2, 0, Width);
+	const int EndY = std::clamp((int)(Screen.m_BottomRight.y / 32.0f) + 2, 0, Height);
+
+	for(int y = StartY; y < EndY; y++)
+	{
+		for(int x = StartX; x < EndX; x++)
+		{
+			const int Index = pTiles[y * Width + x].m_Index;
+
+			if(Index == CBlockManager::TORCH)
+			{
+				// the flame flickers on the side of the torch that faces a
+				// neighbouring block, like in the original (last neighbour wins)
+				vec2 FlamePos;
+				bool HaveFlamePos = false;
+				if(y > 0 && pTiles[(y - 1) * Width + x].m_Index)
+				{
+					FlamePos = vec2(x * 32.0f + 16.0f, y * 32.0f);
+					HaveFlamePos = true;
+				}
+				if(x > 0 && pTiles[y * Width + x - 1].m_Index)
+				{
+					FlamePos = vec2(x * 32.0f + 24.0f, y * 32.0f);
+					HaveFlamePos = true;
+				}
+				if(x + 1 < Width && pTiles[y * Width + x + 1].m_Index)
+				{
+					FlamePos = vec2(x * 32.0f + 8.0f, y * 32.0f);
+					HaveFlamePos = true;
+				}
+				if(y + 1 < Height && pTiles[(y + 1) * Width + x].m_Index)
+				{
+					FlamePos = vec2(x * 32.0f + 16.0f, y * 32.0f);
+					HaveFlamePos = true;
+				}
+				if(HaveFlamePos)
+					LightFlame(FlamePos);
+			}
+			else if(y > 0)
+			{
+				if(Index == CBlockManager::LAVA_D && pTiles[(y - 1) * Width + x].m_Index == 0)
+				{
+					if(!rand() % 512)
+						FireSplit(vec2(x * 32.0f + 16.0f, y * 32.0f + 16.0f), vec2(0.0f, -1.0f));
+				}
+				else if(Index == CBlockManager::OVEN_ON && !rand() % 215)
+					OvenSmoke(vec2(x * 32.0f + 16.0f, y * 32.0f - 6.0f), vec2(0.0f, -5.0f));
+			}
+		}
+	}
+}
+
+void CEffects::LightFlame(vec2 Pos)
+{
+	if(!m_Add50hz)
+		return;
+
+	CParticle p;
+	p.SetDefault();
+	p.m_Spr = SPRITE_PART_SMOKE;
+	p.m_Pos = Pos;
+	p.m_Vel = random_direction() * powf(random_float(), 3) * 200.0f;
+	p.m_LifeSpan = 0.3f;
+	p.m_StartSize = 20.0f;
+	p.m_EndSize = 0.0f;
+	p.m_Gravity = random_float(-10000.0f, 0.0f);
+	p.m_Rot = random_float(0.0f, pi * 2.0f);
+	p.m_Collides = false;
+	// blend between yellow and red like the original
+	const float T = random_float();
+	p.m_Color = ColorRGBA(
+		1.0f + (237.0f / 255.0f - 1.0f) * T,
+		0.8f + (28.0f / 255.0f - 0.8f) * T,
+		64.0f / 255.0f + (36.0f / 255.0f - 64.0f / 255.0f) * T,
+		1.0f);
+	GameClient()->m_Particles.Add(CParticles::GROUP_GENERAL, &p);
+}
+
+void CEffects::FireSplit(vec2 Pos, vec2 Dir)
+{
+	if(!m_Add10hz)
+		return;
+
+	const ColorRGBA LavaColor(0.97f, 0.3f, 0.0f, 0.85f);
+	for(int i = 0; i < 20; i++)
+	{
+		CParticle p;
+		p.SetDefault();
+		p.m_Spr = SPRITE_PART_SMOKE;
+		if(i < 10)
+			p.m_Vel = Dir * powf(random_float(), 3) * 600.0f;
+		else
+			p.m_Vel = random_direction() * powf(random_float(), 3) * 200.0f;
+		p.m_Pos = Pos;
+		p.m_LifeSpan = 2.0f + random_float(0.0f, 0.3f);
+		p.m_StartSize = 10.0f + random_float(0.0f, 16.0f);
+		p.m_EndSize = 0.0f;
+		p.m_Rot = random_float(0.0f, pi * 2.0f);
+		p.m_Rotspeed = random_float();
+		p.m_Gravity = random_float(0.0f, 3000.0f);
+		p.m_Friction = 0.7f;
+		p.m_Color = LavaColor;
+		GameClient()->m_Particles.Add(CParticles::GROUP_PROJECTILE_TRAIL, &p);
+	}
+}
+
+void CEffects::OvenSmoke(vec2 Pos, vec2 Vel)
+{
+	if(!m_Add10hz)
+		return;
+
+	CParticle p;
+	p.SetDefault();
+	p.m_Spr = SPRITE_PART_SMOKE;
+	p.m_Pos = Pos;
+	p.m_Vel = Vel + random_direction() * 50.0f;
+	p.m_LifeSpan = 0.5f + random_float(0.0f, 0.5f);
+	p.m_StartSize = 12.0f + random_float(0.0f, 8.0f);
+	p.m_EndSize = 0.0f;
+	p.m_Friction = 0.7f;
+	p.m_Gravity = random_float(-500.0f, 0.0f);
+	GameClient()->m_Particles.Add(CParticles::GROUP_PROJECTILE_TRAIL, &p);
 }
