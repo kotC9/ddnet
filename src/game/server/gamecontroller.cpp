@@ -647,6 +647,9 @@ void IGameController::Snap(int SnappingClient)
 	{
 		GameInfoEx.m_Flags2 |= GAMEINFOFLAG2_HUD_HEALTH_ARMOR | GAMEINFOFLAG2_HUD_AMMO;
 		GameInfoEx.m_Flags2 &= ~GAMEINFOFLAG2_HUD_DDRACE;
+		// MineTee: allow the x_* animal/monster/pet/bot skins, otherwise the
+		// client replaces every bot skin name with "default"
+		GameInfoEx.m_Flags2 |= GAMEINFOFLAG2_ALLOW_X_SKINS;
 	}
 	GameInfoEx.m_Version = GAMEINFO_CURVERSION;
 	GameInfoEx.m_MinTeamSize = g_Config.m_SvMinTeamSize;

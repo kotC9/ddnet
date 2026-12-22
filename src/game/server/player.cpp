@@ -870,7 +870,7 @@ void CPlayer::TryRespawn()
 		else
 			m_pCharacter = new(m_ClientId) CAnimal(&GameServer()->m_World);
 
-		log_info("minetee", "bot %d type=%d spawned at %.0f,%.0f", m_ClientId, m_BotType, SpawnPos.x, SpawnPos.y);
+		log_info("minetee", "bot %d type=%d sub=%d skin=%s spawned at %.0f,%.0f", m_ClientId, m_BotType, m_BotSubType, m_TeeInfos.m_aSkinName, SpawnPos.x, SpawnPos.y);
 	}
 	else
 	{
