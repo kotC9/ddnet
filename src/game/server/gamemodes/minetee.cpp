@@ -1139,8 +1139,14 @@ void CGameControllerMineTee::GenerateRandomSpawn(CSpawnEval *pEval, int BotType)
 		if(pEval->m_Got)
 		{
 			// other bots/players near?
+			// MineTee: the original rejects everything within 1200px, but the
+			// spawn area only reaches ~1088px around the player (24+10 tiles),
+			// so on flat ground no animal could ever spawn while a player stood
+			// on the surface; monsters standing underground shadowed the whole
+			// surface too. 576px keeps spawns off characters and mostly out of
+			// the player view while creatures deeper than 600px stop blocking.
 			CEntity *aEnts[MAX_BOTS];
-			int Num = GameServer()->m_World.FindEntities(P, 1200.0f, aEnts, MAX_BOTS, CGameWorld::ENTTYPE_CHARACTER);
+			int Num = GameServer()->m_World.FindEntities(P, 576.0f, aEnts, MAX_BOTS, CGameWorld::ENTTYPE_CHARACTER);
 			if(Num)
 			{
 				m_DebugSpawnFail = 5; // MineTee: debug
