@@ -418,6 +418,11 @@ int CControls::SnapInput(int *pData)
 
 	m_LastSendTime = time_get();
 	mem_copy(pData, &m_aInputData[g_Config.m_ClDummy], sizeof(m_aInputData[0]));
+	// MineTee: m_WantedInventoryItem is a one-shot field (the original MineTee
+	// client clears it on key release). Clear it once the value has been put on
+	// the wire so that the latched copy cannot override wheel/next-prev cell
+	// switching on every subsequent input packet.
+	m_aInputData[g_Config.m_ClDummy].m_WantedInventoryItem = 0;
 	return sizeof(m_aInputData[0]);
 }
 
