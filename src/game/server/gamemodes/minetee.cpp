@@ -931,17 +931,52 @@ void CGameControllerMineTee::Tick()
 
 void CGameControllerMineTee::OnCharacterSpawn(class CCharacter *pChr)
 {
-	IGameController::OnCharacterSpawn(pChr);
+	IGameController::OnCharacterSpawn(pChr); // MineTee: ddnet base already gives +10 health
 
-	// MineTee: starter weapons in the inventory (like the original MineTee);
-	// the hammer gets 255 durability like the original server and the gun 10
-	// rounds. The hammer cell becomes the active one, so the player can dig
-	// right away.
-	pChr->GiveItem(WEAPON_HAMMER, 255);
-	pChr->GiveItem(WEAPON_GUN, 10);
+	// MineTee: spawn kit like the original MineTee. The original gives
+	// humans +10 health (baseline 0) plus a hammer (255) and a torch;
+	// monsters extra health plus a signature item; other bots +5. The
+	// ddnet base controller already added 10 health, so only the
+	// increments above that baseline are applied here.
+	if(pChr->GetPlayer()->IsBot())
+	{
+		if(pChr->GetPlayer()->GetBotType() == BOT_MONSTER)
+		{
+			switch(pChr->GetPlayer()->GetBotSubType())
+			{
+			case BOT_MONSTER_TEEPER:
+				pChr->GiveItem(NUM_WEAPONS + CBlockManager::TNT, 1);
+				break;
+
+			case BOT_MONSTER_ZOMBITEE:
+			case BOT_MONSTER_EYE:
+				pChr->IncreaseHealth(5); // 15 total, like the original
+				pChr->GiveItem(WEAPON_HAMMER, 255);
+				break;
+
+			case BOT_MONSTER_SKELETEE:
+				pChr->IncreaseHealth(10); // 20 total, like the original
+				pChr->GiveItem(WEAPON_GRENADE, 255);
+				break;
+			}
+		}
+		// animals/pets keep the ddnet baseline health (original: 5)
+	}
+	else
+	{
+		// humans: hammer (255 durability) + torch, no pistol like the original
+		if(!pChr->InInventory(WEAPON_HAMMER))
+			pChr->GiveItem(WEAPON_HAMMER, 255);
+		if(!pChr->InInventory(NUM_WEAPONS + CBlockManager::TORCH))
+			pChr->GiveItem(NUM_WEAPONS + CBlockManager::TORCH, 1);
+	}
+
+	// like the original, the hammer cell becomes the active one (slot 0 fallback)
 	CCellData *pHammerCell = pChr->InInventory(WEAPON_HAMMER);
 	if(pHammerCell && pHammerCell >= pChr->m_FastInventory && pHammerCell < pChr->m_FastInventory + NUM_CELLS_LINE)
 		pChr->SetInventoryItem((int)(pHammerCell - pChr->m_FastInventory));
+	else
+		pChr->SetInventoryItem(0);
 }
 
 // MineTee: when killed by another player with a weapon, all blocks in the
