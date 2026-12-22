@@ -264,13 +264,6 @@ public:
 			SECURITY_TOKEN ResponseToken;
 			while(m_NetClient.Recv(&Chunk, &ResponseToken, false))
 			{
-				const unsigned char *pFirst = (const unsigned char *)Chunk.m_pData;
-				log_info(TOOL_NAME, "recv chunk: cid=%d size=%d flags=%02x first=%02x%02x%02x%02x",
-					Chunk.m_ClientId, Chunk.m_DataSize, Chunk.m_Flags,
-					Chunk.m_DataSize > 0 ? pFirst[0] : 0,
-					Chunk.m_DataSize > 1 ? pFirst[1] : 0,
-					Chunk.m_DataSize > 2 ? pFirst[2] : 0,
-					Chunk.m_DataSize > 3 ? pFirst[3] : 0);
 				if(Chunk.m_ClientId == -1)
 					continue; // connless broadcast (server info etc.), ignore
 				ProcessChunk(&Chunk);
@@ -442,16 +435,6 @@ private:
 		const int NumInputFields = (int)sizeof(CNetObj_PlayerInput) / (int)sizeof(int);
 		for(int k = 0; k < NumInputFields; k++)
 			Pack.AddInt(pInputFields[k]);
-
-		// MineTee debug: trace what input is actually sent
-		{
-			static int s_MtDbgSendCount = 0;
-			if((s_MtDbgSendCount++ % 25) == 0)
-				printf("MTDBG SendInput tick=%d fire=%d target=(%d,%d) dir=%d jump=%d packsize=%d\n",
-					IntendedTick, Input.m_Fire, Input.m_TargetX, Input.m_TargetY, Input.m_Direction, Input.m_Jump, Pack.Size()),
-					fflush(stdout);
-		}
-		//
 
 		// INPUT must NOT be vital (the server drops vital input)
 		SendRaw(Pack.Data(), Pack.Size(), NETSENDFLAG_FLUSH);
