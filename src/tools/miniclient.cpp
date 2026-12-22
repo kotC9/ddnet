@@ -1404,7 +1404,9 @@ private:
 				float dy = pChar->m_Y - OwnY;
 				float Dist = sqrtf(dx * dx + dy * dy);
 				if(Dist < 3000.0f)
-					printf("  char cid=%d at %.0f,%.0f (dist %.0f) health=%d\n", ItemId, (double)pChar->m_X, (double)pChar->m_Y, Dist, pChar->m_Health);
+					printf("  char cid=%d at %.0f,%.0f (dist %.0f) health=%d hook_state=%d hook=%.0f,%.0f hooked_player=%d\n",
+						ItemId, (double)pChar->m_X, (double)pChar->m_Y, Dist, pChar->m_Health,
+						pChar->m_HookState, (double)pChar->m_HookX, (double)pChar->m_HookY, pChar->m_HookedPlayer); // MineTee: debug hook state of others
 			}
 			else if(ItemType == NETOBJTYPE_PICKUP)
 			{
