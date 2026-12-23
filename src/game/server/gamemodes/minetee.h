@@ -111,10 +111,11 @@ public:
 	int m_DebugSpawnFail; // MineTee: failure reason of the last GenerateRandomSpawn call
 	void MtPos(); // MineTee: temporary debug aid, prints player positions and inventory state
 	void MtTp(int Cid, int X, int Y); // MineTee: temporary debug aid, teleports a player
-	void MtKill(int Cid); // MineTee: temporary debug aid, kills a player
+	void MtKill(int Cid, int Killer = -1); // MineTee: temporary debug aid, kills a player (optionally by another player)
 	void MtGive(int Cid, int ItemId, int Amount); // MineTee: temporary debug aid, gives an item
 	void MtBoss(int Cid); // MineTee: temporary debug aid, spawns a boss at a player's position
 	void MtTile(int X, int Y, int Index); // MineTee: temporary debug aid, reads or sets a tile (Index -1 = read)
+	void MtInv(int Cid); // MineTee: temporary debug aid, dumps a character's inventory and combat state
 	void SetTimeOfDay(int Seconds); // MineTee: sets the day/night phase (mt_time command)
 	void GenerateMapSpawn(); // MineTee: find a safe spawn position in the generated world
 	bool IsMineTeeDay() const; // MineTee: day/night check following the client light cycle

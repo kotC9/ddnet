@@ -70,15 +70,15 @@ static void ConMtGive(IConsole::IResult *pResult, void *pUserData)
 	pSelf->MtGive(Cid, ItemId, Amount);
 }
 
-// MineTee - kill a player. "mt_kill <cid>"
+// MineTee - kill a player. "mt_kill <cid> [killer]"
 static void ConMtKill(IConsole::IResult *pResult, void *pUserData)
 {
 	if(pResult->NumArguments() < 1)
 	{
-		log_info("minetee", "usage: mt_kill <cid>");
+		log_info("minetee", "usage: mt_kill <cid> [killer]");
 		return;
 	}
-	static_cast<CGameControllerMineTee *>(pUserData)->MtKill(pResult->GetInteger(0));
+	static_cast<CGameControllerMineTee *>(pUserData)->MtKill(pResult->GetInteger(0), pResult->NumArguments() >= 2 ? pResult->GetInteger(1) : -1);
 }
 
 // MineTee - teleport a player. "mt_tp <cid> <x> <y>"
@@ -131,6 +131,12 @@ static void ConMtTile(IConsole::IResult *pResult, void *pUserData)
 {
 	static_cast<CGameControllerMineTee *>(pUserData)->MtTile(pResult->GetInteger(0), pResult->GetInteger(1), pResult->NumArguments() >= 3 ? pResult->GetInteger(2) : -1);
 }
+
+// MineTee: dump a character's fast inventory and combat state (debug aid).
+static void ConMtInv(IConsole::IResult *pResult, void *pUserData)
+{
+	static_cast<CGameControllerMineTee *>(pUserData)->MtInv(pResult->GetInteger(0));
+}
 //
 
 CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
@@ -143,10 +149,11 @@ CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
 	GameServer()->Console()->Register("mt_botdebug", "", CFGFLAG_SERVER, ConMtBotDebug, this, "Test bot spawn generation and report failure reasons (debug aid)");
 	GameServer()->Console()->Register("mt_give", "i[cid] i[id] i[amount]", CFGFLAG_SERVER, ConMtGive, this, "Give an item to a player (debug aid)");
 	GameServer()->Console()->Register("mt_tp", "i[cid] i[x] i[y]", CFGFLAG_SERVER, ConMtTp, this, "Teleport a player to the given position (debug aid)");
-	GameServer()->Console()->Register("mt_kill", "i[cid]", CFGFLAG_SERVER, ConMtKill, this, "Kill a player (debug aid)");
+	GameServer()->Console()->Register("mt_kill", "i[cid] ?i[killer]", CFGFLAG_SERVER, ConMtKill, this, "Kill a player, optionally by another player (debug aid)");
 	GameServer()->Console()->Register("mt_time", "s[day|night|seconds]", CFGFLAG_SERVER, ConMtTime, this, "Set the day/night phase: day, night or seconds (0..299)");
 	GameServer()->Console()->Register("mt_boss", "?i[cid]", CFGFLAG_SERVER, ConMtBoss, this, "Spawn a boss dune near a player (debug aid)");
 	GameServer()->Console()->Register("mt_tile", "i[x] i[y] ?i[index]", CFGFLAG_SERVER, ConMtTile, this, "Read or set a tile (debug aid)");
+	GameServer()->Console()->Register("mt_inv", "i[cid]", CFGFLAG_SERVER, ConMtInv, this, "Dump a character's inventory and combat state (debug aid)");
 
 	// MineTee
 	m_MapSpawn = vec2(0.0f, 0.0f);
@@ -251,13 +258,16 @@ void CGameControllerMineTee::MtTp(int Cid, int X, int Y)
 		log_info("minetee", "no alive player with cid %d", Cid);
 }
 
-void CGameControllerMineTee::MtKill(int Cid)
+void CGameControllerMineTee::MtKill(int Cid, int Killer)
 {
 	CCharacter *pChar = GameServer()->GetPlayerChar(Cid);
 	if(pChar && pChar->IsAlive())
 	{
-		pChar->TakeDamage(vec2(0.0f, -1.0f), 100, -1, WEAPON_NINJA);
-		log_info("minetee", "killed player %d", Cid);
+		if(Killer < 0)
+			Killer = Cid; // like the original suicide, the victim is its own killer
+		const vec2 DeathPos = pChar->m_Pos;
+		pChar->TakeDamage(vec2(0.0f, -1.0f), 100, Killer, WEAPON_NINJA);
+		log_info("minetee", "killed player %d (killer %d) at %.0f,%.0f", Cid, Killer, DeathPos.x, DeathPos.y);
 	}
 	else
 		log_info("minetee", "no alive player with cid %d", Cid);
@@ -306,6 +316,27 @@ void CGameControllerMineTee::MtTile(int X, int Y, int Index)
 		log_info("minetee", "mt_tile: (%d, %d) = %d", X, Y, pTile->m_Index);
 	else
 		log_info("minetee", "mt_tile: (%d, %d) out of bounds", X, Y);
+}
+
+void CGameControllerMineTee::MtInv(int Cid)
+{
+	CCharacter *pChar = GameServer()->GetPlayerChar(Cid);
+	if(!pChar)
+	{
+		log_info("minetee", "mt_inv: no player with cid %d", Cid);
+		return;
+	}
+
+	const CCharacterCore Core = pChar->GetCore();
+	log_info("minetee", "mt_inv: cid %d alive=%d bot=%d type=%d sub=%d active_weapon=%d jumps=%d active_item=%d",
+		Cid, (int)pChar->IsAlive(), (int)pChar->GetPlayer()->IsBot(), pChar->GetPlayer()->GetBotType(), pChar->GetPlayer()->GetBotSubType(),
+		Core.m_ActiveWeapon, Core.m_Jumps, pChar->m_ActiveInventoryItem);
+
+	for(int i = 0; i < NUM_CELLS_LINE; i++)
+	{
+		if(pChar->m_FastInventory[i].m_ItemId != 0)
+			log_info("minetee", "mt_inv: cell %d item=%d amount=%d", i, pChar->m_FastInventory[i].m_ItemId, pChar->m_FastInventory[i].m_Amount);
+	}
 }
 
 // MineTee: the map generator writes the boss spawn tile into the base game
@@ -985,7 +1016,12 @@ void CGameControllerMineTee::OnCharacterSpawn(class CCharacter *pChr)
 				break;
 			}
 		}
-		// animals/pets keep the ddnet baseline health (original: 5)
+		else
+		{
+			// animals/pets/bosses: 5 total health like the original. The
+			// ddnet base controller already added 10, so remove 5 here.
+			pChr->IncreaseHealth(-5);
+		}
 	}
 	else
 	{
@@ -1004,11 +1040,14 @@ void CGameControllerMineTee::OnCharacterSpawn(class CCharacter *pChr)
 		pChr->SetInventoryItem(0);
 }
 
-// MineTee: when killed by another player with a weapon, all blocks in the
-// fast inventory are dropped into the world, like on the original MineTee.
+// MineTee: port of the original OnCharacterDeath. When killed by another
+// player with a weapon, all blocks in the fast inventory are dropped into
+// the world. Bots additionally drop their signature loot (cow meat and
+// leather, pig meat, gunpowder, bone) and the return value feeds the
+// death message mode, exactly like the original.
 int CGameControllerMineTee::OnCharacterDeath(class CCharacter *pVictim, class CPlayer *pKiller, int Weapon)
 {
-	if(pKiller && pVictim->GetPlayer() != pKiller && Weapon > WEAPON_WORLD)
+	if(pVictim->GetPlayer() != pKiller && Weapon > WEAPON_WORLD)
 	{
 		for(int i = 0; i < NUM_CELLS_LINE; i++)
 		{
@@ -1024,7 +1063,44 @@ int CGameControllerMineTee::OnCharacterDeath(class CCharacter *pVictim, class CP
 			}
 		}
 	}
-	return 0;
+
+	if(pVictim->GetPlayer() == pKiller)
+		return 1;
+
+	if(pVictim->GetPlayer()->GetBotType() == BOT_ANIMAL)
+	{
+		if(pVictim->GetPlayer()->GetBotSubType() == BOT_ANIMAL_COW)
+		{
+			CPickup *pPickup = new CPickup(&GameServer()->m_World, POWERUP_FOOD, FOOD_COW, 0, 0, 0);
+			pPickup->m_Pos = pVictim->m_Pos;
+			pPickup = new CPickup(&GameServer()->m_World, POWERUP_BLOCK, CBlockManager::COW_LEATHER, 0, 0, 0);
+			pPickup->m_Pos = pVictim->m_Pos;
+			return 0;
+		}
+		else if(pVictim->GetPlayer()->GetBotSubType() == BOT_ANIMAL_PIG)
+		{
+			CPickup *pPickup = new CPickup(&GameServer()->m_World, POWERUP_FOOD, FOOD_PIG, 0, 0, 0);
+			pPickup->m_Pos = pVictim->m_Pos;
+			return 0;
+		}
+	}
+	else if(pVictim->GetPlayer()->GetBotType() == BOT_MONSTER)
+	{
+		if(pVictim->GetPlayer()->GetBotSubType() == BOT_MONSTER_TEEPER)
+		{
+			CPickup *pPickup = new CPickup(&GameServer()->m_World, POWERUP_BLOCK, CBlockManager::GUNPOWDER, 0, 0, 0);
+			pPickup->m_Pos = pVictim->m_Pos;
+			return 0;
+		}
+		else if(pVictim->GetPlayer()->GetBotSubType() == BOT_MONSTER_SKELETEE)
+		{
+			CPickup *pPickup = new CPickup(&GameServer()->m_World, POWERUP_BLOCK, CBlockManager::BONE, 0, 0, 0);
+			pPickup->m_Pos = pVictim->m_Pos;
+			return 0;
+		}
+	}
+
+	return 1;
 }
 //
 

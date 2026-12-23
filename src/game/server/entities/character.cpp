@@ -1808,7 +1808,7 @@ void CCharacter::Die(int Killer, int Weapon, bool SendKillMsg)
 	CancelSwapRequests();
 
 	// MineTee
-	if(GameServer()->IsMineTeeSrv() && Team() <= TEAM_BLUE)
+	if(GameServer()->IsMineTeeSrv() && Team() <= TEAM_BLUE && !GetPlayer()->IsBot())
 	{
 		GameServer()->CreateTombstone(m_Pos);
 	}
@@ -2030,6 +2030,12 @@ void CCharacter::SnapCharacter(int SnappingClient, int MapId)
 		}
 		else if(m_Core.m_ActiveWeapon >= 0 && m_Core.m_ActiveWeapon < NUM_WEAPONS)
 			AmmoCount = (m_FreezeTime == 0) ? m_Core.m_aWeapons[m_Core.m_ActiveWeapon].m_Ammo : 0;
+	}
+	else if(GameServer()->IsMineTeeSrv()) // MineTee: send the inventory weapon for everybody too, like the original snap does, so that bots without a pistol in their inventory don't show one
+	{
+		Weapon = m_FastInventory[m_ActiveInventoryItem].m_ItemId;
+		if(m_FastInventory[m_ActiveInventoryItem].m_Amount > 0)
+			AmmoCount = m_FastInventory[m_ActiveInventoryItem].m_Amount;
 	}
 
 	if(!Server()->IsSixup(SnappingClient))
@@ -3417,7 +3423,12 @@ void CCharacter::DDRaceInit()
 		m_Core.m_GrenadeHitDisabled = true;
 		m_Core.m_LaserHitDisabled = true;
 	}
-	m_Core.m_Jumps = 2;
+	// MineTee: bots only get their ground jump. With m_Jumps <= 1 the core
+	// sets the air-jump-used bit right after the first jump, so the double
+	// jump can never fire. The original MineTee bot AI tries to cancel the
+	// second jump as well ("Ceck Double Jump"), but its check reads a member
+	// that is never assigned, so it never worked there.
+	m_Core.m_Jumps = (GameServer()->IsMineTeeSrv() && GetPlayer()->IsBot()) ? 1 : 2;
 
 	int Team = Teams()->m_Core.Team(m_Core.m_Id);
 
