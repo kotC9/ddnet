@@ -124,6 +124,13 @@ static void ConMtBoss(IConsole::IResult *pResult, void *pUserData)
 		Cid = pResult->GetInteger(0);
 	pSelf->MtBoss(Cid);
 }
+
+// MineTee: read or set a single tile (debug aid for water/environment tests).
+// "mt_tile <x> <y>" prints the tile index, "mt_tile <x> <y> <index>" sets it.
+static void ConMtTile(IConsole::IResult *pResult, void *pUserData)
+{
+	static_cast<CGameControllerMineTee *>(pUserData)->MtTile(pResult->GetInteger(0), pResult->GetInteger(1), pResult->NumArguments() >= 3 ? pResult->GetInteger(2) : -1);
+}
 //
 
 CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
@@ -139,6 +146,7 @@ CGameControllerMineTee::CGameControllerMineTee(CGameContext *pGameServer) :
 	GameServer()->Console()->Register("mt_kill", "i[cid]", CFGFLAG_SERVER, ConMtKill, this, "Kill a player (debug aid)");
 	GameServer()->Console()->Register("mt_time", "s[day|night|seconds]", CFGFLAG_SERVER, ConMtTime, this, "Set the day/night phase: day, night or seconds (0..299)");
 	GameServer()->Console()->Register("mt_boss", "?i[cid]", CFGFLAG_SERVER, ConMtBoss, this, "Spawn a boss dune near a player (debug aid)");
+	GameServer()->Console()->Register("mt_tile", "i[x] i[y] ?i[index]", CFGFLAG_SERVER, ConMtTile, this, "Read or set a tile (debug aid)");
 
 	// MineTee
 	m_MapSpawn = vec2(0.0f, 0.0f);
@@ -282,6 +290,22 @@ void CGameControllerMineTee::MtBoss(int Cid)
 		log_info("minetee", "mt_boss: spawned boss dune near cid %d", Cid);
 	else
 		log_info("minetee", "mt_boss: no free boss slot");
+}
+
+void CGameControllerMineTee::MtTile(int X, int Y, int Index)
+{
+	if(Index >= 0)
+	{
+		ModifTile(ivec2(X, Y), Index);
+		log_info("minetee", "mt_tile: set (%d, %d) to %d", X, Y, Index);
+		return;
+	}
+
+	CTile *pTile = GameServer()->Collision()->GetMineTeeTileAt(vec2(X * 32.0f, Y * 32.0f));
+	if(pTile)
+		log_info("minetee", "mt_tile: (%d, %d) = %d", X, Y, pTile->m_Index);
+	else
+		log_info("minetee", "mt_tile: (%d, %d) out of bounds", X, Y);
 }
 
 // MineTee: the map generator writes the boss spawn tile into the base game

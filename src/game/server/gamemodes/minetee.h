@@ -114,6 +114,7 @@ public:
 	void MtKill(int Cid); // MineTee: temporary debug aid, kills a player
 	void MtGive(int Cid, int ItemId, int Amount); // MineTee: temporary debug aid, gives an item
 	void MtBoss(int Cid); // MineTee: temporary debug aid, spawns a boss at a player's position
+	void MtTile(int X, int Y, int Index); // MineTee: temporary debug aid, reads or sets a tile (Index -1 = read)
 	void SetTimeOfDay(int Seconds); // MineTee: sets the day/night phase (mt_time command)
 	void GenerateMapSpawn(); // MineTee: find a safe spawn position in the generated world
 	bool IsMineTeeDay() const; // MineTee: day/night check following the client light cycle
