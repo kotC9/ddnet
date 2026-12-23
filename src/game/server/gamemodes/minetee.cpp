@@ -318,11 +318,12 @@ void CGameControllerMineTee::MtPos()
 			Len += str_format(aBuf + Len, sizeof(aBuf) - Len, "%d:(id%d x%d) ", i, pChar->m_FastInventory[i].m_ItemId, pChar->m_FastInventory[i].m_Amount);
 		}
 		const CCharacterCore &Core = *pChar->Core();
-		log_info("minetee", "player %d pos=%.1f,%.1f vel=%.1f,%.1f health=%d active=%d paused=%d grounded=%d inwater=%d tile=%d botdir=%d items: %s",
+		log_info("minetee", "player %d pos=%.1f,%.1f vel=%.1f,%.1f health=%d active=%d paused=%d grounded=%d inwater=%d tile=%d botdir=%d hook=%d hookpos=%.1f,%.1f hooked=%d items: %s",
 			ClientId, Core.m_Pos.x, Core.m_Pos.y, Core.m_Vel.x, Core.m_Vel.y, pChar->Health(), pChar->GetActiveInventoryItem(),
 			pChar->IsPaused() ? 1 : 0, pChar->IsGrounded() ? 1 : 0, pChar->m_InWater ? 1 : 0,
 			GameServer()->Collision()->GetMineTeeTileIndexAt(pChar->m_Pos),
-			pPlayer->IsBot() ? static_cast<CAnimal *>(pChar)->m_BotDir : 0, aBuf);
+			pPlayer->IsBot() ? static_cast<CAnimal *>(pChar)->m_BotDir : 0,
+			Core.m_HookState, Core.m_HookPos.x, Core.m_HookPos.y, Core.HookedPlayer(), aBuf); // MineTee: hook fields in mt_pos
 	}
 }
 
