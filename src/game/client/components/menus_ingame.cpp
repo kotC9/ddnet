@@ -528,6 +528,11 @@ void CMenus::RenderPlayers(CUIRect MainView)
 		if(Index == GameClient()->m_Snap.m_LocalClientId)
 			continue;
 
+		// MineTee: keep the animal/monster/pet/bot clients out of the player list
+		if(Index >= MAX_CLIENTS - MAX_BOTS)
+			continue;
+		//
+
 		TotalPlayers++;
 	}
 
@@ -545,6 +550,11 @@ void CMenus::RenderPlayers(CUIRect MainView)
 		int Index = GameClient()->m_Snap.m_apInfoByName[i]->m_ClientId;
 		if(Index == GameClient()->m_Snap.m_LocalClientId)
 			continue;
+
+		// MineTee: keep the bot clients out of the player list
+		if(Index >= MAX_CLIENTS - MAX_BOTS)
+			continue;
+		//
 
 		CGameClient::CClientData &CurrentClient = GameClient()->m_aClients[Index];
 		const CListboxItem Item = s_ListBox.DoNextItem(&CurrentClient);
