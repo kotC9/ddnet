@@ -490,7 +490,9 @@ void CPlayer::Snap(int SnappingClient)
 		DDNetPlayer.m_AuthLevel = AUTHED_NO;
 
 	DDNetPlayer.m_Flags = 0;
-	if(m_Afk)
+	// MineTee: bots never send input, so their AFK timer never fires and every
+	// bot would keep the constructor's initial AFK state and show a "Zz" emote
+	if(m_Afk && !IsBot())
 		DDNetPlayer.m_Flags |= EXPLAYERFLAG_AFK;
 	if(m_Paused == PAUSE_SPEC)
 		DDNetPlayer.m_Flags |= EXPLAYERFLAG_SPEC;
