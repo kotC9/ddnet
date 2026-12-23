@@ -363,7 +363,7 @@ int CCollision::IntersectLine(vec2 Pos0, vec2 Pos1, vec2 *pOutCollision, vec2 *p
 	return 0;
 }
 
-int CCollision::IntersectLineTeleHook(vec2 Pos0, vec2 Pos1, vec2 *pOutCollision, vec2 *pOutBeforeCollision, int *pTeleNr) const
+int CCollision::IntersectLineTeleHook(vec2 Pos0, vec2 Pos1, vec2 *pOutCollision, vec2 *pOutBeforeCollision, int *pTeleNr, bool Nocoll) const // MineTee: Nocoll
 {
 	float Distance = distance(Pos0, Pos1);
 	int End(Distance + 1);
@@ -396,7 +396,7 @@ int CCollision::IntersectLineTeleHook(vec2 Pos0, vec2 Pos1, vec2 *pOutCollision,
 		}
 
 		int Hit = 0;
-		if(CheckPoint(ix, iy))
+		if(CheckPoint(ix, iy, Nocoll)) // MineTee: Nocoll
 		{
 			if(!IsThrough(ix, iy, dx, dy, Pos0, Pos1))
 				Hit = GetCollisionAt(ix, iy);

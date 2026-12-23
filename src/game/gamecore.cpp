@@ -336,7 +336,11 @@ void CCharacterCore::Tick(bool UseInput, bool DoDeferredTick)
 		bool GoingToRetract = false;
 		bool GoingThroughTele = false;
 		int TeleNr = 0;
-		int Hit = m_pCollision->IntersectLineTeleHook(m_HookPos, NewPos, &NewPos, nullptr, &TeleNr);
+		// MineTee: the original hook checks with nocoll=false, so it catches
+		// playerCollide=false blocks (grass, saplings, flowers, torches, ...),
+		// which are solid on the game layer. The player then gets dragged
+		// through them because movement checks with nocoll=true.
+		int Hit = m_pCollision->IntersectLineTeleHook(m_HookPos, NewPos, &NewPos, nullptr, &TeleNr, false);
 
 		if(Hit)
 		{
