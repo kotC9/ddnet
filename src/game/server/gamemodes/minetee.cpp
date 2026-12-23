@@ -1160,6 +1160,31 @@ bool CGameControllerMineTee::CanSpawn(int Team, vec2 *pOutPos, int ClientId, int
 			(g_Config.m_SvAnimals == 0 && BotType == BOT_ANIMAL))
 			return false;
 
+		// MineTee: cap how many animals/monsters may be alive at the same time.
+		// The original rejected spawns within 1200px of every character, which
+		// (given the ~1088px wide player area) almost fully suppressed spawns;
+		// this port only rejects within 576px, so without a cap the area around
+		// the player floods with respawns every few seconds.
+		{
+			int AliveAnimals = 0;
+			int AliveMonsters = 0;
+			for(int i = MAX_CLIENTS - MAX_BOTS; i < MAX_CLIENTS; i++)
+			{
+				CPlayer *pBotPlayer = GameServer()->m_apPlayers[i];
+				if(!pBotPlayer || !pBotPlayer->GetCharacter() || !pBotPlayer->GetCharacter()->IsAlive())
+					continue;
+				if(pBotPlayer->GetBotType() == BOT_ANIMAL)
+					AliveAnimals++;
+				else if(pBotPlayer->GetBotType() == BOT_MONSTER)
+					AliveMonsters++;
+			}
+			if(BotType == BOT_ANIMAL && AliveAnimals >= 8)
+				return false;
+			if(BotType == BOT_MONSTER && AliveMonsters >= 12)
+				return false;
+		}
+		//
+
 		GenerateRandomSpawn(&Eval, BotType);
 
 		// eyes only spawn above the tunnel level
