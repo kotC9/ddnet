@@ -96,6 +96,8 @@ generated
 target
 
 /build*
+# MineTee: the build script lives next to the build dirs
+!/build.sh
 /integration_test/*
 /source_date_epoch
 
