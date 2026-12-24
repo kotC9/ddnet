@@ -9,13 +9,19 @@
 
 typedef std::function<void(int GroupId, int NumGroups, int LayerId, int NumLayers)> FCallbackMapRendererInit;
 
+class CBlockManager; // MineTee
+
 class CMapRenderer : public CRenderComponent
 {
 public:
 	CMapRenderer() = default;
 
 	void Clear();
-	void Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImages, const IEnvelopeEval *pEnvelopeEval, std::optional<FCallbackMapRendererInit> CallbackMapRendererInitOptional, bool TileAndQuadBuffering);
+	// MineTee: pBlockManager != nullptr enables the original MineTee client's
+	// freeform tile render path (mirrored tiles) for the non-game tile layers,
+	// with the block aspect rotation, half-tile flipping and leaf sway on the
+	// mineable block layer.
+	void Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImages, const IEnvelopeEval *pEnvelopeEval, std::optional<FCallbackMapRendererInit> CallbackMapRendererInitOptional, bool TileAndQuadBuffering, const CBlockManager *pBlockManager = nullptr);
 	// MineTee: DataIndexFilter >= 0 restricts rendering to (or, with
 	// OnlyMatching false, excludes) the tile layer whose tilemap data index
 	// matches, so the MineTee damage/fluid overlays can be drawn between the

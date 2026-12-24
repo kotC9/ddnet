@@ -61,11 +61,13 @@ void CMineTeeFx::RenderParticle(const CParticle &Part, IGraphics::CTextureHandle
 	if(Part.m_TileIndex < 0)
 	{
 		// tombstone: the MineTee tombstone sprite (fx_tombstone.png), like
-		// the original which draws it from IMAGE_MINETEE_FX_TOMBSTONE
+		// the original which draws it from IMAGE_MINETEE_FX_TOMBSTONE. The
+		// original anchors it with QuadsDraw at (p.x, p.y-Size/2), i.e. the
+		// quad hangs above the death position - replicate that exactly.
 		Graphics()->TextureSet(g_pData->m_aImages[IMAGE_MINETEE_FX_TOMBSTONE].m_Id);
 		Graphics()->QuadsBegin();
 		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-		IGraphics::CQuadItem Quad(Part.m_Pos.x - Size / 2.0f, Part.m_Pos.y - Size / 2.0f, Size, Size);
+		IGraphics::CQuadItem Quad(Part.m_Pos.x - Size / 2.0f, Part.m_Pos.y - Size, Size, Size);
 		Graphics()->QuadsDrawTL(&Quad, 1);
 		Graphics()->QuadsEnd();
 		return;

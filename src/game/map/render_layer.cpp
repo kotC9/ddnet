@@ -1,5 +1,6 @@
 #include "render_layer.h"
 
+#include <base/cephes_math.h>
 #include <base/dbg.h>
 #include <base/log.h>
 #include <base/mem.h>
@@ -11,6 +12,7 @@
 #include <engine/shared/config.h>
 #include <engine/storage.h>
 
+#include <game/block_manager.h> // MineTee
 #include <game/localization.h>
 #include <game/mapitems.h>
 
@@ -558,7 +560,11 @@ void CRenderLayerTile::Render(const CRenderLayerParams &Params)
 {
 	UseTexture(GetTexture());
 	ColorRGBA Color = GetRenderColor(Params);
-	if(Graphics()->IsTileBufferingEnabled() && m_TileAndQuadBuffering)
+	if(m_MineTee) // MineTee: render like the original MineTee client's freeform tile path
+	{
+		RenderMineTee(Color, Params);
+	}
+	else if(Graphics()->IsTileBufferingEnabled() && m_TileAndQuadBuffering)
 	{
 		RenderTileLayerWithTileBuffer(Color, Params);
 	}
@@ -610,6 +616,212 @@ void CRenderLayerTile::RenderTileLayerNoTileBuffer(const ColorRGBA &Color, const
 	{
 		RenderMap()->RenderTilemap(m_pTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, Color, (Params.m_RenderTileBorder ? TILERENDERFLAG_EXTEND : 0));
 	}
+}
+
+// MineTee: the original MineTee client renders all non-game tile layers with
+// its own freeform path in render_map.cpp. Every tile is drawn as a freeform
+// with the corners in TR/TL/BR/BL order and swapped texture corners, which
+// mirrors the tile horizontally. On the mineable block layer (mt-break) the
+// block aspect rotation, the half-tile flipping and the leaf sway are applied
+// on top, and the water/lava tiles are skipped here because the MineTee fluid
+// overlay draws them.
+void CRenderLayerTile::RenderMineTee(const ColorRGBA &Color, const CRenderLayerParams &Params)
+{
+	const CTile *pTiles = static_cast<const CTile *>(m_pMap->GetData(m_pLayerTilemap->m_Data));
+	if(!pTiles)
+		return;
+
+	// like the original, opaque tiles are rendered without blending and the
+	// transparent ones with normal blending
+	if(Color.a > 254.0f / 255.0f)
+	{
+		Graphics()->BlendNone();
+		RenderMineTeePass(pTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, Color, Params, true, false);
+		Graphics()->BlendNormal();
+		RenderMineTeePass(pTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, Color, Params, false, true);
+	}
+	else
+	{
+		RenderMineTeePass(pTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, Color, Params, false, false);
+	}
+}
+
+void CRenderLayerTile::RenderMineTeePass(const CTile *pTiles, int w, int h, float Scale, const ColorRGBA &Color, const CRenderLayerParams &Params, bool IgnoreOpaque, bool RequireOpaque)
+{
+	CScreenRect Screen = Graphics()->GetScreen();
+
+	int StartY = (int)(Screen.m_TopLeft.y / Scale) - 1;
+	int StartX = (int)(Screen.m_TopLeft.x / Scale) - 1;
+	int EndY = (int)(Screen.m_BottomRight.y / Scale) + 1;
+	int EndX = (int)(Screen.m_BottomRight.x / Scale) + 1;
+	if(StartX < 0)
+		StartX = 0;
+	if(StartY < 0)
+		StartY = 0;
+	if(EndX > w)
+		EndX = w;
+	if(EndY > h)
+		EndY = h;
+
+	// adjust the texture shift according to mipmap level, like
+	// CRenderMap::RenderTilemapImpl
+	float TexSize = 1024.0f;
+	float FinalTileSize = Scale / Screen.Width() * Graphics()->ScreenWidth();
+	float FinalTilesetScale = FinalTileSize / (1024 / 32.0f);
+	float Frac = (1.25f / TexSize) * (1 / FinalTilesetScale);
+	float Nudge = (0.5f / TexSize) * (1 / FinalTilesetScale);
+
+	// leaf sway: the original render_map.cpp offsets the top corners of swaying
+	// tiles by cos(5t)*2 pixels (its time_get()/time_freq() is in microseconds,
+	// which is equivalent to cos(5 * seconds) here)
+	const float LeafOffX = cephes_cosf(float(time_get()) / float(time_freq()) * 5.0f) * 2.0f;
+
+	Graphics()->QuadsBegin();
+	Graphics()->SetColor(Color);
+
+	for(int y = StartY; y < EndY; y++)
+	{
+		for(int x = StartX; x < EndX; x++)
+		{
+			const unsigned char Index = pTiles[y * w + x].m_Index;
+			unsigned char Flags = pTiles[y * w + x].m_Flags;
+			if(!Index)
+				continue;
+
+			const bool Opaque = (Flags & TILEFLAG_OPAQUE) != 0;
+			if(!IgnoreOpaque && Opaque != RequireOpaque)
+				continue;
+
+			const CBlockManager::CBlockInfo *pBlockInfo = nullptr;
+			float Rotation = 0.0f;
+			bool Sway = false;
+
+			if(m_MineTeeEffects && m_pMineTeeBlockManager)
+			{
+				// the fluids are drawn by the MineTee fluid overlay instead
+				if((Index >= CBlockManager::WATER_A && Index <= CBlockManager::WATER_D) || (Index >= CBlockManager::LAVA_A && Index <= CBlockManager::LAVA_D))
+					continue;
+
+				pBlockInfo = m_pMineTeeBlockManager->GetBlockInfo(Index);
+				if(!pBlockInfo)
+					continue;
+
+				// aspect rotation: like the original render_map.cpp, the block's
+				// aspect is applied depending on which neighbors are solid,
+				// checking up, left, right and down in this order (the last
+				// solid neighbor wins)
+				int cC = x + (y - 1) * w;
+				if(pTiles[cC].m_Index)
+					Rotation = pBlockInfo->m_Aspect[0];
+				cC = (x - 1) + y * w;
+				if(pTiles[cC].m_Index)
+					Rotation = pBlockInfo->m_Aspect[1];
+				cC = (x + 1) + y * w;
+				if(pTiles[cC].m_Index)
+					Rotation = pBlockInfo->m_Aspect[3];
+				cC = x + (y + 1) * w;
+				if(pTiles[cC].m_Index)
+					Rotation = pBlockInfo->m_Aspect[2];
+
+				// flip half tiles when the tile above is solid
+				if(y > 0 && pBlockInfo->m_HalfTile)
+				{
+					const int tu = x + (y - 1) * w;
+					if(pTiles[tu].m_Index != 0 && !(Flags & TILEFLAG_YFLIP))
+						Flags |= TILEFLAG_YFLIP;
+				}
+
+				Sway = pBlockInfo->m_Effects.m_Sway;
+			}
+
+			int tx = Index % 16;
+			int ty = Index / 16;
+			int Px0 = tx * (1024 / 16);
+			int Py0 = ty * (1024 / 16);
+			int Px1 = Px0 + (1024 / 16) - 1;
+			int Py1 = Py0 + (1024 / 16) - 1;
+
+			float x0 = Nudge + Px0 / TexSize + Frac;
+			float y0 = Nudge + Py0 / TexSize + Frac;
+			float x1 = Nudge + Px1 / TexSize - Frac;
+			float y1 = Nudge + Py0 / TexSize + Frac;
+			float x2 = Nudge + Px1 / TexSize - Frac;
+			float y2 = Nudge + Py1 / TexSize - Frac;
+			float x3 = Nudge + Px0 / TexSize + Frac;
+			float y3 = Nudge + Py1 / TexSize + Frac;
+
+			if(Flags & TILEFLAG_XFLIP)
+			{
+				x0 = x2;
+				x1 = x3;
+				x2 = x3;
+				x3 = x0;
+			}
+
+			if(Flags & TILEFLAG_YFLIP)
+			{
+				y0 = y3;
+				y2 = y1;
+				y3 = y1;
+				y1 = y0;
+			}
+
+			if(Flags & TILEFLAG_ROTATE)
+			{
+				float Tmp = x0;
+				x0 = x3;
+				x3 = x2;
+				x2 = x1;
+				x1 = Tmp;
+				Tmp = y0;
+				y0 = y3;
+				y3 = y2;
+				y2 = y1;
+				y1 = Tmp;
+			}
+
+			// the original draws every tile as a freeform with the corners in
+			// TR/TL/BR/BL order, which mirrors it horizontally, and rotates the
+			// corners around the tile center by the block aspect
+			vec2 TilePos[4] = {
+				vec2(x * Scale + Scale, y * Scale),
+				vec2(x * Scale, y * Scale),
+				vec2(x * Scale + Scale, y * Scale + Scale),
+				vec2(x * Scale, y * Scale + Scale)
+			};
+
+			if(Rotation != 0.0f)
+			{
+				const int CenterX = (int)(x * Scale + Scale / 2);
+				const int CenterY = (int)(y * Scale + Scale / 2);
+				for(int i = 0; i < 4; i++)
+				{
+					const int Rx = (int)TilePos[i].x - CenterX;
+					const int Ry = (int)TilePos[i].y - CenterY;
+					TilePos[i].x = (int)(Rx * cephes_cosf(Rotation) - Ry * cephes_sinf(Rotation) + CenterX);
+					TilePos[i].y = (int)(Rx * cephes_sinf(Rotation) + Ry * cephes_cosf(Rotation) + CenterY);
+				}
+			}
+
+			// the sway offsets the two top corners horizontally
+			float TileOffSetX[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+			if(Sway)
+			{
+				TileOffSetX[0] = LeafOffX;
+				TileOffSetX[1] = LeafOffX;
+			}
+
+			Graphics()->QuadsSetSubsetFree(x0, y0, x1, y1, x3, y3, x2, y2);
+			const IGraphics::CFreeformItem Freeform(
+				TilePos[0].x + TileOffSetX[0], TilePos[0].y,
+				TilePos[1].x + TileOffSetX[1], TilePos[1].y,
+				TilePos[2].x + TileOffSetX[2], TilePos[2].y,
+				TilePos[3].x + TileOffSetX[3], TilePos[3].y);
+			Graphics()->QuadsDrawFreeform(&Freeform, 1);
+		}
+	}
+
+	Graphics()->QuadsEnd();
 }
 
 void CRenderLayerTile::Init()

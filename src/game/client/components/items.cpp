@@ -160,6 +160,33 @@ void CItems::RenderPickup(const CNetObj_Pickup *pPrev, const CNetObj_Pickup *pCu
 		return;
 	}
 
+	// MineTee: food drops (cow/pig meat) are drawn from minetee-food.png, a
+	// 64x32 sheet with two 32x32 sprites. The original picks the sprite via
+	// SelectSprite and calls DrawSprite(Pos, 64.0f); because SelectSprite
+	// scales by w/sqrt(w²+h²) with w=h=1 grid cell, the resulting quad is
+	// 64/sqrt(2) = 45.25 px square, centered on the pickup.
+	if(pCurrent->m_Type == POWERUP_FOOD)
+	{
+		static float s_FoodTime = 0.0f;
+		static float s_FoodLastLocalTime = LocalTime();
+		float Offset = Pos.y / 32.0f + Pos.x / 32.0f;
+		s_FoodTime += (LocalTime() - s_FoodLastLocalTime) * GameClient()->GetAnimationPlaybackSpeed();
+		Pos += direction(s_FoodTime * 2.0f + Offset) * 2.5f;
+		s_FoodLastLocalTime = LocalTime();
+
+		Graphics()->QuadsSetRotation(0);
+		Graphics()->TextureSet(g_pData->m_aImages[IMAGE_MINETEE_FOOD].m_Id);
+		Graphics()->QuadsBegin();
+		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+		const int FoodSubtype = std::clamp(pCurrent->m_Subtype, 0, 1);
+		Graphics()->QuadsSetSubset(FoodSubtype * 0.5f, 0.0f, (FoodSubtype + 1) * 0.5f, 1.0f);
+		const float FoodSize = 64.0f / sqrtf(2.0f);
+		IGraphics::CQuadItem QuadItem(Pos.x, Pos.y, FoodSize, FoodSize);
+		Graphics()->QuadsDraw(&QuadItem, 1);
+		Graphics()->QuadsEnd();
+		return;
+	}
+
 	if(pCurrent->m_Type == POWERUP_HEALTH)
 	{
 		QuadOffset = m_PickupHealthOffset;

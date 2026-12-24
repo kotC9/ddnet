@@ -17,7 +17,7 @@ void CMapRenderer::Clear()
 	m_vpRenderLayers.clear();
 }
 
-void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImages, const IEnvelopeEval *pEnvelopeEval, std::optional<FCallbackMapRendererInit> CallbackMapRendererInitOptional, bool TileAndQuadBuffering)
+void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImages, const IEnvelopeEval *pEnvelopeEval, std::optional<FCallbackMapRendererInit> CallbackMapRendererInitOptional, bool TileAndQuadBuffering, const CBlockManager *pBlockManager)
 {
 	Clear();
 
@@ -174,6 +174,14 @@ void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImag
 				// MineTee: darken the background layer like the original client.
 				if(MineTeeBGLayer)
 					static_cast<CRenderLayerTile *>(pRenderLayer.get())->SetColorRGB(0.35f, 0.35f, 0.35f);
+				//
+
+				// MineTee: render the non-game tile layers with the original MineTee
+				// client's freeform tile path (every tile is mirrored horizontally).
+				// The mineable block layer additionally gets the block aspect
+				// rotation, half-tile flipping and leaf sway from the block manager.
+				if(pBlockManager && pLayers->MineTeeLayer() && LayerType == LAYER_DEFAULT_TILESET)
+					static_cast<CRenderLayerTile *>(pRenderLayer.get())->SetMineTee(pBlockManager, MineTeeLayer);
 				//
 
 				pRenderLayer->OnInit(Graphics(), TextRender(), RenderMap(), pEnvelopeManager, pLayers->Map(), pMapImages, CallbackLayerInitOptional, LayerTileAndQuadBuffering);

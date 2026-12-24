@@ -3192,6 +3192,7 @@ void CGameClient::CClientData::Reset()
 	std::fill(std::begin(m_aMineTeeItems), std::end(m_aMineTeeItems), 0);
 	std::fill(std::begin(m_aMineTeeAmmo), std::end(m_aMineTeeAmmo), 0);
 	m_MineTeeSelected = 0;
+	m_MineTeeInWater = false;
 	//
 
 	for(auto &Info : m_aSixup)

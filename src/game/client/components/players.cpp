@@ -949,6 +949,19 @@ void CPlayers::RenderPlayer(
 
 	RenderTools()->RenderTee(&State, &RenderInfo, Player.m_Emote, Direction, Position, Alpha);
 
+	// MineTee: splash when a player enters or leaves deep water, like the
+	// original players.cpp which checks the MineTee tile at the player position
+	// after rendering the tee.
+	if(ClientId >= 0 && GameClient()->Layers()->MineTeeLayer())
+	{
+		const bool InWater = Collision()->GetMineTeeTileIndexAt(Position) == CBlockManager::WATER_D;
+		if(GameClient()->m_aClients[ClientId].m_MineTeeInWater != InWater)
+		{
+			GameClient()->m_aClients[ClientId].m_MineTeeInWater = InWater;
+			GameClient()->m_Effects.WaterSplit(Position, vec2(0, -1));
+		}
+	}
+
 	float TeeAnimScale, TeeBaseSize;
 	CRenderTools::GetRenderTeeAnimScaleAndBaseSize(&RenderInfo, TeeAnimScale, TeeBaseSize);
 	vec2 BodyPos = Position + vec2(State.GetBody()->m_X, State.GetBody()->m_Y) * TeeAnimScale;

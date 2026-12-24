@@ -50,7 +50,10 @@ void CMapLayers::OnMapLoad()
 
 	m_EnvEvaluator = CEnvelopeState(m_pLayers->Map(), m_OnlineOnly);
 	m_EnvEvaluator.OnInterfacesInit(GameClient());
-	m_MapRenderer.Load(m_Type, m_pLayers, m_pImages, &m_EnvEvaluator, ProgressBarCallback, true);
+	// MineTee: pass the block manager so the tile layers render with the
+	// original MineTee client's freeform tile path (mirrored tiles plus the
+	// block aspect rotation, half-tile flipping and leaf sway).
+	m_MapRenderer.Load(m_Type, m_pLayers, m_pImages, &m_EnvEvaluator, ProgressBarCallback, true, GameClient()->Collision()->BlockManager());
 }
 
 void CMapLayers::OnStateChange(int NewState, int OldState)
@@ -71,7 +74,7 @@ void CMapLayers::OnRender()
 	// dynamic parameters for ingame rendering
 	m_Params.m_EntityOverlayVal = m_Type == RENDERTYPE_FULL_DESIGN ? 0 : g_Config.m_ClOverlayEntities;
 	m_Params.m_Center = GetCurCamera()->m_Center;
-	m_Params.m_Zoom = GetCurCamera()->m_Zoom;
+	m_Params.m_Zoom = GetCurCamera()->m_Zoom * GameClient()->MineTeeZoom(); // MineTee: world zoom 1.35
 	m_Params.m_RenderText = g_Config.m_ClTextEntities;
 	m_Params.m_DebugRenderGroupClips = g_Config.m_DbgRenderGroupClips;
 	m_Params.m_DebugRenderQuadClips = g_Config.m_DbgRenderQuadClips;

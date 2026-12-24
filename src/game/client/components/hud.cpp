@@ -627,7 +627,9 @@ void CHud::RenderCursor()
 	float Alpha = 1.0f;
 
 	const vec2 Center = GameClient()->m_Camera.m_Center;
-	CScreenRect ScreenRect = Graphics()->MapScreenToWorld(Center.x, Center.y, 100.0f, 100.0f, 100.0f, 0, 0, Graphics()->ScreenAspect(), 1.0f);
+	// MineTee: map with the effective world zoom so the crosshair stays aligned
+	// with the 1.35x zoomed world rendering.
+	CScreenRect ScreenRect = Graphics()->MapScreenToWorld(Center.x, Center.y, 100.0f, 100.0f, 100.0f, 0, 0, Graphics()->ScreenAspect(), GameClient()->m_Camera.m_Zoom * GameClient()->MineTeeZoom());
 	Graphics()->MapScreen(ScreenRect);
 
 	if(Client()->State() != IClient::STATE_DEMOPLAYBACK && GameClient()->m_Snap.m_pLocalCharacter)
@@ -654,7 +656,7 @@ void CHud::RenderCursor()
 
 		// Calculate factor to keep cursor on screen
 		const vec2 HalfSize = Center - ScreenRect.m_TopLeft;
-		const vec2 ScreenPos = (GameClient()->m_CursorInfo.WorldTarget() - Center) / GameClient()->m_Camera.m_Zoom;
+		const vec2 ScreenPos = (GameClient()->m_CursorInfo.WorldTarget() - Center) / (GameClient()->m_Camera.m_Zoom * GameClient()->MineTeeZoom());
 		const float ClampFactor = std::max({
 			1.0f,
 			absolute(ScreenPos.x / HalfSize.x),
@@ -672,6 +674,32 @@ void CHud::RenderCursor()
 	Graphics()->RenderQuadContainerAsSprite(m_HudQuadContainerIndex, m_aCursorOffset[CurWeapon], TargetPos.x, TargetPos.y);
 }
 
+// MineTee: HSL->RGB conversion copied from the original gameclient.h, used
+// by the hotbar ammo bars.
+static float MineTeeHueToRgb(float v1, float v2, float vH)
+{
+	if(vH < 0.0f)
+		vH += 1.0f;
+	if(vH > 1.0f)
+		vH -= 1.0f;
+	if((6.0f * vH) < 1.0f)
+		return v1 + (v2 - v1) * 6.0f * vH;
+	if((2.0f * vH) < 1.0f)
+		return v2;
+	if((3.0f * vH) < 2.0f)
+		return v1 + (v2 - v1) * ((2.0f / 3.0f) - vH) * 6.0f;
+	return v1;
+}
+
+static vec3 MineTeeHslToRgb(vec3 Hsl)
+{
+	if(Hsl.y == 0.0f)
+		return vec3(Hsl.z, Hsl.z, Hsl.z);
+	const float v2 = Hsl.z < 0.5f ? Hsl.z * (1.0f + Hsl.y) : (Hsl.z + Hsl.y) - (Hsl.y * Hsl.z);
+	const float v1 = 2.0f * Hsl.z - v2;
+	return vec3(MineTeeHueToRgb(v1, v2, Hsl.x + (1.0f / 3.0f)), MineTeeHueToRgb(v1, v2, Hsl.x), MineTeeHueToRgb(v1, v2, Hsl.x - (1.0f / 3.0f)));
+}
+
 // MineTee: the fast inventory hotbar at the bottom center of the screen,
 // fed by the CNetObj_Inventory netobj the server sends to the owner.
 void CHud::RenderMineTeeInventoryHud()
@@ -686,70 +714,99 @@ void CHud::RenderMineTeeInventoryHud()
 	if(GameClient()->m_Chat.IsActive())
 		return;
 
-	constexpr int NumSlots = 9;
-	const float SlotSize = 30.0f;
-	const float BarWidth = NumSlots * SlotSize + 4.0f;
-	const CUIRect Bar = {(m_Width - BarWidth) / 2.0f, m_Height - 36.0f, BarWidth, SlotSize + 4.0f};
-	// MineTee: tint the hotbar like the original outbox to show the paint mode
-	ColorRGBA BarColor = ColorRGBA(0.0f, 0.0f, 0.0f, 0.6f);
-	if(GameClient()->MineTeePaintMode() == CGameClient::PAINT_BACKGROUND)
-		BarColor = ColorRGBA(1.0f, 0.5f, 0.25f, 0.6f);
-	else if(GameClient()->MineTeePaintMode() == CGameClient::PAINT_FOREGROUND)
-		BarColor = ColorRGBA(0.25f, 0.5f, 1.0f, 0.6f);
-	//
-	Bar.Draw(BarColor, IGraphics::CORNER_ALL, 5.0f);
+	// MineTee: exact port of the original CHud::RenderInventoryHud layout
+	const float OutboxSize = 250.0f;
+	const CUIRect Outbox = {(m_Width / 2.0f - OutboxSize / 2.0f) + 2.5f, m_Height - 33.0f, OutboxSize - 10.0f, 30.0f};
 
-	const int Selected = std::clamp(ClientData.m_MineTeeSelected, 0, NumSlots - 1);
-	for(int i = 0; i < NumSlots; i++)
-	{
-		const int Item = ClientData.m_aMineTeeItems[i];
-		const int Ammo = ClientData.m_aMineTeeAmmo[i];
-		const CUIRect Slot = {Bar.x + 2.0f + i * SlotSize, Bar.y + 2.0f, SlotSize, SlotSize};
-
-		if(i == Selected)
-			Slot.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_ALL, 4.0f);
-
-		if(Item == 0)
-			continue;
-
-		// item icon: blocks from the MineTee tileset, weapons from the skin
-		if(Item >= NUM_WEAPONS)
-			GameClient()->m_ModalCell.RenderItem(Item, vec2(Slot.x - 0.5f, Slot.y + 3.5f), 16.0f);
-		else
-			GameClient()->m_ModalCell.RenderItem(Item, vec2(Slot.x + (SlotSize - 24.0f) / 2.0f, Slot.y + (SlotSize - 16.0f) / 2.0f), 16.0f);
-
-		// stack/ammo count in the bottom right corner
-		if(Ammo > 0)
-		{
-			char aBuf[16];
-			str_format(aBuf, sizeof(aBuf), "%d", Ammo);
-			const float FontSize = 7.0f;
-			TextRender()->TextOutlineColor(ColorRGBA(0.0f, 0.0f, 0.0f, 0.8f));
-			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
-			TextRender()->Text(Slot.x + SlotSize - 3.0f - TextRender()->TextWidth(FontSize, aBuf), Slot.y + SlotSize - FontSize - 2.0f, FontSize, aBuf);
-		}
-	}
-
-	// name of the selected item above the bar
+	// item name of the selected slot, drawn above the outbox (4px, no outline)
+	const int Selected = std::clamp(ClientData.m_MineTeeSelected, 0, 8);
 	const int SelectedItem = ClientData.m_aMineTeeItems[Selected];
-	if(SelectedItem != 0)
 	{
 		const char *pName = nullptr;
-		if(SelectedItem >= NUM_WEAPONS)
+		if(SelectedItem < NUM_WEAPONS)
+			pName = g_pData->m_Weapons.m_aId[SelectedItem].m_pName;
+		else
 		{
 			const CBlockManager::CBlockInfo *pBlockInfo = GameClient()->Collision()->BlockManager()->GetBlockInfo((unsigned char)(SelectedItem - NUM_WEAPONS));
 			if(pBlockInfo)
 				pName = pBlockInfo->m_aName;
 		}
-		else
-			pName = g_pData->m_Weapons.m_aId[SelectedItem].m_pName;
-
 		if(pName)
 		{
-			const float FontSize = 8.0f;
-			TextRender()->TextOutlineColor(ColorRGBA(0.0f, 0.0f, 0.0f, 0.8f));
-			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
-			TextRender()->Text((m_Width - TextRender()->TextWidth(FontSize, pName)) / 2.0f, Bar.y - FontSize - 2.0f, FontSize, pName);
+			const float FontSize = 4.0f;
+			const float TWidth = TextRender()->TextWidth(FontSize, pName);
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.85f));
+			TextRender()->Text(m_Width / 2.0f - TWidth / 2.0f, Outbox.y - 8.0f, FontSize, pName);
+		}
+	}
+
+	// outbox background, tinted by the active paint mode
+	Graphics()->TextureClear(); // MineTee: the original used TextureSet(-1)
+	{
+		ColorRGBA OutboxColor = ColorRGBA(0.0f, 0.0f, 0.0f, 0.6f);
+		if(GameClient()->MineTeePaintMode() == CGameClient::PAINT_BACKGROUND)
+			OutboxColor = ColorRGBA(1.0f, 0.5f, 0.25f, 0.6f);
+		else if(GameClient()->MineTeePaintMode() == CGameClient::PAINT_FOREGROUND)
+			OutboxColor = ColorRGBA(0.25f, 0.5f, 1.0f, 0.6f);
+		Outbox.Draw(OutboxColor, IGraphics::CORNER_ALL, 5.0f);
+	}
+
+	// the nine slots: a tall cell and a short ammo/stack strip below it
+	const float CellSize = (OutboxSize - 9.0f - 35.0f) / 9.0f;
+	for(int i = 0; i < 9; i++)
+	{
+		const float X = (m_Width / 2.0f - OutboxSize / 2.0f) + 5.0f + 3.0f + (i * CellSize) + (3.0f * i);
+		const CUIRect Cell = {X, m_Height - 30.0f, CellSize, 18.0f};
+		const CUIRect Strip = {X, m_Height - 12.0f, CellSize, 6.0f};
+		if(i == Selected)
+		{
+			Cell.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.8f), 0, 0.0f);
+			Strip.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.4f), 0, 0.0f);
+		}
+		else
+		{
+			Cell.Draw(ColorRGBA(0.5f, 0.5f, 0.5f, 0.8f), 0, 0.0f);
+			Strip.Draw(ColorRGBA(0.5f, 0.5f, 0.5f, 0.4f), 0, 0.0f);
+		}
+	}
+
+	// items: blocks as 8px tiles and weapons as 24x16 sprites; under each
+	// item either an HSL ammo bar (weapons) or the stack count (blocks)
+	if(Layers()->MineTeeLayer())
+	{
+		char aBuf[8];
+		for(int i = 0; i < 9; i++)
+		{
+			const int Item = ClientData.m_aMineTeeItems[i];
+			const int Ammo = ClientData.m_aMineTeeAmmo[i];
+			if(Item == 0)
+				continue;
+
+			const float X = (m_Width / 2.0f - OutboxSize / 2.0f) + 5.0f + 3.0f + (i * CellSize) + (3.0f * i);
+			const float Y = m_Height - 30.0f;
+			GameClient()->m_ModalCell.RenderItem(Item, vec2(X, Y), 8.0f);
+
+			if(Item < NUM_WEAPONS)
+			{
+				Graphics()->TextureClear(); // MineTee: the original used TextureSet(-1)
+				const int MaxAmmo = g_pData->m_Weapons.m_aId[Item].m_Maxammo;
+				vec3 Rgb;
+				if(Ammo > MaxAmmo)
+					Rgb = MineTeeHslToRgb(vec3(1.0f, 1.0f, 0.5f));
+				else
+					Rgb = MineTeeHslToRgb(vec3(((Ammo * 0.35f) / MaxAmmo), 1.0f, 0.5f));
+				const CUIRect AmmoBar = {X, Y + 18.0f, Ammo * CellSize / MaxAmmo, 6.0f};
+				AmmoBar.Draw(ColorRGBA(Rgb.r, Rgb.g, Rgb.b, 0.4f), 0, 0.0f);
+			}
+			else
+			{
+				str_format(aBuf, sizeof(aBuf), "%i", Ammo);
+				const float FontSize = 4.0f;
+				const float TWidth = TextRender()->TextWidth(FontSize, aBuf);
+				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.85f));
+				TextRender()->Text(X + CellSize / 2.0f - TWidth / 2.0f, Y + 18.0f, FontSize, aBuf);
+				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
+			}
 		}
 	}
 }

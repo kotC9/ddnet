@@ -31,6 +31,8 @@ private:
 	void OvenSmoke(vec2 Pos, vec2 Vel);
 
 public:
+	void WaterSplit(vec2 Pos, vec2 Dir); // MineTee
+
 	CEffects();
 	int Sizeof() const override { return sizeof(*this); }
 

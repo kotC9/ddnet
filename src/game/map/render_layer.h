@@ -26,6 +26,7 @@ class CMapItemLayerTilemap;
 class CMapItemLayerQuads;
 class IMap;
 class CMapImages;
+class CBlockManager; // MineTee
 
 typedef std::function<void(int GroupId, int LayerId)> FCallbackLayerInit;
 
@@ -141,6 +142,18 @@ public:
 		m_Color.g = G;
 		m_Color.b = B;
 	}
+	// MineTee: the original MineTee client renders every non-game tile layer
+	// with its own freeform tile path that mirrors each tile horizontally
+	// (vertex order TR/TL/BR/BL with swapped texture corners), and for the
+	// mineable block layer additionally applies the block aspect rotation,
+	// half-tile flipping and leaf sway. SetMineTee switches this layer to
+	// that render path; Effects enables the block-info based features.
+	void SetMineTee(const CBlockManager *pBlockManager, bool Effects)
+	{
+		m_MineTee = true;
+		m_MineTeeEffects = Effects;
+		m_pMineTeeBlockManager = pBlockManager;
+	}
 	//
 
 protected:
@@ -154,6 +167,8 @@ protected:
 	IGraphics::CTextureHandle GetTexture() const override { return m_TextureHandle; }
 	virtual bool IsDesignLayer() const { return true; }
 	const CTile *m_pTiles = nullptr;
+	void RenderMineTee(const ColorRGBA &Color, const CRenderLayerParams &Params); // MineTee
+	void RenderMineTeePass(const CTile *pTiles, int w, int h, float Scale, const ColorRGBA &Color, const CRenderLayerParams &Params, bool IgnoreOpaque, bool RequireOpaque); // MineTee
 
 private:
 	IGraphics::CTextureHandle m_TextureHandle;
@@ -241,6 +256,9 @@ protected:
 	std::optional<CRenderLayerTile::CTileLayerVisuals> m_VisualTiles;
 	const CMapItemLayerTilemap *m_pLayerTilemap;
 	ColorRGBA m_Color;
+	bool m_MineTee = false; // MineTee
+	bool m_MineTeeEffects = false; // MineTee
+	const CBlockManager *m_pMineTeeBlockManager = nullptr; // MineTee
 };
 
 class CRenderLayerQuads : public CRenderLayer

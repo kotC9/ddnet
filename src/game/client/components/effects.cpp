@@ -455,7 +455,7 @@ void CEffects::MineTeeAmbient()
 	// visible world region from the camera the same way CRenderLayerGroup does.
 	const CScreenRect Screen = Graphics()->MapScreenToWorld(
 		GameClient()->m_Camera.m_Center.x, GameClient()->m_Camera.m_Center.y,
-		100.0f, 100.0f, 100.0f, 0.0f, 0.0f, Graphics()->ScreenAspect(), GameClient()->m_Camera.m_Zoom);
+		100.0f, 100.0f, 100.0f, 0.0f, 0.0f, Graphics()->ScreenAspect(), GameClient()->m_Camera.m_Zoom * GameClient()->MineTeeZoom());
 	const int Width = pTilemap->m_Width;
 	const int Height = pTilemap->m_Height;
 	const int StartX = std::clamp((int)(Screen.m_TopLeft.x / 32.0f) - 1, 0, Width);
@@ -566,6 +566,39 @@ void CEffects::FireSplit(vec2 Pos, vec2 Dir)
 		// projectile-trail group behind the foreground tiles, which would hide
 		// the sparks inside the lava, so use the general group instead
 		GameClient()->m_Particles.Add(CParticles::GROUP_GENERAL, &p);
+	}
+}
+
+// MineTee: the blue splash shown when a player enters or leaves deep water,
+// a 1:1 port of the original CEffects::WaterSplit.
+void CEffects::WaterSplit(vec2 Pos, vec2 Dir)
+{
+	const ColorRGBA WaterColor(0.0f, 0.0f, 1.0f, 0.65f);
+	int SubType = 0;
+	for(int i = 0; i < 20; i++)
+	{
+		CParticle p;
+		p.SetDefault();
+		p.m_Spr = SPRITE_PART_SMOKE;
+		if(!SubType)
+			p.m_Vel = Dir * powf(random_float(), 3) * 600.0f;
+		else
+			p.m_Vel = random_direction() * powf(random_float(), 3) * 200.0f;
+		p.m_Pos = Pos;
+		p.m_LifeSpan = 0.45f + random_float(0.0f, 0.3f);
+		p.m_StartSize = 10.0f + random_float(0.0f, 16.0f);
+		p.m_EndSize = 0.0f;
+		p.m_Rot = random_float(0.0f, pi * 2.0f);
+		p.m_Rotspeed = random_float();
+		p.m_Gravity = 1000.0f;
+		p.m_Friction = 0.7f;
+		p.m_Color = WaterColor;
+		// like FireSplit above: the general group keeps the splash visible on
+		// top of the foreground water tiles like in the original
+		GameClient()->m_Particles.Add(CParticles::GROUP_GENERAL, &p);
+
+		if(i == 10)
+			SubType ^= 1;
 	}
 }
 

@@ -341,6 +341,10 @@ public:
 		PAINT_FOREGROUND
 	};
 	int MineTeePaintMode() const { return m_PaintMode; } // MineTee
+	// MineTee: the original MineTee renders the whole world with a zoom of 1.35
+	// (see its maplayers.cpp MapScreenToGroup), so every world-space rendering
+	// path has to apply this factor on top of the camera zoom.
+	float MineTeeZoom() const { return str_find_nocase(Client()->ServerInfo().m_aGameType, "minetee") ? 1.35f : 1.0f; } // MineTee
 	class IEditor *Editor() { return m_pEditor; }
 	class IFriends *Friends() { return m_pFriends; }
 	class IFriends *Foes() { return m_pFoes; }
@@ -580,6 +584,7 @@ public:
 		int m_aMineTeeItems[9];
 		int m_aMineTeeAmmo[9];
 		int m_MineTeeSelected;
+		bool m_MineTeeInWater; // MineTee: tracks water entry/exit for the splash effect
 
 		void UpdateSkinInfo();
 		void UpdateSkin7HatSprite(int Dummy);

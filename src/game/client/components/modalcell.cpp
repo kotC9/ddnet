@@ -1088,6 +1088,12 @@ void CModalCell::RenderItem(int ItemID, vec2 Pos, float Scale)
 			case WEAPON_HAMMER:
 				Texture = GameClient()->m_GameSkin.m_SpriteWeaponHammer;
 				break;
+			case WEAPON_HAMMER_STONE: // MineTee
+				Texture = GameClient()->m_GameSkin.m_SpriteWeaponHammerStone;
+				break;
+			case WEAPON_HAMMER_IRON: // MineTee
+				Texture = GameClient()->m_GameSkin.m_SpriteWeaponHammerIron;
+				break;
 			case WEAPON_GUN:
 				Texture = GameClient()->m_GameSkin.m_SpriteWeaponGun;
 				break;
