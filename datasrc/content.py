@@ -329,6 +329,7 @@ container.images.Add(Image("mat_shatter", "mat_shatter.png")) # MineTee
 container.images.Add(Image("minetee_fx_water", "fx_water.png")) # MineTee
 container.images.Add(Image("minetee_fx_lava", "fx_lava.png")) # MineTee
 container.images.Add(Image("minetee_fx_tombstone", "fx_tombstone.png")) # MineTee
+container.images.Add(Image("minetee_food", "minetee-food.png")) # MineTee
 
 container.pickups.Add(Pickup("health"))
 container.pickups.Add(Pickup("armor"))
@@ -429,14 +430,14 @@ container.sprites.Add(Sprite("weapon_none_body", set_game, 0, 0, 0, 0))
 container.sprites.Add(Sprite("weapon_none_cursor", set_game, 0, 0, 2, 2))
 container.sprites.Add(Sprite("weapon_none_proj", set_game, 0, 0, 0, 0))
 # MineTee: the classic game.png is used, so the MineTee weapons reuse the
-# classic laser/hammer sprite cells instead of custom atlas regions
+# classic sprite cells of the original MineTee data files
 container.sprites.Add(Sprite("weapon_rifle_body", set_game, 2, 12, 7, 3))
 container.sprites.Add(Sprite("weapon_rifle_cursor", set_game, 0, 12, 2, 2))
 container.sprites.Add(Sprite("weapon_rifle_proj", set_game, 10, 12, 2, 2))
-container.sprites.Add(Sprite("weapon_hammer_stone_body", set_game, 2, 1, 4, 3))
+container.sprites.Add(Sprite("weapon_hammer_stone_body", set_game, 20, 8, 4, 3))
 container.sprites.Add(Sprite("weapon_hammer_stone_cursor", set_game, 0, 0, 2, 2))
 container.sprites.Add(Sprite("weapon_hammer_stone_proj", set_game, 0, 0, 0, 0))
-container.sprites.Add(Sprite("weapon_hammer_iron_body", set_game, 2, 1, 4, 3))
+container.sprites.Add(Sprite("weapon_hammer_iron_body", set_game, 20, 11, 4, 3))
 container.sprites.Add(Sprite("weapon_hammer_iron_cursor", set_game, 0, 0, 2, 2))
 container.sprites.Add(Sprite("weapon_hammer_iron_proj", set_game, 0, 0, 0, 0))
 ##
