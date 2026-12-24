@@ -17,28 +17,35 @@ case "$MODE" in
 	clean)
 		rm -rf "$ROOT/build"
 		BUILD_DIR="$ROOT/build"
+		BUILD_TYPE=Debug
 		;;
 	release)
 		# Отдельный каталог, чтобы не переконфигурировать Debug-сборку
-		if [[ ! -f "$ROOT/build-release/build.ninja" ]]; then
-			cmake -S "$ROOT" -B "$ROOT/build-release" -G Ninja \
-				-DCMAKE_BUILD_TYPE=Release
-		fi
 		BUILD_DIR="$ROOT/build-release"
+		BUILD_TYPE=Release
 		;;
 	"")
-		# Обычная инкрементальная сборка; конфигурируем только если нужно
+		# Обычная инкрементальная сборка
 		BUILD_DIR="$ROOT/build"
-		if [[ ! -f "$BUILD_DIR/build.ninja" ]]; then
-			cmake -S "$ROOT" -B "$BUILD_DIR" -G Ninja \
-				-DCMAKE_BUILD_TYPE=Debug
-		fi
+		BUILD_TYPE=Debug
 		;;
 	*)
 		echo "Использование: $0 [clean|release]" >&2
 		exit 1
 		;;
 esac
+
+# Конфигурируем, если каталог сборки пустой или его нет (в т.ч. после clean)
+if [[ ! -f "$BUILD_DIR/build.ninja" ]]; then
+	command -v cmake >/dev/null || { echo "Нужен cmake (macOS: brew install cmake; Debian: apt install cmake)" >&2; exit 1; }
+	command -v ninja >/dev/null || { echo "Нужен ninja (macOS: brew install ninja; Debian: apt install ninja-build)" >&2; exit 1; }
+	echo "==> Конфигурация $BUILD_DIR ($BUILD_TYPE)"
+	# MineTee: минимальная конфигурация dev-окружения —
+	#   VULKAN=OFF: разработка идёт под OpenGL-бэкендом, не нужен glslangValidator;
+	#   VIDEORECORDER=OFF: не нужны dev-заголовки FFmpeg/x264 (в окружении только runtime).
+	cmake -S "$ROOT" -B "$BUILD_DIR" -G Ninja \
+		-DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DVULKAN=OFF -DVIDEORECORDER=OFF
+fi
 
 echo "==> Сборка в $BUILD_DIR"
 ninja -C "$BUILD_DIR" DDNet DDNet-Server miniclient
