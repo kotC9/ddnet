@@ -51,8 +51,8 @@ float cephes_sinf( float xx )
 {
   float *p;
   float x, y, z;
-  register unsigned long j;
-  register int sign;
+  unsigned long j; // MineTee: dropped the 'register' specifier, removed in C++17
+  int sign; // MineTee: dropped the 'register' specifier, removed in C++17
 
   sign = 1;
   x = xx;
