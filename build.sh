@@ -2,6 +2,7 @@
 # Сборка MineTee (форк ddnet, ветка minetee).
 #
 #   ./build.sh            # инкрементальная сборка (client + server + miniclient)
+#   ./build.sh client     # только клиент (DDNet)
 #   ./build.sh release    # отдельная конфигурация в build-release (оптимизированная)
 #   ./build.sh clean      # полная пересборка с нуля
 #
@@ -13,11 +14,19 @@ MODE="${1:-}"
 
 export PATH="$HOME/.cargo/bin:$PATH"
 
+TARGETS="DDNet DDNet-Server miniclient"
+
 case "$MODE" in
 	clean)
 		rm -rf "$ROOT/build"
 		BUILD_DIR="$ROOT/build"
 		BUILD_TYPE=Debug
+		;;
+	client)
+		# Только клиентская бинарка; сервер/miniclient не трогаем
+		BUILD_DIR="$ROOT/build"
+		BUILD_TYPE=Debug
+		TARGETS="DDNet"
 		;;
 	release)
 		# Отдельный каталог, чтобы не переконфигурировать Debug-сборку
@@ -30,7 +39,7 @@ case "$MODE" in
 		BUILD_TYPE=Debug
 		;;
 	*)
-		echo "Использование: $0 [clean|release]" >&2
+		echo "Использование: $0 [client|clean|release]" >&2
 		exit 1
 		;;
 esac
@@ -47,9 +56,12 @@ if [[ ! -f "$BUILD_DIR/build.ninja" ]]; then
 		-DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DVULKAN=OFF -DVIDEORECORDER=OFF
 fi
 
-echo "==> Сборка в $BUILD_DIR"
-ninja -C "$BUILD_DIR" DDNet DDNet-Server miniclient
+echo "==> Сборка в $BUILD_DIR: $TARGETS"
+# shellcheck disable=SC2086 # TARGETS намеренно без кавычек (несколько целей)
+ninja -C "$BUILD_DIR" $TARGETS
 
 echo
 echo "Готово:"
-ls -la "$BUILD_DIR/DDNet" "$BUILD_DIR/DDNet-Server" "$BUILD_DIR/miniclient"
+for t in $TARGETS; do
+	ls -la "$BUILD_DIR/$t"
+done
