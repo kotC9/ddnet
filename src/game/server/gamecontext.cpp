@@ -380,6 +380,23 @@ void CGameContext::CreateSoundGlobal(int Sound, int Target)
 	}
 }
 
+// MineTee
+int CGameContext::SendTileModif(int ClientID, ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved)
+{
+	CNetMsg_Sv_TileModif Msg;
+	Msg.m_X = Pos.x;
+	Msg.m_Y = Pos.y;
+	Msg.m_Group = Group;
+	Msg.m_Layer = Layer;
+	Msg.m_Index = Index;
+	Msg.m_Flags = Flags;
+	Msg.m_Reserved = Reserved;
+
+	// Extended message: vanilla clients ignore it, demos skip it
+	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientID);
+	return 0;
+}
+
 bool CGameContext::SnapLaserObject(const CSnapContext &Context, int SnapID, const vec2 &To, const vec2 &From, int StartTick, int Owner, int LaserType, int Subtype, int SwitchNumber)
 {
 	if(Context.GetClientVersion() >= VERSION_DDNET_MULTI_LASER)
@@ -1937,6 +1954,9 @@ void CGameContext::OnMessage(int MsgID, CUnpacker *pUnpacker, int ClientID)
 		case NETMSGTYPE_CL_SHOWDISTANCE:
 			OnShowDistanceNetMessage(static_cast<CNetMsg_Cl_ShowDistance *>(pRawMsg), ClientID);
 			break;
+		case NETMSGTYPE_CL_MTINPUT:
+			OnMtInputNetMessage(static_cast<CNetMsg_Cl_MtInput *>(pRawMsg), ClientID);
+			break;
 		case NETMSGTYPE_CL_SETSPECTATORMODE:
 			OnSetSpectatorModeNetMessage(static_cast<CNetMsg_Cl_SetSpectatorMode *>(pRawMsg), ClientID);
 			break;
@@ -2447,6 +2467,19 @@ void CGameContext::OnShowDistanceNetMessage(const CNetMsg_Cl_ShowDistance *pMsg,
 {
 	CPlayer *pPlayer = m_apPlayers[ClientID];
 	pPlayer->m_ShowDistance = vec2(pMsg->m_X, pMsg->m_Y);
+}
+
+void CGameContext::OnMtInputNetMessage(const CNetMsg_Cl_MtInput *pMsg, int ClientID)
+{
+	if(m_World.m_Paused || !m_pController)
+		return;
+
+	CPlayer *pPlayer = m_apPlayers[ClientID];
+	if(!pPlayer->GetCharacter() || !pPlayer->GetCharacter()->IsAlive())
+		return;
+
+	if(pMsg->m_ActiveBlock)
+		m_pController->OnClientActiveBlock(ClientID);
 }
 
 void CGameContext::OnSetSpectatorModeNetMessage(const CNetMsg_Cl_SetSpectatorMode *pMsg, int ClientID)
