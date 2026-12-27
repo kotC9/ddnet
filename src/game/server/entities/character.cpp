@@ -30,6 +30,11 @@ CCharacter::CCharacter(CGameWorld *pWorld, CNetObj_PlayerInput LastInput) :
 	m_Armor = 0;
 	m_StrongWeakID = 0;
 
+	// MineTee
+	m_TimeStuck = Server()->Tick();
+	m_TimerFluidDamage = Server()->Tick();
+	m_InWater = false;
+
 	m_Input = LastInput;
 	// never initialize both to zero
 	m_Input.m_TargetX = 0;
@@ -744,6 +749,36 @@ void CCharacter::PreTick()
 
 	m_Core.m_Input = m_Input;
 	m_Core.Tick(true, !g_Config.m_SvNoWeakHook);
+
+	// MineTee: fluid damages
+	int BlockID = Collision()->MineTeeTileIndexAt(vec2(m_Pos.x + GetProximityRadius() / 3.f, m_Pos.y - GetProximityRadius() / 3.f));
+	if(Server()->Tick() - m_TimerFluidDamage >= Server()->TickSpeed() / 2 && BlockID >= CBlockManager::LAVA_A && BlockID <= CBlockManager::LAVA_D)
+	{
+		TakeDamage(vec2(0.0f, -1.0f), 1, m_pPlayer->GetCID(), WEAPON_WORLD);
+		m_TimerFluidDamage = Server()->Tick();
+	}
+
+	if(!m_InWater)
+	{
+		if(BlockID >= CBlockManager::WATER_A && BlockID <= CBlockManager::WATER_D && Server()->Tick() - m_TimerFluidDamage >= Server()->TickSpeed() * 8)
+		{
+			m_InWater = true;
+			m_TimerFluidDamage = Server()->Tick();
+		}
+	}
+	else
+	{
+		if(BlockID < CBlockManager::WATER_A || BlockID > CBlockManager::WATER_D)
+		{
+			m_InWater = false;
+			m_TimerFluidDamage = Server()->Tick();
+		}
+		else if(Server()->Tick() - m_TimerFluidDamage >= Server()->TickSpeed() * 2)
+		{
+			TakeDamage(vec2(0.0f, -1.0f), 1, m_pPlayer->GetCID(), WEAPON_WORLD);
+			m_TimerFluidDamage = Server()->Tick();
+		}
+	}
 }
 
 void CCharacter::Tick()

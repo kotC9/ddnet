@@ -423,6 +423,10 @@ void IGameController::OnClientActiveBlock(int ClientID)
 {
 }
 
+void IGameController::GenerateMapSpawn()
+{
+}
+
 void IGameController::EndRound()
 {
 	if(m_Warmup) // game can't end when we are running warmup

@@ -30,6 +30,7 @@
 
 #include "entities/character.h"
 #include "gamemodes/DDRace.h"
+#include "gamemodes/minetee.h"
 #include "gamemodes/mod.h"
 #include "player.h"
 #include "score.h"
@@ -3622,10 +3623,15 @@ void CGameContext::OnInit(const void *pPersistentData)
 		}
 	}
 
-	if(!str_comp(Config()->m_SvGametype, "mod"))
+	if(!str_comp(Config()->m_SvGametype, "minetee"))
+		m_pController = new CGameControllerMineTee(this);
+	else if(!str_comp(Config()->m_SvGametype, "mod"))
 		m_pController = new CGameControllerMod(this);
 	else
 		m_pController = new CGameControllerDDRace(this);
+
+	// MineTee: pick a world spawn point on the MineTee layer, no-op for other gametypes
+	m_pController->GenerateMapSpawn();
 
 	const char *pCensorFilename = "censorlist.txt";
 	IOHANDLE File = Storage()->OpenFile(pCensorFilename, IOFLAG_READ | IOFLAG_SKIP_BOM, IStorage::TYPE_ALL);

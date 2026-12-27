@@ -117,6 +117,8 @@ public:
 	virtual void OnPlayerDisconnect(class CPlayer *pPlayer, const char *pReason);
 	// MineTee: the client selected a block from its inventory / hotbar
 	virtual void OnClientActiveBlock(int ClientID);
+	// MineTee: pick a world spawn point after a procedurally generated map was filled
+	virtual void GenerateMapSpawn();
 
 	virtual void OnReset();
 

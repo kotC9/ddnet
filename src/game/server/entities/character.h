@@ -249,6 +249,11 @@ public:
 	bool IsSuper() { return m_Core.m_Super; }
 
 	CSaveTee &GetRescueTeeRef() { return m_RescueTee; }
+
+	// MineTee
+	int m_TimeStuck; // tick the character was last seen unstuck (or damaged for being stuck)
+	int m_TimerFluidDamage; // shared timer for lava/water damage in CCharacter::PreTick
+	bool m_InWater;
 };
 
 enum

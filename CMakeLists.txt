@@ -2545,6 +2545,8 @@ if(SERVER)
     gamecontroller.h
     gamemodes/DDRace.cpp
     gamemodes/DDRace.h
+    gamemodes/minetee.cpp
+    gamemodes/minetee.h
     gamemodes/mod.cpp
     gamemodes/mod.h
     gameworld.cpp
