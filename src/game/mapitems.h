@@ -97,6 +97,8 @@ enum
 	ENTITY_DOOR = 49,
 	//End Of Lower Tiles
 	NUM_ENTITIES,
+	// MineTee: boss spawn, the ported map generator keeps MineTee's entity numbering
+	ENTITY_SPAWN_BOSS_DUNE = 17,
 	//Start From Top Left
 	//Tile Controllers
 	TILE_AIR = 0,

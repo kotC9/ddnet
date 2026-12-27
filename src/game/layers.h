@@ -57,6 +57,8 @@ public:
 	int MineTeeBGLayerIndex() const { return m_MineTeeBGLayerIndex; }
 	int MineTeeFGGroupIndex() const { return m_MineTeeFGGroupIndex; }
 	int MineTeeFGLayerIndex() const { return m_MineTeeFGLayerIndex; }
+	// MineTee: index of the game layer within its group, -1 if the map has none
+	int GameLayerIndex() const { return m_GameLayerIndex; }
 
 private:
 	CMapItemLayerTilemap *m_pTeleLayer;
@@ -78,6 +80,7 @@ private:
 	int m_MineTeeBGLayerIndex;
 	int m_MineTeeFGGroupIndex;
 	int m_MineTeeFGLayerIndex;
+	int m_GameLayerIndex;
 };
 
 #endif

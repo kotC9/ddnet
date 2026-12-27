@@ -255,6 +255,7 @@ public:
 
 	bool m_MapReload;
 	bool m_ReloadedWhenEmpty;
+	bool m_MapGenerated; // MineTee: the current map file was created on the fly
 	int m_RconClientID;
 	int m_RconAuthLevel;
 	int m_PrintCBIndex;
@@ -402,7 +403,10 @@ public:
 
 	void ChangeMap(const char *pMap) override;
 	const char *GetMapName() const override;
+	bool IsMapGenerated() const override;
 	int LoadMap(const char *pMapName);
+	// MineTee: write an empty MineTee world to maps/<name>.map, returns whether it succeeded
+	bool GenerateMap(const char *pMapName);
 
 	void SaveDemo(int ClientID, float Time) override;
 	void StartRecord(int ClientID) override;

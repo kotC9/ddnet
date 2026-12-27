@@ -3539,6 +3539,11 @@ void CGameContext::OnInit(const void *pPersistentData)
 		dbg_msg("blockmanager", "failed to load blocks.json, blocks will be inert");
 
 	m_Collision.Init(&m_Layers, &m_BlockManager);
+
+	// MineTee: generate the world when the engine had to create the map file (sv_map_generate)
+	m_MapGen.Init(&m_Layers, &m_Collision, &m_BlockManager);
+	if(Server()->IsMapGenerated())
+		m_MapGen.FillMap(Config()->m_SvMapGenerationSeed);
 	m_World.m_pTuningList = m_aTuningList;
 	m_World.m_Core.InitSwitchers(m_Collision.m_HighestSwitchNumber);
 

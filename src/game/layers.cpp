@@ -36,6 +36,7 @@ CLayers::CLayers()
 	m_MineTeeBGLayerIndex = -1;
 	m_MineTeeFGGroupIndex = -1;
 	m_MineTeeFGLayerIndex = -1;
+	m_GameLayerIndex = -1;
 }
 
 void CLayers::Init(class IKernel *pKernel)
@@ -61,6 +62,7 @@ void CLayers::Init(class IKernel *pKernel)
 	m_MineTeeBGLayerIndex = -1;
 	m_MineTeeFGGroupIndex = -1;
 	m_MineTeeFGLayerIndex = -1;
+	m_GameLayerIndex = -1;
 
 	for(int g = 0; g < NumGroups(); g++)
 	{
@@ -77,6 +79,7 @@ void CLayers::Init(class IKernel *pKernel)
 				{
 					m_pGameLayer = pTilemap;
 					m_pGameGroup = pGroup;
+					m_GameLayerIndex = l; // MineTee: the ported map generator writes boss entities into the game layer
 
 					// make sure the game group has standard settings
 					m_pGameGroup->m_OffsetX = 0;
@@ -196,6 +199,7 @@ void CLayers::InitBackground(class IMap *pMap)
 	m_MineTeeBGLayerIndex = -1;
 	m_MineTeeFGGroupIndex = -1;
 	m_MineTeeFGLayerIndex = -1;
+	m_GameLayerIndex = -1;
 
 	for(int g = 0; g < NumGroups(); g++)
 	{
@@ -212,6 +216,7 @@ void CLayers::InitBackground(class IMap *pMap)
 				{
 					m_pGameLayer = pTilemap;
 					m_pGameGroup = pGroup;
+					m_GameLayerIndex = l; // MineTee: the ported map generator writes boss entities into the game layer
 
 					// make sure the game group has standard settings
 					m_pGameGroup->m_OffsetX = 0;

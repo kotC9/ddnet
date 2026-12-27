@@ -2549,6 +2549,11 @@ if(SERVER)
     gamemodes/mod.h
     gameworld.cpp
     gameworld.h
+    mapgen.cpp
+    mapgen.h
+    mapstructures.h
+    noise.cpp
+    noise.h
     player.cpp
     player.h
     save.cpp
@@ -2757,6 +2762,7 @@ if(GTEST_FOUND OR DOWNLOAD_GTEST)
     jsonwriter.cpp
     linereader.cpp
     mapbugs.cpp
+    mapgen.cpp
     math.cpp
     memory.cpp
     name_ban.cpp

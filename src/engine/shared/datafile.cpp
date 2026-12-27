@@ -9,6 +9,9 @@
 #include <base/system.h>
 #include <engine/storage.h>
 
+// MineTee: CreateEmptyMineTeeMap builds datafile map items
+#include <game/mapitems.h>
+
 #include "uuid_manager.h"
 
 #include <cstdlib>
@@ -940,4 +943,237 @@ void CDataFileWriter::Finish()
 
 	io_close(m_File);
 	m_File = 0;
+}
+
+namespace {
+
+// MineTee: same conversion as gamecore.h's StrToInts, unavailable at engine level
+void StrToIntsLocal(int *pInts, int Num, const char *pStr)
+{
+	int Index = 0;
+	while(Num)
+	{
+		char aBuf[4] = {0, 0, 0, 0};
+		for(int c = 0; c < 4 && pStr[Index]; c++, Index++)
+			aBuf[c] = pStr[Index];
+		*pInts = ((aBuf[0] + 128) << 24) | ((aBuf[1] + 128) << 16) | ((aBuf[2] + 128) << 8) | (aBuf[3] + 128);
+		pInts++;
+		Num--;
+	}
+
+	// null terminate
+	pInts[-1] &= 0xffffff00;
+}
+
+} // anonymous namespace
+
+// MineTee: ported from MineTee's engine/shared/datafile.cpp's engine/shared/datafile.cpp (CDataFileWriter::CreateEmptyMineTeeMap),
+// written without the optional embedded tileset and with the DDNet layer image fields set.
+bool CDataFileWriter::CreateEmptyMineTeeMap(class IStorage *pStorage, const char *pFilename, int Width, int Height)
+{
+	dbg_msg("CDataFileWriter", "saving empty MineTee map to '%s'...", pFilename);
+
+	if(!Open(pStorage, pFilename))
+	{
+		dbg_msg("CDataFileWriter", "failed to open file '%s'...", pFilename);
+		return false;
+	}
+
+	CTile *pTiles = (CTile *)malloc(sizeof(CTile) * Width * Height);
+	mem_zero(pTiles, sizeof(CTile) * Width * Height);
+	int LayerCount = 0, GroupCount = 0;
+
+	// save version
+	{
+		CMapItemVersion Item;
+		Item.m_Version = 1;
+		AddItem(MAPITEMTYPE_VERSION, 0, sizeof(Item), &Item);
+	}
+
+	// save map info
+	{
+		CMapItemInfo Item;
+		Item.m_Version = 1;
+		Item.m_Author = -1;
+		Item.m_MapVersion = -1;
+		Item.m_Credits = -1;
+		Item.m_License = -1;
+
+		AddItem(MAPITEMTYPE_INFO, 0, sizeof(Item), &Item);
+	}
+
+	// save images
+	{
+		CMapItemImage Item;
+		Item.m_Version = CMapItemImage::CURRENT_VERSION;
+		char aName[12];
+		mem_zero(aName, sizeof(aName));
+		str_copy(aName, "minetee", sizeof(aName));
+		Item.m_ImageName = AddDataString(aName);
+		Item.m_External = 1;
+		// v1 images default to RGBA, MineTee clients load their own tileset for this image name
+		Item.m_Width = 1024;
+		Item.m_Height = 1024;
+		Item.m_ImageData = -1;
+		AddItem(MAPITEMTYPE_IMAGE, 0, sizeof(Item), &Item);
+	}
+
+	// Background Layer
+	{
+		CMapItemGroup GItem;
+		GItem.m_NumLayers = 1;
+		GItem.m_StartLayer = LayerCount;
+		GItem.m_Version = CMapItemGroup::CURRENT_VERSION;
+		GItem.m_ParallaxX = 0;
+		GItem.m_ParallaxY = 0;
+		GItem.m_OffsetX = 0;
+		GItem.m_OffsetY = 0;
+		GItem.m_UseClipping = 0;
+		GItem.m_ClipX = 0;
+		GItem.m_ClipY = 0;
+		GItem.m_ClipW = 0;
+		GItem.m_ClipH = 0;
+		StrToIntsLocal(GItem.m_aName, sizeof(GItem.m_aName) / sizeof(int), "\0");
+
+		CMapItemLayerQuads Item;
+		Item.m_Layer.m_Version = 0;
+		Item.m_Layer.m_Flags = 0;
+		Item.m_Layer.m_Type = LAYERTYPE_QUADS;
+		Item.m_Image = -1;
+		Item.m_NumQuads = 1;
+		Item.m_Version = 2;
+		StrToIntsLocal(Item.m_aName, sizeof(Item.m_aName) / sizeof(int), "Quads\0");
+
+		CQuad QuadBkg;
+		const int BkgWidth = 1000000;
+		const int BkgHeight = 800000;
+		QuadBkg.m_ColorEnv = -1;
+		QuadBkg.m_ColorEnvOffset = 0;
+		QuadBkg.m_PosEnv = -1;
+		QuadBkg.m_PosEnvOffset = 0;
+		QuadBkg.m_aPoints[0].x = QuadBkg.m_aPoints[2].x = -BkgWidth;
+		QuadBkg.m_aPoints[1].x = QuadBkg.m_aPoints[3].x = BkgWidth;
+		QuadBkg.m_aPoints[0].y = QuadBkg.m_aPoints[1].y = -BkgHeight;
+		QuadBkg.m_aPoints[2].y = QuadBkg.m_aPoints[3].y = BkgHeight;
+		QuadBkg.m_aPoints[4].x = QuadBkg.m_aPoints[4].y = 0;
+		QuadBkg.m_aColors[0].r = QuadBkg.m_aColors[1].r = 94;
+		QuadBkg.m_aColors[0].g = QuadBkg.m_aColors[1].g = 132;
+		QuadBkg.m_aColors[0].b = QuadBkg.m_aColors[1].b = 174;
+		QuadBkg.m_aColors[0].a = QuadBkg.m_aColors[1].a = 255;
+		QuadBkg.m_aColors[2].r = QuadBkg.m_aColors[3].r = 204;
+		QuadBkg.m_aColors[2].g = QuadBkg.m_aColors[3].g = 232;
+		QuadBkg.m_aColors[2].b = QuadBkg.m_aColors[3].b = 255;
+		QuadBkg.m_aColors[2].a = QuadBkg.m_aColors[3].a = 255;
+		QuadBkg.m_aTexcoords[0].x = 0;
+		QuadBkg.m_aTexcoords[0].y = 0;
+		QuadBkg.m_aTexcoords[1].x = 1 << 10;
+		QuadBkg.m_aTexcoords[1].y = 0;
+		QuadBkg.m_aTexcoords[2].x = 0;
+		QuadBkg.m_aTexcoords[2].y = 1 << 10;
+		QuadBkg.m_aTexcoords[3].x = 1 << 10;
+		QuadBkg.m_aTexcoords[3].y = 1 << 10;
+		Item.m_Data = AddDataSwapped(sizeof(CQuad), &QuadBkg);
+		AddItem(MAPITEMTYPE_LAYER, LayerCount++, sizeof(Item), &Item);
+		AddItem(MAPITEMTYPE_GROUP, GroupCount++, sizeof(GItem), &GItem);
+	}
+
+	// Game Group
+	{
+		CMapItemGroup GItem;
+		GItem.m_Version = CMapItemGroup::CURRENT_VERSION;
+		GItem.m_NumLayers = 4;
+		GItem.m_StartLayer = LayerCount;
+		GItem.m_ParallaxX = 100;
+		GItem.m_ParallaxY = 100;
+		GItem.m_OffsetX = 0;
+		GItem.m_OffsetY = 0;
+		GItem.m_UseClipping = 0;
+		GItem.m_ClipX = 0;
+		GItem.m_ClipY = 0;
+		GItem.m_ClipW = 0;
+		GItem.m_ClipH = 0;
+		StrToIntsLocal(GItem.m_aName, sizeof(GItem.m_aName) / sizeof(int), "Game\0");
+
+		CMapItemLayerTilemap Item;
+		Item.m_Layer.m_Version = 0;
+		Item.m_Layer.m_Flags = 0;
+		Item.m_Layer.m_Type = LAYERTYPE_TILES;
+		Item.m_Version = 3;
+		Item.m_Width = Width;
+		Item.m_Height = Height;
+		Item.m_Color.r = Item.m_Color.g = Item.m_Color.b = Item.m_Color.a = 255;
+		Item.m_ColorEnv = -1;
+		Item.m_ColorEnvOffset = 0;
+		Item.m_Tele = Item.m_Speedup = Item.m_Front = Item.m_Switch = Item.m_Tune = -1;
+
+		// mt-bg
+		StrToIntsLocal(Item.m_aName, sizeof(Item.m_aName) / sizeof(int), "mt-bg\0");
+		Item.m_Image = 0;
+		Item.m_Flags = 0;
+		Item.m_Data = AddData(sizeof(CTile) * Width * Height, pTiles);
+		AddItem(MAPITEMTYPE_LAYER, LayerCount++, sizeof(Item), &Item);
+		// game
+		StrToIntsLocal(Item.m_aName, sizeof(Item.m_aName) / sizeof(int), "Game\0");
+		Item.m_Image = -1;
+		Item.m_Flags = TILESLAYERFLAG_GAME;
+		Item.m_Data = AddData(sizeof(CTile) * Width * Height, pTiles);
+		AddItem(MAPITEMTYPE_LAYER, LayerCount++, sizeof(Item), &Item);
+		// mt-break
+		StrToIntsLocal(Item.m_aName, sizeof(Item.m_aName) / sizeof(int), "mt-break\0");
+		Item.m_Image = 0;
+		Item.m_Flags = 0;
+		Item.m_Data = AddData(sizeof(CTile) * Width * Height, pTiles);
+		AddItem(MAPITEMTYPE_LAYER, LayerCount++, sizeof(Item), &Item);
+		// mt-fg
+		StrToIntsLocal(Item.m_aName, sizeof(Item.m_aName) / sizeof(int), "mt-fg\0");
+		Item.m_Data = AddData(sizeof(CTile) * Width * Height, pTiles);
+		AddItem(MAPITEMTYPE_LAYER, LayerCount++, sizeof(Item), &Item);
+		AddItem(MAPITEMTYPE_GROUP, GroupCount++, sizeof(GItem), &GItem);
+	}
+
+	// Light Group
+	{
+		CMapItemGroup GItem;
+		GItem.m_Version = CMapItemGroup::CURRENT_VERSION;
+		GItem.m_NumLayers = 1;
+		GItem.m_StartLayer = LayerCount;
+		GItem.m_ParallaxX = 100;
+		GItem.m_ParallaxY = 100;
+		GItem.m_OffsetX = 0;
+		GItem.m_OffsetY = 0;
+		GItem.m_UseClipping = 0;
+		GItem.m_ClipX = 0;
+		GItem.m_ClipY = 0;
+		GItem.m_ClipW = 0;
+		GItem.m_ClipH = 0;
+		StrToIntsLocal(GItem.m_aName, sizeof(GItem.m_aName) / sizeof(int), "\0");
+
+		CMapItemLayerTilemap Item;
+		Item.m_Layer.m_Version = 0;
+		Item.m_Layer.m_Flags = 0;
+		Item.m_Layer.m_Type = LAYERTYPE_TILES;
+		Item.m_Version = 3;
+		Item.m_Width = Width;
+		Item.m_Height = Height;
+		Item.m_Color.r = Item.m_Color.g = Item.m_Color.b = Item.m_Color.a = 255;
+		Item.m_ColorEnv = -1;
+		Item.m_ColorEnvOffset = 0;
+		Item.m_Tele = Item.m_Speedup = Item.m_Front = Item.m_Switch = Item.m_Tune = -1;
+
+		// mt-light
+		StrToIntsLocal(Item.m_aName, sizeof(Item.m_aName) / sizeof(int), "mt-light\0");
+		Item.m_Image = 0;
+		Item.m_Flags = 0;
+		Item.m_Data = AddData(sizeof(CTile) * Width * Height, pTiles);
+		AddItem(MAPITEMTYPE_LAYER, LayerCount++, sizeof(Item), &Item);
+		AddItem(MAPITEMTYPE_GROUP, GroupCount++, sizeof(GItem), &GItem);
+	}
+
+	free(pTiles);
+
+	// finish the data file
+	Finish();
+	dbg_msg("CDataFileWriter", "saving done");
+
+	return true;
 }

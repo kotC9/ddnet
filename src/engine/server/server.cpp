@@ -17,6 +17,7 @@
 #include <engine/shared/compression.h>
 #include <engine/shared/config.h>
 #include <engine/shared/console.h>
+#include <engine/shared/datafile.h>
 #include <engine/shared/demo.h>
 #include <engine/shared/econ.h>
 #include <engine/shared/fifo.h>
@@ -334,6 +335,7 @@ CServer::CServer()
 
 	m_MapReload = false;
 	m_ReloadedWhenEmpty = false;
+	m_MapGenerated = false; // MineTee
 	m_aCurrentMap[0] = '\0';
 
 	m_RconClientID = IServer::RCON_CID_SERV;
@@ -2523,6 +2525,53 @@ const char *CServer::GetMapName() const
 	return pMapShortName;
 }
 
+bool CServer::IsMapGenerated() const
+{
+	return m_MapGenerated;
+}
+
+// MineTee: write an empty MineTee world, ported part of MineTee's CServer::LoadMap generation hook
+bool CServer::GenerateMap(const char *pMapName)
+{
+	char aBuf[IO_MAX_PATH_LENGTH];
+	str_format(aBuf, sizeof(aBuf), "maps/%s.map", pMapName);
+
+	int Width, Height;
+	switch(Config()->m_SvMapSize)
+	{
+	case 1: // medium
+		Width = 1500;
+		Height = 200;
+		break;
+	case 2: // large
+		Width = 3000;
+		Height = 400;
+		break;
+	case 3: // nomemory
+		Width = 10000;
+		Height = 800;
+		break;
+	default: // small
+		Width = 300;
+		Height = 100;
+		break;
+	}
+
+	// the map storage folder may not exist on a fresh server
+	Storage()->CreateFolder("maps", IStorage::TYPE_SAVE);
+
+	CDataFileWriter Writer;
+	if(!Writer.CreateEmptyMineTeeMap(Storage(), aBuf, Width, Height))
+	{
+		dbg_msg("mapgen", "failed to generate map '%s'", pMapName);
+		return false;
+	}
+
+	dbg_msg("mapgen", "generated empty MineTee map '%s' (%dx%d, seed=%d)", pMapName, Width, Height,
+		Config()->m_SvMapGenerationSeed);
+	return true;
+}
+
 void CServer::ChangeMap(const char *pMap)
 {
 	str_copy(Config()->m_SvMap, pMap);
@@ -2532,13 +2581,21 @@ void CServer::ChangeMap(const char *pMap)
 int CServer::LoadMap(const char *pMapName)
 {
 	m_MapReload = false;
+	m_MapGenerated = false; // MineTee
 
 	char aBuf[IO_MAX_PATH_LENGTH];
 	str_format(aBuf, sizeof(aBuf), "maps/%s.map", pMapName);
 	GameServer()->OnMapChange(aBuf, sizeof(aBuf));
 
 	if(!m_pMap->Load(aBuf))
-		return 0;
+	{
+		// MineTee: generate a fresh world when the configured map file is missing
+		if(!Config()->m_SvMapGenerate || Storage()->FileExists(aBuf, IStorage::TYPE_SAVE) || !GenerateMap(pMapName))
+			return 0;
+		if(!m_pMap->Load(aBuf))
+			return 0;
+		m_MapGenerated = true;
+	}
 
 	// stop recording when we change map
 	for(int i = 0; i < MAX_CLIENTS + 1; i++)

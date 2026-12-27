@@ -269,7 +269,7 @@ public:
 	bool Init(const char *pBlocksData, int BlocksDataSize);
 
 	CBlockInfo *GetBlockInfo(int BlockID);
-	bool IsFluid(int BlockID, int *pType);
+	bool IsFluid(int BlockID, int *pType = nullptr);
 };
 
 #endif

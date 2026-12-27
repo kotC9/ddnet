@@ -15,6 +15,7 @@
 
 #include "eventhandler.h"
 #include "gameworld.h"
+#include "mapgen.h"
 #include "teehistorian.h"
 
 #include <memory>
@@ -86,6 +87,7 @@ class CGameContext : public IGameServer
 	CLayers m_Layers;
 	CCollision m_Collision;
 	CBlockManager m_BlockManager;
+	CMapGen m_MapGen; // MineTee: world generator
 	protocol7::CNetObjHandler m_NetObjHandler7;
 	CNetObjHandler m_NetObjHandler;
 	CTuningParams m_Tuning;

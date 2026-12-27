@@ -127,6 +127,8 @@ public:
 	int AddDataSwapped(size_t Size, const void *pData);
 	int AddDataString(const char *pStr);
 	void Finish();
+	// MineTee: writes an all-air map with the mt-bg/mt-break/mt-fg/mt-light layer setup
+	bool CreateEmptyMineTeeMap(class IStorage *pStorage, const char *pFilename, int Width, int Height);
 };
 
 #endif

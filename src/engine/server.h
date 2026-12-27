@@ -269,6 +269,9 @@ public:
 
 	virtual const char *GetMapName() const = 0;
 
+	// MineTee: whether the current map was generated on the fly because the sv_map file was missing
+	virtual bool IsMapGenerated() const = 0;
+
 	virtual bool IsSixup(int ClientID) const = 0;
 };
 
