@@ -1116,6 +1116,7 @@ set(EXPECTED_DATA
   audio/wp_switch-03.wv
   autoexec_server.cfg
   blob.png
+  blocks.json
   censorlist.txt
   console.png
   console_bar.png
@@ -1989,6 +1990,8 @@ set_src(ENGINE_GFX GLOB src/engine/gfx
 )
 set_src(GAME_SHARED GLOB src/game
   alloc.h
+  block_manager.cpp
+  block_manager.h
   collision.cpp
   collision.h
   ddracechat.h
@@ -2737,6 +2740,7 @@ if(GTEST_FOUND OR DOWNLOAD_GTEST)
   set_src(TESTS GLOB src/test
     aio.cpp
     bezier.cpp
+    block_manager.cpp
     blocklist_driver.cpp
     bytes_be.cpp
     color.cpp
