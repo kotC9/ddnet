@@ -6,6 +6,7 @@
 #include <engine/console.h>
 #include <engine/server.h>
 
+#include <game/block_manager.h>
 #include <game/collision.h>
 #include <game/generated/protocol.h>
 #include <game/layers.h>
@@ -84,6 +85,7 @@ class CGameContext : public IGameServer
 	IAntibot *m_pAntibot;
 	CLayers m_Layers;
 	CCollision m_Collision;
+	CBlockManager m_BlockManager;
 	protocol7::CNetObjHandler m_NetObjHandler7;
 	CNetObjHandler m_NetObjHandler;
 	CTuningParams m_Tuning;
@@ -523,6 +525,7 @@ private:
 
 public:
 	CLayers *Layers() { return &m_Layers; }
+	CBlockManager *BlockManager() { return &m_BlockManager; }
 	CScore *Score() { return m_pScore; }
 
 	enum

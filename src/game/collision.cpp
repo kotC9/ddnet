@@ -9,6 +9,7 @@
 #include <cmath>
 #include <engine/map.h>
 
+#include <game/block_manager.h>
 #include <game/collision.h>
 #include <game/layers.h>
 #include <game/mapitems.h>
@@ -39,9 +40,11 @@ vec2 ClampVel(int MoveRestriction, vec2 Vel)
 CCollision::CCollision()
 {
 	m_pTiles = 0;
+	m_pMineTeeTiles = 0;
 	m_Width = 0;
 	m_Height = 0;
 	m_pLayers = 0;
+	m_pBlockManager = 0;
 
 	m_pTele = 0;
 	m_pSpeedup = 0;
@@ -56,14 +59,45 @@ CCollision::~CCollision()
 	Dest();
 }
 
-void CCollision::Init(class CLayers *pLayers)
+void CCollision::Init(class CLayers *pLayers, class CBlockManager *pBlockManager)
 {
 	Dest();
 	m_HighestSwitchNumber = 0;
 	m_pLayers = pLayers;
+	m_pBlockManager = pBlockManager;
+	m_pMineTeeTiles = 0;
 	m_Width = m_pLayers->GameLayer()->m_Width;
 	m_Height = m_pLayers->GameLayer()->m_Height;
 	m_pTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(m_pLayers->GameLayer()->m_Data));
+
+	// MineTee: mirror the block layer for solidity, health and per-block behavior
+	if(m_pBlockManager && m_pLayers->MineTeeLayer())
+	{
+		int MineTeeWidth = m_pLayers->MineTeeLayer()->m_Width;
+		int MineTeeHeight = m_pLayers->MineTeeLayer()->m_Height;
+		unsigned int Size = m_pLayers->Map()->GetDataSize(m_pLayers->MineTeeLayer()->m_Data);
+		if(MineTeeWidth == m_Width && MineTeeHeight == m_Height &&
+			Size >= (size_t)m_Width * m_Height * sizeof(CTile))
+		{
+			m_pMineTeeTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(m_pLayers->MineTeeLayer()->m_Data));
+			for(int i = 0; i < m_Width * m_Height; i++)
+			{
+				CBlockManager::CBlockInfo *pBlockInfo = m_pBlockManager->GetBlockInfo(m_pMineTeeTiles[i].m_Index);
+				if(!pBlockInfo)
+					continue;
+				if(!pBlockInfo->m_Hookable && m_pTiles[i].m_Index == TILE_SOLID)
+					m_pTiles[i].m_Index = TILE_NOHOOK;
+				// m_Reserved stores the remaining block health, 0 means unset in the map file
+				if(m_pMineTeeTiles[i].m_Reserved == 0)
+					m_pMineTeeTiles[i].m_Reserved = pBlockInfo->m_Health;
+			}
+		}
+		else
+		{
+			dbg_msg("collision", "mt-break layer size %dx%d does not match the game layer size %dx%d, ignoring MineTee tiles",
+				MineTeeWidth, MineTeeHeight, m_Width, m_Height);
+		}
+	}
 
 	if(m_pLayers->TeleLayer())
 	{
@@ -569,6 +603,29 @@ void CCollision::Dest()
 
 int CCollision::IsSolid(int x, int y) const
 {
+	// MineTee blocks decide solidity by their properties, not by the tile index
+	if(m_pMineTeeTiles)
+	{
+		int Nx = clamp(x / 32, 0, m_Width - 1);
+		int Ny = clamp(y / 32, 0, m_Height - 1);
+		int BlockId = m_pMineTeeTiles[Ny * m_Width + Nx].m_Index;
+		CBlockManager::CBlockInfo *pBlockInfo = m_pBlockManager->GetBlockInfo(BlockId);
+		if(pBlockInfo)
+		{
+			if(Ny > 0 && pBlockInfo->m_HalfTile)
+			{
+				int TileIndexTop = m_pMineTeeTiles[Nx + (Ny - 1) * m_Width].m_Index;
+				int TileY = Ny * 32;
+				return (!TileIndexTop && y >= TileY + 16.0f) || (TileIndexTop && y <= TileY + 16.0f);
+			}
+			int FluidType = 0;
+			if(m_pBlockManager->IsFluid(BlockId, &FluidType))
+				return false;
+			if(!pBlockInfo->m_PlayerCollide)
+				return false;
+		}
+	}
+
 	int index = GetTile(x, y);
 	return index == TILE_SOLID || index == TILE_NOHOOK;
 }
@@ -1260,4 +1317,157 @@ int CCollision::IsFTimeCheckpoint(int Index) const
 	if(z >= TILE_TIME_CHECKPOINT_FIRST && z <= TILE_TIME_CHECKPOINT_LAST)
 		return z - TILE_TIME_CHECKPOINT_FIRST;
 	return -1;
+}
+
+// MineTee
+
+int CCollision::MineTeeTileIndexAt(vec2 Pos) const
+{
+	CTile *pTile = MineTeeTileAt(Pos);
+	return pTile ? pTile->m_Index : -1;
+}
+
+CTile *CCollision::MineTeeTileAt(vec2 Pos) const
+{
+	if(!m_pMineTeeTiles)
+		return nullptr;
+
+	int TileX = (int)(Pos.x / 32.0f);
+	int TileY = (int)(Pos.y / 32.0f);
+	if(TileX >= m_Width - 1 || TileX <= 0 || TileY >= m_Height - 1 || TileY <= 0)
+		return nullptr;
+
+	return &m_pMineTeeTiles[TileY * m_Width + TileX];
+}
+
+bool CCollision::IsBlockNear(int BlockId, ivec2 MapPos, int Radius) const
+{
+	if(!m_pMineTeeTiles || Radius < 1)
+		return false;
+
+	int StartX = clamp(MapPos.x - Radius, 0, m_Width - 1);
+	int StartY = clamp(MapPos.y - Radius, 0, m_Height - 1);
+	for(int x = StartX; x < StartX + 2 * Radius && x < m_Width; x++)
+	{
+		for(int y = StartY; y < StartY + 2 * Radius && y < m_Height; y++)
+		{
+			if(m_pMineTeeTiles[y * m_Width + x].m_Index == BlockId)
+				return true;
+		}
+	}
+	return false;
+}
+
+bool CCollision::ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved, bool Limited, bool Regen)
+{
+	CMapItemGroup *pGroup = m_pLayers->GetGroup(Group);
+	if(!pGroup)
+		return false;
+	CMapItemLayer *pLayer = m_pLayers->GetLayer(pGroup->m_StartLayer + Layer);
+	if(!pLayer || pLayer->m_Type != LAYERTYPE_TILES || (Limited && Pos.y <= 1))
+		return false;
+
+	CMapItemLayerTilemap *pTilemap = reinterpret_cast<CMapItemLayerTilemap *>(pLayer);
+	int TilePos = Pos.y * pTilemap->m_Width + Pos.x;
+	if(TilePos < 0 || TilePos >= pTilemap->m_Width * pTilemap->m_Height)
+		return false;
+
+	if(pTilemap == m_pLayers->MineTeeLayer())
+	{
+		CBlockManager::CBlockInfo *pBlockInfo = m_pBlockManager ? m_pBlockManager->GetBlockInfo(Index) : nullptr;
+		if(!pBlockInfo)
+			return false;
+		// The mirror writes below index the game layer with the same offset.
+		if(TilePos >= m_Width * m_Height)
+			return false;
+
+		CTile *pTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(pTilemap->m_Data));
+		pTiles[TilePos].m_Flags = Flags;
+		pTiles[TilePos].m_Index = Index;
+		pTiles[TilePos].m_Reserved = Reserved;
+
+		if(Regen)
+			RegenerateSkip(pTiles, pTilemap->m_Width, pTilemap->m_Height, Pos, Index == 0);
+
+		// Keep the DDNet game layer in sync so DDNet collision checks (hooks, fast
+		// falling, DDNet tiles) see a block exactly where the MineTee block is.
+		if(Index == 0)
+		{
+			m_pTiles[TilePos].m_Index = 0;
+			m_pTiles[TilePos].m_Flags = 0;
+		}
+		else if(!pBlockInfo->m_Hookable)
+		{
+			m_pTiles[TilePos].m_Index = TILE_NOHOOK;
+			m_pTiles[TilePos].m_Flags = 0;
+		}
+		else
+		{
+			int FluidType = 0;
+			m_pTiles[TilePos].m_Index = m_pBlockManager->IsFluid(Index, &FluidType) ? 0 : TILE_SOLID;
+			m_pTiles[TilePos].m_Flags = 0;
+		}
+	}
+	else if(pTilemap != m_pLayers->GameLayer())
+	{
+		CTile *pTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(pTilemap->m_Data));
+		pTiles[TilePos].m_Flags = Flags;
+		pTiles[TilePos].m_Index = Index;
+		pTiles[TilePos].m_Reserved = 1;
+
+		if(Regen)
+			RegenerateSkip(pTiles, pTilemap->m_Width, pTilemap->m_Height, Pos, Index == 0);
+	}
+	else
+	{
+		// DDNet keeps raw TILE_ values in the game layer, no conversion needed.
+		m_pTiles[TilePos].m_Index = Index;
+		m_pTiles[TilePos].m_Flags = Flags;
+		m_pTiles[TilePos].m_Reserved = 1;
+	}
+
+	return true;
+}
+
+void CCollision::RegenerateSkip(CTile *pTiles, int Width, int Height, ivec2 Pos, bool Delete)
+{
+	if(!pTiles || Pos.x < 0 || Pos.x >= Width || Pos.y < 0 || Pos.y >= Height)
+		return;
+
+	int Index;
+	if(Delete)
+	{
+		// Walk back to the last solid tile and extend its run of air by the removed tile.
+		for(Index = Pos.x - 1; Index >= 1; Index--)
+		{
+			if(pTiles[Pos.y * Width + Index].m_Index)
+				break;
+		}
+		Index = maximum(1, Index);
+		pTiles[Pos.y * Width + Index].m_Skip += pTiles[Pos.y * Width + Pos.x].m_Skip + 1;
+		pTiles[Pos.y * Width + Pos.x].m_Skip = 0;
+	}
+	else
+	{
+		int Skip = 0;
+		for(Index = Pos.x - 1; Index >= 1; Index--)
+		{
+			if(!pTiles[Pos.y * Width + Index].m_Index)
+				Skip++;
+			else
+				break;
+		}
+		Index = maximum(1, Index);
+		pTiles[Pos.y * Width + Index].m_Skip = Skip;
+
+		Skip = 0;
+		for(Index = Pos.x + 1; Index < Width; Index++)
+		{
+			if(!pTiles[Pos.y * Width + Index].m_Index)
+				Skip++;
+			else
+				break;
+		}
+		pTiles[Pos.y * Width + Pos.x].m_Skip = Skip;
+	}
 }

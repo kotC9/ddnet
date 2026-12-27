@@ -3492,7 +3492,20 @@ void CGameContext::OnInit(const void *pPersistentData)
 		Server()->SnapSetStaticsize(i, m_NetObjHandler.GetObjSize(i));
 
 	m_Layers.Init(Kernel());
-	m_Collision.Init(&m_Layers);
+
+	// MineTee: block definitions drive the mt-break layer behavior, see data/blocks.json
+	void *pBlockData = nullptr;
+	unsigned BlockDataSize = 0;
+	if(Storage()->ReadFile("blocks.json", IStorage::TYPE_ALL, &pBlockData, &BlockDataSize))
+	{
+		if(!m_BlockManager.Init((const char *)pBlockData, (int)BlockDataSize))
+			dbg_msg("blockmanager", "failed to parse blocks.json, blocks will be inert");
+		free(pBlockData);
+	}
+	else
+		dbg_msg("blockmanager", "failed to load blocks.json, blocks will be inert");
+
+	m_Collision.Init(&m_Layers, &m_BlockManager);
 	m_World.m_pTuningList = m_aTuningList;
 	m_World.m_Core.InitSwitchers(m_Collision.m_HighestSwitchNumber);
 

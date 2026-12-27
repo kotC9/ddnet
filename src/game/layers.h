@@ -9,6 +9,7 @@ class IMap;
 struct CMapItemGroup;
 struct CMapItemLayer;
 struct CMapItemLayerTilemap;
+struct CTile;
 
 class CLayers
 {
@@ -42,12 +43,41 @@ public:
 	CMapItemLayerTilemap *SwitchLayer() const { return m_pSwitchLayer; }
 	CMapItemLayerTilemap *TuneLayer() const { return m_pTuneLayer; }
 
+	// MineTee
+
+	CMapItemLayerTilemap *MineTeeLayer() const { return m_pMineTeeLayer; }
+	CMapItemLayerTilemap *MineTeeBGLayer() const { return m_pMineTeeBGLayer; }
+	CMapItemLayerTilemap *MineTeeFGLayer() const { return m_pMineTeeFGLayer; }
+	CMapItemLayerTilemap *MineTeeLightsLayer() const { return m_pMineTeeLightsLayer; }
+	// Resolved tile data of the mt-light layer, null if the layer is missing or malformed.
+	CTile *MineTeeLightsTiles() const { return m_pMineTeeLightsTiles; }
+	int MineTeeGroupIndex() const { return m_MineTeeGroupIndex; }
+	int MineTeeLayerIndex() const { return m_MineTeeLayerIndex; }
+	int MineTeeBGGroupIndex() const { return m_MineTeeBGGroupIndex; }
+	int MineTeeBGLayerIndex() const { return m_MineTeeBGLayerIndex; }
+	int MineTeeFGGroupIndex() const { return m_MineTeeFGGroupIndex; }
+	int MineTeeFGLayerIndex() const { return m_MineTeeFGLayerIndex; }
+
 private:
 	CMapItemLayerTilemap *m_pTeleLayer;
 	CMapItemLayerTilemap *m_pSpeedupLayer;
 	CMapItemLayerTilemap *m_pFrontLayer;
 	CMapItemLayerTilemap *m_pSwitchLayer;
 	CMapItemLayerTilemap *m_pTuneLayer;
+
+	// MineTee: tile layers are located by name (mt-break/mt-bg/mt-fg/mt-light)
+	// instead of DDNet's layer flags.
+	CMapItemLayerTilemap *m_pMineTeeLayer;
+	CMapItemLayerTilemap *m_pMineTeeBGLayer;
+	CMapItemLayerTilemap *m_pMineTeeFGLayer;
+	CMapItemLayerTilemap *m_pMineTeeLightsLayer;
+	CTile *m_pMineTeeLightsTiles;
+	int m_MineTeeGroupIndex;
+	int m_MineTeeLayerIndex;
+	int m_MineTeeBGGroupIndex;
+	int m_MineTeeBGLayerIndex;
+	int m_MineTeeFGGroupIndex;
+	int m_MineTeeFGLayerIndex;
 };
 
 #endif

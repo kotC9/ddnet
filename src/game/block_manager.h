@@ -260,6 +260,12 @@ public:
 		} m_Effects;
 	} m_aBlocks[MAX_BLOCKS];
 
+	CBlockManager()
+	{
+		for(int i = 0; i < MAX_BLOCKS; i++)
+			m_aBlocks[i].Reset();
+	}
+
 	bool Init(const char *pBlocksData, int BlocksDataSize);
 
 	CBlockInfo *GetBlockInfo(int BlockID);

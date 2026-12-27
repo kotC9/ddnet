@@ -20,18 +20,21 @@ vec2 ClampVel(int MoveRestriction, vec2 Vel);
 
 typedef bool (*CALLBACK_SWITCHACTIVE)(int Number, void *pUser);
 struct CAntibotMapData;
+class CBlockManager;
 
 class CCollision
 {
 	class CTile *m_pTiles;
+	class CTile *m_pMineTeeTiles;
 	int m_Width;
 	int m_Height;
 	class CLayers *m_pLayers;
+	class CBlockManager *m_pBlockManager;
 
 public:
 	CCollision();
 	~CCollision();
-	void Init(class CLayers *pLayers);
+	void Init(class CLayers *pLayers, class CBlockManager *pBlockManager);
 	void FillAntibot(CAntibotMapData *pMapData);
 	bool CheckPoint(float x, float y) const { return IsSolid(round_to_int(x), round_to_int(y)); }
 	bool CheckPoint(vec2 Pos) const { return CheckPoint(Pos.x, Pos.y); }
@@ -115,6 +118,23 @@ public:
 	class CTuneTile *TuneLayer() { return m_pTune; }
 	class CLayers *Layers() { return m_pLayers; }
 	int m_HighestSwitchNumber;
+
+	// MineTee
+
+	class CBlockManager *BlockManager() const { return m_pBlockManager; }
+	class CTile *MineTeeTiles() const { return m_pMineTeeTiles; }
+	// Block id at the given world pixel position, -1 if there is no MineTee layer
+	// or the position is outside the playable area.
+	int MineTeeTileIndexAt(vec2 Pos) const;
+	// Tile of the mt-break layer at the given world pixel position, nullptr when unavailable.
+	// m_Index is the block id, m_Reserved the current block health, m_Skip the run of air to the right.
+	class CTile *MineTeeTileAt(vec2 Pos) const;
+	// Whether any tile with the given block id exists within a Radius x Radius box around MapPos.
+	bool IsBlockNear(int BlockId, ivec2 MapPos, int Radius) const;
+	// Write a tile, keeping the MineTee and DDNet game layers consistent and rebuilding the
+	// m_Skip runs. Index is a block id for the mt-break layer and a TILE_ value otherwise.
+	bool ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved, bool Limited = true, bool Regen = true);
+	void RegenerateSkip(class CTile *pTiles, int Width, int Height, ivec2 Pos, bool Delete);
 
 private:
 	class CTeleTile *m_pTele;

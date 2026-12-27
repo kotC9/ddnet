@@ -489,7 +489,7 @@ void CGameClient::OnConnected()
 	// render loading before skip is calculated
 	m_Menus.RenderLoading(pConnectCaption, pLoadMapContent, 0, false);
 	m_Layers.Init(Kernel());
-	m_Collision.Init(Layers());
+	m_Collision.Init(Layers(), nullptr);
 	m_GameWorld.m_Core.InitSwitchers(m_Collision.m_HighestSwitchNumber);
 
 	CRaceHelper::ms_aFlagIndex[0] = -1;

@@ -2,7 +2,10 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "layers.h"
 
+#include "gamecore.h"
 #include "mapitems.h"
+
+#include <base/system.h>
 
 #include <engine/map.h>
 
@@ -21,6 +24,18 @@ CLayers::CLayers()
 	m_pFrontLayer = 0;
 	m_pSwitchLayer = 0;
 	m_pTuneLayer = 0;
+
+	m_pMineTeeLayer = 0;
+	m_pMineTeeBGLayer = 0;
+	m_pMineTeeFGLayer = 0;
+	m_pMineTeeLightsLayer = 0;
+	m_pMineTeeLightsTiles = 0;
+	m_MineTeeGroupIndex = -1;
+	m_MineTeeLayerIndex = -1;
+	m_MineTeeBGGroupIndex = -1;
+	m_MineTeeBGLayerIndex = -1;
+	m_MineTeeFGGroupIndex = -1;
+	m_MineTeeFGLayerIndex = -1;
 }
 
 void CLayers::Init(class IKernel *pKernel)
@@ -34,6 +49,18 @@ void CLayers::Init(class IKernel *pKernel)
 	m_pFrontLayer = 0;
 	m_pSwitchLayer = 0;
 	m_pTuneLayer = 0;
+
+	m_pMineTeeLayer = 0;
+	m_pMineTeeBGLayer = 0;
+	m_pMineTeeFGLayer = 0;
+	m_pMineTeeLightsLayer = 0;
+	m_pMineTeeLightsTiles = 0;
+	m_MineTeeGroupIndex = -1;
+	m_MineTeeLayerIndex = -1;
+	m_MineTeeBGGroupIndex = -1;
+	m_MineTeeBGLayerIndex = -1;
+	m_MineTeeFGGroupIndex = -1;
+	m_MineTeeFGLayerIndex = -1;
 
 	for(int g = 0; g < NumGroups(); g++)
 	{
@@ -108,6 +135,36 @@ void CLayers::Init(class IKernel *pKernel)
 					}
 					m_pTuneLayer = pTilemap;
 				}
+
+				// MineTee maps carry their block data in name-tagged tile layers
+				char aLayerName[13];
+				IntsToStr(pTilemap->m_aName, sizeof(pTilemap->m_aName) / sizeof(int), aLayerName);
+				aLayerName[sizeof(aLayerName) - 1] = '\0';
+				if(!m_pMineTeeLayer && str_comp_nocase(aLayerName, "mt-break") == 0)
+				{
+					m_pMineTeeLayer = pTilemap;
+					m_MineTeeGroupIndex = g;
+					m_MineTeeLayerIndex = l;
+				}
+				else if(!m_pMineTeeBGLayer && str_comp_nocase(aLayerName, "mt-bg") == 0)
+				{
+					m_pMineTeeBGLayer = pTilemap;
+					m_MineTeeBGGroupIndex = g;
+					m_MineTeeBGLayerIndex = l;
+				}
+				else if(!m_pMineTeeFGLayer && str_comp_nocase(aLayerName, "mt-fg") == 0)
+				{
+					m_pMineTeeFGLayer = pTilemap;
+					m_MineTeeFGGroupIndex = g;
+					m_MineTeeFGLayerIndex = l;
+				}
+				else if(!m_pMineTeeLightsLayer && str_comp_nocase(aLayerName, "mt-light") == 0)
+				{
+					m_pMineTeeLightsLayer = pTilemap;
+					unsigned int Size = m_pMap->GetDataSize(pTilemap->m_Data);
+					if(Size >= (size_t)pTilemap->m_Width * pTilemap->m_Height * sizeof(CTile))
+						m_pMineTeeLightsTiles = static_cast<CTile *>(m_pMap->GetData(pTilemap->m_Data));
+				}
 			}
 		}
 	}
@@ -127,6 +184,18 @@ void CLayers::InitBackground(class IMap *pMap)
 	m_pFrontLayer = 0;
 	m_pSwitchLayer = 0;
 	m_pTuneLayer = 0;
+
+	m_pMineTeeLayer = 0;
+	m_pMineTeeBGLayer = 0;
+	m_pMineTeeFGLayer = 0;
+	m_pMineTeeLightsLayer = 0;
+	m_pMineTeeLightsTiles = 0;
+	m_MineTeeGroupIndex = -1;
+	m_MineTeeLayerIndex = -1;
+	m_MineTeeBGGroupIndex = -1;
+	m_MineTeeBGLayerIndex = -1;
+	m_MineTeeFGGroupIndex = -1;
+	m_MineTeeFGLayerIndex = -1;
 
 	for(int g = 0; g < NumGroups(); g++)
 	{
