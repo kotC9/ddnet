@@ -108,6 +108,14 @@ public:
 	// day_night_duration tune parameter is fixed to its 300 s default here).
 	void GetServerTime(bool *pIsDay, int64_t *pTime) const;
 
+	// Move the day/night clock so Seconds have elapsed since round start (test
+	// helper behind the mt_settime console command).
+	void SetServerTime(int64_t Seconds);
+
+	// Ambient mt-light darkness 0..4 from the day/night ramp, or -1 when the map
+	// has no mt-light layer. Pushed to clients as Sv_MtLight by the game context.
+	int GetMtLightLevel() override;
+
 	// Write a block into the mt-break layer, keeping the DDNet game layer and
 	// all clients in sync. Reserved == -1 uses the block's default health.
 	void ModifTile(ivec2 MapPos, int TileIndex, int Reserved = -1);
@@ -142,9 +150,19 @@ public:
 	// or its character is gone.
 	bool GetPlayerArea(int ClientID, int *pStartX, int *pEndX, int *pStartY, int *pEndY);
 
+	// Same area around a raw world position, used by the bot spawn light check.
+	bool GetPlayerArea(vec2 Pos, int *pStartX, int *pEndX, int *pStartY, int *pEndY);
+
+	// Recompute the mt-light overlay around a world position using the current
+	// day/night ambient level; feeds the animal spawn light check.
+	void UpdateLayerLights(vec2 Pos);
+
 	void OnPlayerDestroyBlock(int ClientID, ivec2 TilePos);
 
 private:
+	// Ambient darkness 0..4 for the current point of the day/night cycle.
+	int ComputeLightLevel() const;
+
 	// Depth cap for recursive TakeBlockDamage chains (TNT + fluid cascades) so a
 	// large explosion cannot recurse deeper than the stack can carry.
 	enum

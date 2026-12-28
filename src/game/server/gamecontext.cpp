@@ -475,6 +475,15 @@ void CGameContext::SendMtCells(int ClientID, int CellType, int NumItems, const u
 	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientID);
 }
 
+void CGameContext::SendMtLight(int LightLevel)
+{
+	CNetMsg_Sv_MtLight Msg;
+	Msg.m_LightLevel = LightLevel;
+
+	// Extended message: vanilla clients ignore it, demos skip it
+	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL, -1);
+}
+
 bool CGameContext::SnapLaserObject(const CSnapContext &Context, int SnapID, const vec2 &To, const vec2 &From, int StartTick, int Owner, int LaserType, int Subtype, int SwitchNumber)
 {
 	if(Context.GetClientVersion() >= VERSION_DDNET_MULTI_LASER)
@@ -1047,6 +1056,16 @@ void CGameContext::OnTick()
 
 	//if(world.paused) // make sure that the game object always updates
 	m_pController->Tick();
+
+	// MineTee: broadcast the ambient mt-light darkness whenever the day/night ramp
+	// steps and once per second so joining clients catch up quickly; the vanilla
+	// client ignores the extended message and mt-light stays as saved in the map
+	const int MtLightLevel = m_pController->GetMtLightLevel();
+	if(MtLightLevel >= 0 && (MtLightLevel != m_MtLightLevelSent || Server()->Tick() % Server()->TickSpeed() == 0))
+	{
+		m_MtLightLevelSent = MtLightLevel;
+		SendMtLight(MtLightLevel);
+	}
 
 	for(int i = 0; i < MAX_CLIENTS; i++)
 	{

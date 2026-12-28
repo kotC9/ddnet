@@ -596,4 +596,8 @@ Messages = [
 	NetMessageEx("Cl_MtDropItem", "mtdropitem@msg.minetee.ddnet.tw", [
 		NetIntRange("m_Slot", 0, 26),
 	]),
+
+	NetMessageEx("Sv_MtLight", "mtlight@msg.minetee.ddnet.tw", [
+		NetIntRange("m_LightLevel", 0, 4),
+	]),
 ]

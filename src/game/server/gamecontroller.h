@@ -171,6 +171,10 @@ public:
 	// the default just reuses the player spawns
 	virtual bool CanSpawnBot(int Team, vec2 *pOutPos, int BotType) { return CanSpawn(Team, pOutPos, 0); }
 
+	// MineTee: ambient mt-light darkness 0..4 from the day/night cycle, -1 when the
+	// gamemode has no lighting. The game context broadcasts it as Sv_MtLight.
+	virtual int GetMtLightLevel() { return -1; }
+
 	virtual void DoTeamChange(class CPlayer *pPlayer, int Team, bool DoChatMsg = true);
 	/*
 

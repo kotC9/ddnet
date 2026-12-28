@@ -1435,6 +1435,15 @@ void CMapLayers::OnRender()
 	CUIRect Screen;
 	Graphics()->GetScreen(&Screen.x, &Screen.y, &Screen.w, &Screen.h);
 
+	// MineTee: refresh the mt-light overlay for the visible rect before drawing it.
+	// The ambient day/night darkness arrives from the server as Sv_MtLight (-1 = no
+	// lighting, layer stays as saved). MineTee recomputed every render pass with a
+	// locally derived level; only this pass draws mt-light, so computing once here
+	// is cheaper and drops the mod's one frame lag.
+	if(m_Type == TYPE_FOREGROUND && m_pLayers->MineTeeLightsLayer() && m_pClient->MtLightLevel() >= 0)
+		m_pClient->Collision()->UpdateLayerLights(Screen.x, Screen.y, Screen.x + Screen.w, Screen.y + Screen.h,
+			m_pClient->MtLightLevel());
+
 	vec2 Center = GetCurCamera()->m_Center;
 
 	bool PassedGameLayer = false;

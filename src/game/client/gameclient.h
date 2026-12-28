@@ -10,6 +10,7 @@
 #include <engine/console.h>
 #include <engine/shared/config.h>
 
+#include <game/block_manager.h>
 #include <game/collision.h>
 #include <game/gamecore.h>
 #include <game/layers.h>
@@ -180,7 +181,13 @@ private:
 
 	CLayers m_Layers;
 	CCollision m_Collision;
+	// MineTee: parsed data/blocks.json, required by the collision layer for the
+	// mt-break mirror and the mt-light spot lights (lightSize)
+	CBlockManager m_BlockManager;
 	CUI m_UI;
+	// MineTee: the ambient mt-light darkness from Sv_MtLight, -1 until the first
+	// message arrives on this connection
+	int m_MtLightLevel = -1;
 
 	void ProcessEvents();
 	void UpdatePositions();
@@ -242,6 +249,9 @@ public:
 	class CRenderTools *RenderTools() { return &m_RenderTools; }
 	class CLayers *Layers() { return &m_Layers; }
 	CCollision *Collision() { return &m_Collision; }
+	// MineTee: ambient mt-light darkness 0..4 as sent by the server, -1 when the
+	// server has no lighting or has not sent Sv_MtLight yet
+	int MtLightLevel() const { return m_MtLightLevel; }
 	class IEditor *Editor() { return m_pEditor; }
 	class IFriends *Friends() { return m_pFriends; }
 	class IFriends *Foes() { return m_pFoes; }

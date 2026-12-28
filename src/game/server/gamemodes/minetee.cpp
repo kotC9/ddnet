@@ -5,6 +5,7 @@
 #include <base/system.h>
 
 #include <engine/shared/config.h>
+#include <game/minetee_light.h>
 #include <game/server/entities/character.h>
 #include <game/server/entities/minetee_item.h>
 #include <game/server/gamecontext.h>
@@ -665,7 +666,28 @@ bool CGameControllerMineTee::CanSpawnBot(int Team, vec2 *pOutPos, int BotType)
 			Eval.m_Got = false;
 			continue;
 		}
-		// TODO(phase B2): MineTee also required an unlit mt-light tile here
+		// MineTee gated spawns on the mt-light tile: animals only on fully lit
+		// tiles, monsters (phase B4) only in total darkness. Recomputing the whole
+		// overlay per candidate is what the mod itself flagged as laggy; the rect
+		// is small and the scan stops at the first accepted spot.
+		int LightStartX, LightEndX, LightStartY, LightEndY;
+		if(GetPlayerArea(P, &LightStartX, &LightEndX, &LightStartY, &LightEndY))
+		{
+			UpdateLayerLights(P);
+			CTile *pLights = GameServer()->Layers()->MineTeeLightsTiles();
+			const CMapItemLayerTilemap *pLightMap = GameServer()->Layers()->MineTeeLightsLayer();
+			if(pLights && pLightMap)
+			{
+				const int TileLightIndex = (int)(P.y / 32) * pLightMap->m_Width + (int)(P.x / 32);
+				const bool LightOk = (BotType == BOT_ANIMAL) ? (pLights[TileLightIndex].m_Index == 0) :
+																	 (pLights[TileLightIndex].m_Index == 202);
+				if(!LightOk)
+				{
+					Eval.m_Got = false;
+					continue;
+				}
+			}
+		}
 	}
 
 	*pOutPos = Eval.m_Pos;
@@ -879,6 +901,19 @@ bool CGameControllerMineTee::GetPlayerArea(int ClientID, int *pStartX, int *pEnd
 	return true;
 }
 
+bool CGameControllerMineTee::GetPlayerArea(vec2 Pos, int *pStartX, int *pEndX, int *pStartY, int *pEndY)
+{
+	const int PlayerRadius = 24; // In Tiles
+	*pStartX = *pEndX = *pStartY = *pEndY = 0;
+
+	const ivec2 MapPos((int)(Pos.x / 32), (int)(Pos.y / 32));
+	*pStartX = std::max(MapPos.x - PlayerRadius, 1);
+	*pEndX = std::min(MapPos.x + PlayerRadius, GameServer()->Collision()->GetWidth() - 2);
+	*pStartY = std::max(MapPos.y - PlayerRadius, 1);
+	*pEndY = std::min(MapPos.y + PlayerRadius, GameServer()->Collision()->GetHeight() - 2);
+	return *pEndX > *pStartX && *pEndY > *pStartY;
+}
+
 void CGameControllerMineTee::GetServerTime(bool *pIsDay, int64_t *pTime) const
 {
 	const int64_t Time = (Server()->Tick() - m_RoundStartTick) / (int64_t)Server()->TickSpeed();
@@ -886,6 +921,40 @@ void CGameControllerMineTee::GetServerTime(bool *pIsDay, int64_t *pTime) const
 		*pTime = Time;
 	if(pIsDay)
 		*pIsDay = (Time % DAY_NIGHT_DURATION) < DAY_NIGHT_DURATION / 2;
+}
+
+void CGameControllerMineTee::SetServerTime(int64_t Seconds)
+{
+	m_RoundStartTick = (int)(Server()->Tick() - Seconds * (int64_t)Server()->TickSpeed());
+}
+
+int CGameControllerMineTee::ComputeLightLevel() const
+{
+	bool IsDay = false;
+	int64_t Time = 0;
+	GetServerTime(&IsDay, &Time);
+	return MtLightLevel(IsDay, (float)Time, DAY_NIGHT_DURATION);
+}
+
+int CGameControllerMineTee::GetMtLightLevel()
+{
+	// without an mt-light layer there is nothing to darken, vanilla clients and the
+	// server broadcast skip the Sv_MtLight message then
+	if(!GameServer()->Layers()->MineTeeLightsLayer())
+		return -1;
+	return ComputeLightLevel();
+}
+
+void CGameControllerMineTee::UpdateLayerLights(vec2 Pos)
+{
+	const int LightLevel = ComputeLightLevel();
+	if(LightLevel < 0)
+		return;
+
+	int StartX, EndX, StartY, EndY;
+	if(!GetPlayerArea(Pos, &StartX, &EndX, &StartY, &EndY))
+		return;
+	GameServer()->Collision()->UpdateLayerLights(StartX * 32.0f, StartY * 32.0f, EndX * 32.0f, EndY * 32.0f, LightLevel);
 }
 
 void CGameControllerMineTee::SetActiveBlock(int Slot, unsigned char BlockId)

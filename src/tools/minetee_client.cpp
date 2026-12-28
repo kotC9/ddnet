@@ -347,6 +347,8 @@ static char g_aBlocksJson[512] = "blocks.json";
 static bool g_WantModif = false;
 static int g_WantModifX = -1, g_WantModifY = -1;
 static bool g_ConfirmedModif = false;
+// last ambient mt-light level received via Sv_MtLight, -1 when none arrived
+static int g_MtLightLevel = -1;
 
 static bool BlockSolidityFromJson(const char *pJson, unsigned char *pSolid)
 {
@@ -1099,6 +1101,16 @@ static void HandleMessage(const CNetChunk *pChunk)
 			if(!Unpacker.Error() && Group == g_MapGroup && Layer == g_MapLayer && g_MapW > 0 && Index >= 0 &&
 				Index < 256 && X >= 0 && Y >= 0 && X < g_MapW && Y < g_MapH)
 				g_MapSolid[(size_t)Y * g_MapW + X] = g_aBlockSolid[Index];
+		}
+		else if(MsgId == NETMSGTYPE_SV_MTLIGHT)
+		{
+			const int Level = Unpacker.GetInt();
+			if(!Unpacker.Error())
+			{
+				if(Level != g_MtLightLevel)
+					dbg_msg("mtcli", "<- Sv_MtLight level=%d (was %d)", Level, g_MtLightLevel);
+				g_MtLightLevel = Level;
+			}
 		}
 		else
 			dbg_msg("mtcli", "<- game ext %s", MsgId >= 0 ? g_UuidManager.GetName(MsgId) : "unknown");

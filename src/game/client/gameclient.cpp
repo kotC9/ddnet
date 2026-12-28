@@ -489,7 +489,19 @@ void CGameClient::OnConnected()
 	// render loading before skip is calculated
 	m_Menus.RenderLoading(pConnectCaption, pLoadMapContent, 0, false);
 	m_Layers.Init(Kernel());
-	m_Collision.Init(Layers(), nullptr);
+	// MineTee: the client parses the same data/blocks.json the server uses, the
+	// collision layer needs it for the mt-break mirror and the mt-light spot lights
+	void *pBlockData = nullptr;
+	unsigned BlockDataSize = 0;
+	if(Storage()->ReadFile("blocks.json", IStorage::TYPE_ALL, &pBlockData, &BlockDataSize))
+	{
+		if(!m_BlockManager.Init((const char *)pBlockData, (int)BlockDataSize))
+			dbg_msg("blockmanager", "client failed to parse blocks.json, mt blocks will be inert");
+		free(pBlockData);
+	}
+	m_Collision.Init(Layers(), &m_BlockManager);
+	// MineTee: the ambient light level is a per-server value, wait for Sv_MtLight
+	m_MtLightLevel = -1;
 	m_GameWorld.m_Core.InitSwitchers(m_Collision.m_HighestSwitchNumber);
 
 	CRaceHelper::ms_aFlagIndex[0] = -1;
@@ -842,6 +854,14 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 	// TODO: this should be done smarter
 	for(auto &pComponent : m_vpAll)
 		pComponent->OnMessage(MsgId, pRawMsg);
+
+	// MineTee: remember the ambient day/night darkness for the mt-light overlay
+	if(MsgId == NETMSGTYPE_SV_MTLIGHT)
+	{
+		CNetMsg_Sv_MtLight *pMsg = (CNetMsg_Sv_MtLight *)pRawMsg;
+		m_MtLightLevel = clamp(pMsg->m_LightLevel, 0, 4);
+		return;
+	}
 
 	if(MsgId == NETMSGTYPE_SV_READYTOENTER)
 	{

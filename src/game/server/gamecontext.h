@@ -191,6 +191,8 @@ public:
 	// MineTee: the console unknown-command callback carries no ClientID, remember
 	// the client whose chat line is currently being executed (cleared afterwards)
 	int m_ChatCommandClientID;
+	// MineTee: last Sv_MtLight level broadcast, -1 when none was sent yet
+	int m_MtLightLevelSent = -1;
 	CGameWorld m_World;
 
 	// helper functions
@@ -275,6 +277,9 @@ public:
 	// MineTee: push one inventory / chest / craft-table cell view (Sv_MtCells) to
 	// a client; CELLS_MT_NONE with 0 items tells the client to close its window
 	void SendMtCells(int ClientID, int CellType, int NumItems, const unsigned char *pItemIds, const unsigned char *pAmounts);
+	// MineTee: broadcast the ambient day/night darkness for the mt-light overlay;
+	// vanilla clients ignore the extended message
+	void SendMtLight(int LightLevel);
 	void SendStartWarning(int ClientID, const char *pMessage);
 	void SendEmoticon(int ClientID, int Emoticon, int TargetClientID);
 	void SendWeaponPickup(int ClientID, int Weapon);
@@ -322,6 +327,8 @@ public:
 	static void ConMtGive(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtSaveMap(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtDumpArea(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtLightLevel(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtSetTime(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtWarp(IConsole::IResult *pResult, void *pUserData);
 	void OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int ClientID);
 	void OnVoteNetMessage(const CNetMsg_Cl_Vote *pMsg, int ClientID);

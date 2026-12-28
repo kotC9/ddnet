@@ -144,6 +144,52 @@ void CGameContext::ConMtDumpArea(IConsole::IResult *pResult, void *pUserData)
 	}
 }
 
+// test helper: report the ambient day/night darkness and the mt-light tile value
+// at the caller's position, mirrors what CanSpawnBot's light check reads
+void CGameContext::ConMtLightLevel(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	if(pResult->m_ClientID < 0 || !pSelf->m_apPlayers[pResult->m_ClientID])
+		return;
+	CCharacter *pChr = pSelf->m_apPlayers[pResult->m_ClientID]->GetCharacter();
+	if(!pChr)
+	{
+		pSelf->SendChatTarget(pResult->m_ClientID, "lightlevel needs an alive character.");
+		return;
+	}
+
+	CGameControllerMineTee *pController = pSelf->MineTeeController(pResult->m_ClientID);
+	bool IsDay = false;
+	int64_t Time = 0;
+	if(pController)
+		pController->GetServerTime(&IsDay, &Time);
+
+	const CMapItemLayerTilemap *pLightMap = pSelf->Layers()->MineTeeLightsLayer();
+	CTile *pLights = pSelf->Layers()->MineTeeLightsTiles();
+	int TileLight = -1;
+	if(pLightMap && pLights)
+		TileLight = pLights[(int)(pChr->m_Pos.y / 32) * pLightMap->m_Width + (int)(pChr->m_Pos.x / 32)].m_Index;
+
+	char aBuf[128];
+	str_format(aBuf, sizeof(aBuf), "mt-light: level=%d tile=%d day=%s time=%llds",
+		pSelf->GetController()->GetMtLightLevel(), TileLight, IsDay ? "yes" : "no", (long long)Time);
+	pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
+}
+
+// test helper: shift the day/night clock, e.g. mt_settime 160 jumps into the night
+void CGameContext::ConMtSetTime(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	if(pResult->NumArguments() != 1)
+		return;
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->m_pController);
+	if(!pController)
+		return;
+	pController->SetServerTime(pResult->GetInteger(0));
+	if(pResult->m_ClientID >= 0)
+		pSelf->SendChatTarget(pResult->m_ClientID, "mt clock shifted.");
+}
+
 // test helper: move the calling character to a tile center, used by scripts to
 // leave the world spawn protection zone without modelling a walker
 void CGameContext::ConMtWarp(IConsole::IResult *pResult, void *pUserData)

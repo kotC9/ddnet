@@ -7,6 +7,7 @@
 #include <antibot/antibot_data.h>
 
 #include <cmath>
+#include <memory>
 #include <engine/map.h>
 
 #include <game/block_manager.h>
@@ -1470,4 +1471,234 @@ void CCollision::RegenerateSkip(CTile *pTiles, int Width, int Height, ivec2 Pos,
 		}
 		pTiles[Pos.y * Width + Pos.x].m_Skip = Skip;
 	}
+}
+
+// Ported from MineTee's CCollision::UpdateLayerLights (collision.cpp:441). The mod's own
+// FIXME called the 6-phase structure ugly and slow, but the client-side look it produces is
+// the feature, so the phases are kept as they were. Only the working rect (screen +25 tiles)
+// is computed and the whole temp layer is committed, so mt-light tiles outside the rect end
+// up 0 = fully lit, exactly like MineTee. MineTee's CheckPoint(x, y, true) queried the mt
+// solidity; here the DDNet game layer carries the derived solid flags (see the ModifTile
+// mirror), so the plain CheckPoint is the same test.
+void CCollision::UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX1, float ScreenY1, int DarknessLevel)
+{
+	CTile *pTiles = MineTeeTiles();
+	CTile *pLights = m_pLayers->MineTeeLightsTiles();
+	const CMapItemLayerTilemap *pLightMap = m_pLayers->MineTeeLightsLayer();
+	if(!pTiles || !pLights || !pLightMap || DarknessLevel < 0 || DarknessLevel > 4)
+		return;
+
+	const int w = pLightMap->m_Width;
+	const int h = pLightMap->m_Height;
+	// value-initialized, i.e. fully lit outside the work rect like MineTee's mem_zero
+	const auto pLightsTemp = std::make_unique<CTile[]>(size_t(w) * h);
+
+	// 0 = fully lit, the rest are the SHADOW I..IV tiles of the MineTee block tileset
+	const int aTileIndexDarkness[] = {0, 154, 170, 186, 202};
+	const float Scale = 32.0f;
+
+	const int StartX = clamp((int)(ScreenX0 / Scale) - 1 - 25, 0, w);
+	const int StartY = clamp((int)(ScreenY0 / Scale) - 1 - 25, 0, h);
+	const int EndX = clamp((int)(ScreenX1 / Scale) + 1 + 25, 0, w);
+	const int EndY = clamp((int)(ScreenY1 / Scale) + 1 + 25, 0, h);
+
+	// Phase 1: base shadow over the whole work rect
+	for(int y = StartY; y < EndY; y++)
+		for(int x = StartX; x < EndX; x++)
+		{
+			const int c = x + y * w;
+			pLightsTemp[c].m_Index = aTileIndexDarkness[DarknessLevel];
+			pLightsTemp[c].m_Reserved = 0;
+			pLightsTemp[c].m_Skip = 0;
+		}
+
+	if(DarknessLevel < 4)
+	{
+		// Phase 2: environment light (the sun). Solid or fluid tiles cast hard darkness
+		// straight down until the next solid tile.
+		for(int y = StartY; y < EndY; y++)
+			for(int x = StartX; x < EndX; x++)
+			{
+				const int c = x + y * w;
+				if(CheckPoint(x * Scale, y * Scale) || m_pBlockManager->IsFluid(pTiles[c].m_Index))
+				{
+					int tmy = y + 1;
+					while(tmy < h && !CheckPoint(x * Scale, tmy * Scale))
+					{
+						pLightsTemp[tmy * w + x].m_Index = aTileIndexDarkness[4];
+						tmy++;
+					}
+					if(tmy < h)
+						pLightsTemp[tmy * w + x].m_Index = aTileIndexDarkness[4];
+				}
+			}
+
+		// Phase 3: ground shadows. A block that touches a fully lit air tile gets a short
+		// directional shadow away from that light source.
+		for(int y = StartY; y < EndY; y++)
+			for(int x = StartX; x < EndX; x++)
+			{
+				const int c = x + y * w;
+				if(pTiles[c].m_Index == 0)
+					continue;
+
+				const ivec2 aPositions[8] = {ivec2(-1, -1), ivec2(1, -1), ivec2(1, 1), ivec2(-1, 1), ivec2(-1, 0),
+					ivec2(1, 0), ivec2(0, -1), ivec2(0, 1)};
+				bool aPositionsTest[8] = {false, false, false, false, false, false, false, false};
+				bool Light = false;
+				for(int o = 0; o < 8; o++)
+				{
+					const int tx = x + aPositions[o].x;
+					const int ty = y + aPositions[o].y;
+					if(tx < 0 || tx >= w || ty < 0 || ty >= h)
+						continue; // MineTee only guarded the flat index, this also stops column wrap
+					const int tc = tx + ty * w;
+					if(pLightsTemp[tc].m_Index == 0 && pTiles[tc].m_Index == 0)
+						aPositionsTest[o] = Light = true;
+				}
+				if(!Light)
+					continue;
+
+				pLightsTemp[c].m_Index = aTileIndexDarkness[DarknessLevel];
+				for(int i = 1; i <= 4; i++)
+				{
+					// by default assumed up-down, sideways when the light was left/right
+					int tc = x + (y + i) * w;
+					if(aPositionsTest[4])
+						tc = (x + i) + y * w;
+					else if(aPositionsTest[5])
+						tc = (x - i) + y * w;
+
+					if(tc < 0 || tc >= w * h || pTiles[tc].m_Index == 0 || aTileIndexDarkness[i] > pLightsTemp[tc].m_Index)
+						continue;
+					pLightsTemp[tc].m_Index = aTileIndexDarkness[i];
+				}
+			}
+
+		if(DarknessLevel == 0)
+		{
+			// Phase 4: gloom. During full day the air adjacent to shadow darkens
+			// progressively; m_Reserved on the light tile marks gloom-touched cells.
+			for(int y = StartY; y < EndY; y++)
+				for(int x = StartX; x < EndX; x++)
+				{
+					const int c = x + y * w;
+					if(pLightsTemp[c].m_Index == 0)
+						continue;
+
+					const int aTcs[2] = {(x - 1) + y * w, x + (y - 1) * w};
+					for(int e = 0; e < 2; e++)
+					{
+						if(aTcs[e] < 0 || aTcs[e] >= w * h)
+							continue;
+
+						const int tc = aTcs[e];
+						if(pLightsTemp[tc].m_Index == aTileIndexDarkness[0] && pTiles[c].m_Index == 0 && pTiles[tc].m_Index == 0)
+						{
+							pLightsTemp[c].m_Reserved = 1;
+							pLightsTemp[c].m_Index = aTileIndexDarkness[1];
+							break;
+						}
+						else if(pLightsTemp[tc].m_Index == aTileIndexDarkness[1] && pTiles[tc].m_Index == 0)
+						{
+							pLightsTemp[c].m_Reserved = 1;
+							pLightsTemp[c].m_Index = aTileIndexDarkness[2];
+							break;
+						}
+						else if(pLightsTemp[tc].m_Index == aTileIndexDarkness[2] && pTiles[tc].m_Index == 0)
+						{
+							pLightsTemp[c].m_Reserved = 1;
+							pLightsTemp[c].m_Index = aTileIndexDarkness[3];
+							break;
+						}
+						else if(pLightsTemp[tc].m_Index == aTileIndexDarkness[3] && pTiles[tc].m_Index == 0)
+						{
+							pLightsTemp[c].m_Reserved = 1;
+							pLightsTemp[c].m_Index = aTileIndexDarkness[4];
+							break;
+						}
+					}
+				}
+
+			for(int y = StartY; y < EndY; y++)
+				for(int x = EndX - 1; x >= StartX; x--)
+				{
+					const int c = x + y * w;
+					if(pLightsTemp[c].m_Index == 0)
+						continue;
+
+					const int tc = (x + 1) + y * w;
+					if(tc < 0 || tc >= w * h)
+						continue;
+
+					if(pLightsTemp[tc].m_Index == aTileIndexDarkness[0] && pTiles[c].m_Index == 0 && pTiles[tc].m_Index == 0 &&
+						(pLightsTemp[c].m_Reserved != 1 || aTileIndexDarkness[1] < pLightsTemp[c].m_Index))
+					{
+						pLightsTemp[c].m_Reserved = 1;
+						pLightsTemp[c].m_Index = aTileIndexDarkness[1];
+					}
+					else if(pLightsTemp[tc].m_Index == aTileIndexDarkness[1] && pTiles[tc].m_Index == 0 &&
+						(pLightsTemp[c].m_Reserved != 1 || aTileIndexDarkness[2] < pLightsTemp[c].m_Index))
+					{
+						pLightsTemp[c].m_Reserved = 1;
+						pLightsTemp[c].m_Index = aTileIndexDarkness[2];
+					}
+					else if(pLightsTemp[tc].m_Index == aTileIndexDarkness[2] && pTiles[tc].m_Index == 0 &&
+						(pLightsTemp[c].m_Reserved != 1 || aTileIndexDarkness[3] < pLightsTemp[c].m_Index))
+					{
+						pLightsTemp[c].m_Reserved = 1;
+						pLightsTemp[c].m_Index = aTileIndexDarkness[3];
+					}
+					else if(pLightsTemp[tc].m_Index == aTileIndexDarkness[3] && pTiles[tc].m_Index == 0 &&
+						(pLightsTemp[c].m_Reserved != 1 || aTileIndexDarkness[4] < pLightsTemp[c].m_Index))
+					{
+						pLightsTemp[c].m_Reserved = 1;
+						pLightsTemp[c].m_Index = aTileIndexDarkness[4];
+					}
+				}
+		}
+	}
+
+	// Phase 5: spot lights and bright tiles from blocks.json lightSize. Big emitters blink:
+	// half the time their radius shrinks by a third, which is why MineTee kept the statics.
+	static int64_t s_LightTime = time_get();
+	static bool s_BigSize = false;
+	if(time_get() - s_LightTime > (int64_t)(8.5f * time_freq()))
+	{
+		s_BigSize = !s_BigSize;
+		s_LightTime = time_get();
+	}
+
+	for(int y = StartY; y < EndY; y++)
+		for(int x = StartX; x < EndX; x++)
+		{
+			const int c = x + y * w;
+			const CBlockManager::CBlockInfo *pBlockInfo = m_pBlockManager->GetBlockInfo(pTiles[c].m_Index);
+			if(!pBlockInfo)
+				continue;
+
+			if(pBlockInfo->m_LightSize && pBlockInfo->m_LightSize <= 5)
+			{
+				pLightsTemp[c].m_Index = aTileIndexDarkness[5 - pBlockInfo->m_LightSize];
+			}
+			else if(pBlockInfo->m_LightSize)
+			{
+				const int LightSize = (!s_BigSize) ? (pBlockInfo->m_LightSize - pBlockInfo->m_LightSize / 3) : pBlockInfo->m_LightSize;
+				for(int e = 0; e <= LightSize; e++)
+				{
+					const int index = 4 - (e * 4) / LightSize;
+					const int ff = (LightSize - e) / 2;
+					for(int i = ff; i >= -ff; i--)
+						for(int o = -ff; o <= ff; o++)
+						{
+							const int tc = clamp(x + o, 0, w - 1) + clamp(y - i, 0, h - 1) * w;
+							if(aTileIndexDarkness[index] < pLightsTemp[tc].m_Index)
+								pLightsTemp[tc].m_Index = aTileIndexDarkness[index];
+						}
+				}
+				pLightsTemp[c].m_Index = 0;
+			}
+		}
+
+	mem_copy(pLights, pLightsTemp.get(), sizeof(CTile) * w * h);
 }
