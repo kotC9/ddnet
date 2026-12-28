@@ -26,6 +26,8 @@ CHAT_COMMAND("give", "?i[block id] ?i[amount 1-255]", CFGFLAG_CHAT | CFGFLAG_SER
 
 CONSOLE_COMMAND("mt_give", "i[client id] i[block id] i[amount 1-255]", CFGFLAG_SERVER, ConMtGive, this, "Give blocks to a player's MineTee inventory")
 CONSOLE_COMMAND("mt_savemap", "", CFGFLAG_SERVER, ConMtSaveMap, this, "Save the MineTee world (chests, signs, spawn) next to the current map")
+CHAT_COMMAND("dumparea", "?i[radius]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMtDumpArea, this, "Print the tiles around you (test helper)")
+CHAT_COMMAND("warp", "i[tile x] i[tile y]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMtWarp, this, "Move yourself to a tile (test helper)")
 
 #undef CHAT_COMMAND
 #undef CONSOLE_COMMAND

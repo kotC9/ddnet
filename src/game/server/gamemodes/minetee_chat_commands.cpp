@@ -5,6 +5,7 @@
 
 #include <engine/shared/config.h>
 #include <engine/shared/console.h>
+#include <game/server/entities/character.h>
 #include <game/server/gamecontext.h>
 #include <game/server/player.h>
 
@@ -103,6 +104,80 @@ void CGameContext::ConMtSaveMap(IConsole::IResult *pResult, void *pUserData)
 		pSelf->SendChatTarget(pResult->m_ClientID, "MineTee world saved.");
 }
 
+// test helper: print the mt-break tiles around the caller so tooling can pick
+// placement targets that have the solid ground the placement ray needs
+void CGameContext::ConMtDumpArea(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	if(pResult->m_ClientID < 0 || !pSelf->m_apPlayers[pResult->m_ClientID])
+		return;
+	CCharacter *pChr = pSelf->m_apPlayers[pResult->m_ClientID]->GetCharacter();
+	if(!pChr)
+	{
+		pSelf->SendChatTarget(pResult->m_ClientID, "dumparea needs an alive character.");
+		return;
+	}
+
+	const int Radius = pResult->NumArguments() ? pResult->GetInteger(0) : 4;
+	const int Ctx = pChr->m_Pos.x / 32;
+	const int Cty = pChr->m_Pos.y / 32;
+	char aLine[512];
+	for(int Y = Cty - Radius; Y <= Cty + Radius; Y++)
+	{
+		str_format(aLine, sizeof(aLine), "row %d:", Y);
+		for(int X = Ctx - Radius; X <= Ctx + Radius; X++)
+		{
+			const int Index = pSelf->Collision()->MineTeeTileIndexAt(vec2(X * 32.0f + 16.0f, Y * 32.0f + 16.0f));
+			const char *pName = ".";
+			if(Index > 0)
+			{
+				const CBlockManager::CBlockInfo *pInfo = pSelf->BlockManager()->GetBlockInfo(Index);
+				if(pInfo && pInfo->m_aName[0])
+					pName = pInfo->m_aName;
+				else
+					pName = "?";
+			}
+			str_append(aLine, " ", sizeof(aLine));
+			str_append(aLine, pName, sizeof(aLine));
+		}
+		pSelf->SendChatTarget(pResult->m_ClientID, aLine);
+	}
+}
+
+// test helper: move the calling character to a tile center, used by scripts to
+// leave the world spawn protection zone without modelling a walker
+void CGameContext::ConMtWarp(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	if(pResult->m_ClientID < 0 || !pSelf->m_apPlayers[pResult->m_ClientID])
+		return;
+	CCharacter *pChr = pSelf->m_apPlayers[pResult->m_ClientID]->GetCharacter();
+	if(!pChr)
+	{
+		pSelf->SendChatTarget(pResult->m_ClientID, "warp needs an alive character.");
+		return;
+	}
+
+	// stay inside the map, a warp into the void would only drop the character out
+	// of the world and force a respawn somewhere else
+	const int TileX = pResult->GetInteger(0);
+	const int TileY = pResult->GetInteger(1);
+	if(TileX < 0 || TileY < 0 || TileX >= pSelf->Collision()->GetWidth() || TileY >= pSelf->Collision()->GetHeight())
+	{
+		pSelf->SendChatTarget(pResult->m_ClientID, "Warp target outside the map.");
+		return;
+	}
+
+	CCharacterCore Core = pChr->GetCore();
+	Core.m_Pos = vec2(TileX * 32.0f + 16.0f, TileY * 32.0f + 16.0f);
+	Core.m_Vel = vec2(0.0f, 0.0f);
+	pChr->SetCore(Core);
+
+	char aBuf[128];
+	str_format(aBuf, sizeof(aBuf), "Warped to tile (%d,%d).", TileX, TileY);
+	pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
+}
+
 // mt_give takes a client id, /give gives to the caller itself; both land here
 void CGameContext::ConMtGive(IConsole::IResult *pResult, void *pUserData)
 {
@@ -125,7 +200,9 @@ void CGameContext::ConMtGive(IConsole::IResult *pResult, void *pUserData)
 		BlockArg = 1;
 		AmountArg = 2;
 	}
-	else if(Args < 1 || Args > 3)
+	else if(Args == 2)
+		AmountArg = 1; // chat '/give <block id> <amount>'
+	if(Args < 1 || Args > 3)
 	{
 		if(pResult->m_ClientID >= 0)
 			pSelf->SendChatTarget(pResult->m_ClientID, "Usage: /give <block id> [amount], mt_give <client id> <block id> <amount>.");

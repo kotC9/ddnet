@@ -2530,6 +2530,24 @@ bool CServer::IsMapGenerated() const
 	return m_MapGenerated;
 }
 
+// MineTee: the map generator fills the world in memory after this function's caller
+// captured the map file for download, so hand the rewritten datafile to the engine.
+void CServer::SetMapDownloadData(void *pData, int Size)
+{
+	if(pData == nullptr || Size <= 0)
+		return;
+
+	free(m_apCurrentMapData[MAP_TYPE_SIX]);
+	m_apCurrentMapData[MAP_TYPE_SIX] = (unsigned char *)pData;
+	m_aCurrentMapSize[MAP_TYPE_SIX] = Size;
+	m_aCurrentMapSha256[MAP_TYPE_SIX] = sha256(pData, Size);
+	m_aCurrentMapCrc[MAP_TYPE_SIX] = crc32(0, (const unsigned char *)pData, Size);
+
+	char aSha256[SHA256_MAXSTRSIZE];
+	sha256_str(m_aCurrentMapSha256[MAP_TYPE_SIX], aSha256, sizeof(aSha256));
+	dbg_msg("minetee", "generated map now downloads as %d bytes, sha256 %s", Size, aSha256);
+}
+
 // MineTee: write an empty MineTee world, ported part of MineTee's CServer::LoadMap generation hook
 bool CServer::GenerateMap(const char *pMapName)
 {

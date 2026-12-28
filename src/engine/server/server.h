@@ -404,6 +404,7 @@ public:
 	void ChangeMap(const char *pMap) override;
 	const char *GetMapName() const override;
 	bool IsMapGenerated() const override;
+	void SetMapDownloadData(void *pData, int Size) override;
 	int LoadMap(const char *pMapName);
 	// MineTee: write an empty MineTee world to maps/<name>.map, returns whether it succeeded
 	bool GenerateMap(const char *pMapName);

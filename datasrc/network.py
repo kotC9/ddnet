@@ -561,7 +561,8 @@ Messages = [
 
 	# MineTee
 	NetMessageEx("Cl_MtInput", "mtinput@msg.minetee.ddnet.tw", [
-		NetIntRange("m_ActiveBlock", 0, 1),
+		# 0 means "no hotbar slot", sent with inventory/use pulses that carry no placement
+		NetIntRange("m_ActiveBlock", 0, 2),
 		NetIntRange("m_OpenInventory", 0, 1),
 		NetIntRange("m_WantedX", -1, 1023),
 		NetIntRange("m_WantedY", -1, 1023),

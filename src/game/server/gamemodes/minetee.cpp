@@ -903,19 +903,38 @@ void CGameControllerMineTee::OnClientPutBlock(int ClientID, ivec2 TilePos, int A
 	if(!pBlockInfo || pBlockInfo->m_OnPut == -1)
 		return;
 
-	// MineTee's placement ray: a short probe from the character, then along the aim
+	// MineTee's placement ray: a short probe from the character, then along the aim.
+	// Refusals stay silent to the player, MineTee 0.7 was too, but sv_debug 1 shows
+	// them on the server console so an operator can tell why a click did nothing.
+	const bool Debug = g_Config.m_Debug != 0;
 	const vec2 Direction = normalize(vec2(pChr->InputTarget().x, pChr->InputTarget().y));
 	vec2 ColTilePos = pChr->m_Pos + Direction * 38.0f + Direction * 512.0f;
 	if(!GameServer()->Collision()->IntersectLine(pChr->m_Pos + Direction * 38.0f, ColTilePos, &ColTilePos, nullptr))
+	{
+		if(Debug)
+			dbg_msg("minetee", "put refused, aim (%.0f,%.0f) hit nothing from (%.0f,%.0f)", pChr->InputTarget().x,
+				pChr->InputTarget().y, pChr->m_Pos.x, pChr->m_Pos.y);
 		return;
+	}
 
 	const vec2 FinishPos = ColTilePos - Direction * 8.0f;
 	if(GameServer()->Collision()->CheckPoint(FinishPos))
+	{
+		if(Debug)
+			dbg_msg("minetee", "put refused, aim hit a solid tile at (%.0f,%.0f)", ColTilePos.x, ColTilePos.y);
 		return;
+	}
 
 	const ivec2 TargetPos((int)FinishPos.x / 32, (int)FinishPos.y / 32);
 	if(TargetPos.x != TilePos.x || TargetPos.y != TilePos.y)
+	{
+		// the aim moved between the client's click and the server's tick, the
+		// placement tile the client meant is not the tile this ray points at
+		if(Debug)
+			dbg_msg("minetee", "put refused, aim points at (%d,%d), client wanted (%d,%d)", TargetPos.x, TargetPos.y,
+				TilePos.x, TilePos.y);
 		return;
+	}
 
 	// refuse to entomb any alive player standing in the target tile
 	for(int q = 0; q < MAX_CLIENTS; q++)
@@ -924,15 +943,27 @@ void CGameControllerMineTee::OnClientPutBlock(int ClientID, ivec2 TilePos, int A
 		if(!pOther || !pOther->IsAlive())
 			continue;
 		if(distance(vec2((float)pOther->m_Pos.x / 32.0f, (float)pOther->m_Pos.y / 32.0f), vec2((float)TargetPos.x, (float)TargetPos.y)) < 2.0f)
+		{
+			if(Debug)
+				dbg_msg("minetee", "put refused, a player stands too close to (%d,%d)", TargetPos.x, TargetPos.y);
 			return;
+		}
 	}
 
 	// MineTee required at least a minimum reach before accepting the block
 	if(distance(pChr->m_Pos, FinishPos) < 42.0f)
+	{
+		if(Debug)
+			dbg_msg("minetee", "put refused, (%d,%d) is out of reach", TargetPos.x, TargetPos.y);
 		return;
+	}
 
 	if(!CheckBlockPosition(TargetPos))
+	{
+		if(Debug)
+			dbg_msg("minetee", "put refused, (%d,%d) is in the world spawn protection zone", TargetPos.x, TargetPos.y);
 		return;
+	}
 
 	ModifTile(TargetPos, pBlockInfo->m_OnPut, pBlockInfo->m_Health);
 	OnPlayerPutBlock(ClientID, TargetPos, pBlockInfo->m_OnPut);

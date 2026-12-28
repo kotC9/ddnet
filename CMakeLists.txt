@@ -2670,6 +2670,8 @@ if(TOOLS)
     map_replace_area.cpp
     map_replace_image.cpp
     map_resave.cpp
+    minetee_client.cpp
+    minetee_mapdump.cpp
     packetgen.cpp
     stun.cpp
     twping.cpp
@@ -2690,6 +2692,9 @@ if(TOOLS)
       endif()
       if(TOOL MATCHES "^config_")
         list(APPEND EXTRA_TOOL_SRC "src/tools/config_common.h")
+      endif()
+      if(TOOL MATCHES "^minetee_")
+        list(APPEND TOOL_INCLUDE_DIRS ${CMAKE_CURRENT_BINARY_DIR}/src/game/generated)
       endif()
       set(EXCLUDE_FROM_ALL)
       if(DEV)

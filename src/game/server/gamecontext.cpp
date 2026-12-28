@@ -3623,10 +3623,36 @@ void CGameContext::OnInit(const void *pPersistentData)
 
 	m_Collision.Init(&m_Layers, &m_BlockManager);
 
-	// MineTee: generate the world when the engine had to create the map file (sv_map_generate)
+	// MineTee: generate the world when the engine had to create the map file (sv_map_generate).
+	// The generated world lives in memory only, so an all-air mt-break layer on a later boot
+	// means the file predates generation and must be filled again, the same seed rebuilds it.
 	m_MapGen.Init(&m_Layers, &m_Collision, &m_BlockManager);
-	if(Server()->IsMapGenerated())
+	bool FillGeneratedMap = Server()->IsMapGenerated();
+	if(!FillGeneratedMap && Config()->m_SvMapGenerate && m_Layers.MineTeeLayer())
+	{
+		const CMapItemLayerTilemap *pMineTeeLayer = m_Layers.MineTeeLayer();
+		const CTile *pTiles = static_cast<const CTile *>(m_Layers.Map()->GetData(pMineTeeLayer->m_Data));
+		bool EmptyWorld = pTiles != nullptr;
+		for(int i = 0; EmptyWorld && i < pMineTeeLayer->m_Width * pMineTeeLayer->m_Height; i++)
+			EmptyWorld = pTiles[i].m_Index == 0;
+		FillGeneratedMap = EmptyWorld;
+		if(EmptyWorld)
+			dbg_msg("minetee", "map file has no blocks, generating the world from seed");
+	}
+	if(FillGeneratedMap)
+	{
 		m_MapGen.FillMap(Config()->m_SvMapGenerationSeed);
+
+		// MineTee: the engine captured the all-air skeleton file for the client download
+		// before the generator ran, so re-serialize the in-memory world and hand it over,
+		// ported from MineTee's CGameContext::OnSendMap which did this per connecting client.
+		void *pMapData = nullptr;
+		int MapDataSize = 0;
+		if(m_MapGen.WriteFilledMap(Storage(), "maps/minetee_generated.tmp", &pMapData, &MapDataSize))
+			Server()->SetMapDownloadData(pMapData, MapDataSize);
+		else
+			dbg_msg("minetee", "could not save the generated map for download, clients get the empty one");
+	}
 	m_World.m_pTuningList = m_aTuningList;
 	m_World.m_Core.InitSwitchers(m_Collision.m_HighestSwitchNumber);
 

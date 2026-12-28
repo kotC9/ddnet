@@ -7,6 +7,8 @@
 #include "mapstructures.h"
 
 #include <engine/map.h>
+#include <engine/shared/datafile.h>
+#include <engine/storage.h>
 #include <game/layers.h>
 #include <game/mapitems.h>
 
@@ -138,6 +140,58 @@ void CMapGen::FillMap(int Seed)
 	GenerateSkip();
 
 	dbg_msg("mapgen", "map successfully generated in %.5fs", (float)(time_get()-TotalTime)/time_freq());
+}
+
+// MineTee: ported part of MineTee's CGameContext::OnSendMap, which re-serialized the
+// in-memory map right before handing it to the client downloader. The server engine
+// captured the map file before FillMap() ran, so write the filled datafile here and
+// let the caller swap it into the engine with CServer::SetMapDownloadData.
+bool CMapGen::WriteFilledMap(IStorage *pStorage, const char *pFileName, void **ppData, int *pSize) const
+{
+	IMap *pMap = m_pLayers->Map();
+	if(!pMap)
+		return false;
+
+	// scoped so the writer's destructor closes the file before it is read back
+	{
+		CDataFileWriter Writer;
+		if(!Writer.Open(pStorage, pFileName, IStorage::TYPE_SAVE))
+			return false;
+
+		// copy all items; the tile arrays they point at are the generated ones
+		for(int Index = 0; Index < pMap->NumItems(); Index++)
+		{
+			int Type, ID;
+			void *pItem = pMap->GetItem(Index, &Type, &ID);
+			if(!pItem || Type == ITEMTYPE_EX)
+				continue; // extended items are written again by the writer
+			int Size = pMap->GetItemSize(Index);
+			if(Size > 0)
+				Writer.AddItem(Type, ID, Size, pItem);
+		}
+
+		// copy all data blocks, tile layers included
+		for(int i = 0; i < pMap->NumData(); i++)
+		{
+			int Size = pMap->GetDataSize(i);
+			void *pData = pMap->GetData(i);
+			if(!pData || Size <= 0)
+				Writer.AddData(0, nullptr);
+			else if(Writer.AddData(Size, pData) == -1)
+				return false;
+		}
+
+		Writer.Finish();
+	}
+
+	unsigned OutSize = 0;
+	void *pOut = nullptr;
+	if(!pStorage->ReadFile(pFileName, IStorage::TYPE_SAVE, &pOut, &OutSize) || !pOut)
+		return false;
+	pStorage->RemoveFile(pFileName, IStorage::TYPE_SAVE);
+	*ppData = pOut; // malloc'ed, ownership moves to the caller
+	*pSize = (int)OutSize;
+	return true;
 }
 
 void CMapGen::GenerateFlatZones()

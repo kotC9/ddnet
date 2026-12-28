@@ -316,6 +316,8 @@ public:
 	static void ConSetBlock(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtGive(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtSaveMap(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtDumpArea(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtWarp(IConsole::IResult *pResult, void *pUserData);
 	void OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int ClientID);
 	void OnVoteNetMessage(const CNetMsg_Cl_Vote *pMsg, int ClientID);
 	void OnSetTeamNetMessage(const CNetMsg_Cl_SetTeam *pMsg, int ClientID);

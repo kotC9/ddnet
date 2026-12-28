@@ -272,6 +272,11 @@ public:
 	// MineTee: whether the current map was generated on the fly because the sv_map file was missing
 	virtual bool IsMapGenerated() const = 0;
 
+	// MineTee: adopt map bytes rebuilt in memory by the map generator, so clients download
+	// the generated world instead of the all-air skeleton it was created from. Takes
+	// ownership of a malloc'ed buffer like the ones IStorage::ReadFile returns.
+	virtual void SetMapDownloadData(void *pData, int Size) = 0;
+
 	virtual bool IsSixup(int ClientID) const = 0;
 };
 

@@ -102,6 +102,10 @@ public:
 	void GenerateTree(ivec2 Pos, int BlockID);
 
 	void FillMap(int Seed);
+	// MineTee: serialize the generated world, i.e. the tile arrays the map reader holds
+	// in memory, to a datafile the engine can send to clients. Returns a malloc'ed copy
+	// of the written file via ppData/pSize, ownership moves to the caller.
+	bool WriteFilledMap(class IStorage *pStorage, const char *pFileName, void **ppData, int *pSize) const;
 	void Init(CLayers *pLayers, CCollision *pCollision, CBlockManager *pBlockManager);
 	class CPerlinOctave *GetNoise() { return m_pNoise; }
 };
