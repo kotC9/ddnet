@@ -427,6 +427,32 @@ void IGameController::GenerateMapSpawn()
 {
 }
 
+bool IGameController::TakeBlockDamage(vec2 WorldPos, int ClientID, int Weapon, int Damage)
+{
+	return false;
+}
+
+void IGameController::OnClientPutBlock(int ClientID, ivec2 TilePos, int ActiveBlock)
+{
+}
+
+void IGameController::OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID)
+{
+}
+
+bool IGameController::OnPlayerChat(int ClientID, int Team, const char *pText)
+{
+	return true;
+}
+
+void IGameController::SaveData()
+{
+}
+
+void IGameController::LoadData()
+{
+}
+
 void IGameController::EndRound()
 {
 	if(m_Warmup) // game can't end when we are running warmup

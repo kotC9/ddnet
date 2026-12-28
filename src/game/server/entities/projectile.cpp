@@ -151,6 +151,12 @@ void CProjectile::Tick()
 
 	if(((pTargetChr && (pOwnerChar ? !pOwnerChar->GrenadeHitDisabled() : g_Config.m_SvHit || m_Owner == -1 || pTargetChr == pOwnerChar)) || Collide || GameLayerClipped(CurPos)) && !IsWeaponCollide)
 	{
+		// MineTee: a projectile that hits a tile breaks the mt-break block at the
+		// impact point; only gun shots are fully consumed by a block, explosives
+		// keep their explosion (which also digs a diamond, see CreateExplosion)
+		const bool BlockedByBlock = Collide && GameServer()->GetController() &&
+			GameServer()->GetController()->TakeBlockDamage(ColPos, m_Owner, m_Type, m_Type == WEAPON_GUN ? 1 : 0);
+
 		if(m_Explosive /*??*/ && (!pTargetChr || (pTargetChr && (!m_Freeze || (m_Type == WEAPON_SHOTGUN && Collide)))))
 		{
 			int Number = 1;
@@ -165,6 +171,11 @@ void CProjectile::Tick()
 				GameServer()->CreateSound(ColPos, m_SoundImpact,
 					(m_Owner != -1) ? TeamMask : CClientMask().set());
 			}
+		}
+		else if(m_Type == WEAPON_GUN && BlockedByBlock)
+		{
+			m_MarkedForDestroy = true;
+			return;
 		}
 		else if(m_Freeze)
 		{

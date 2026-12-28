@@ -43,6 +43,8 @@ void CPlayer::Reset()
 	m_DieTick = Server()->Tick();
 	m_PreviousDieTick = m_DieTick;
 	m_JoinTick = Server()->Tick();
+	// MineTee: no bed yet, respawn at the world spawn
+	m_SpawnPos = vec2(0.0f, 0.0f);
 	delete m_pCharacter;
 	m_pCharacter = 0;
 	m_SpectatorID = SPEC_FREEVIEW;
@@ -678,7 +680,14 @@ void CPlayer::TryRespawn()
 {
 	vec2 SpawnPos;
 
-	if(!GameServer()->m_pController->CanSpawn(m_Team, &SpawnPos, GameServer()->GetDDRaceTeam(m_ClientID)))
+	// MineTee: a placed bed acts as the respawn point ("home")
+	bool GotSpawn = false;
+	if(m_SpawnPos.x != 0.0f || m_SpawnPos.y != 0.0f)
+	{
+		SpawnPos = m_SpawnPos;
+		GotSpawn = !GameServer()->Collision()->CheckPoint(SpawnPos.x, SpawnPos.y);
+	}
+	if(!GotSpawn && !GameServer()->m_pController->CanSpawn(m_Team, &SpawnPos, GameServer()->GetDDRaceTeam(m_ClientID)))
 		return;
 
 	m_WeakHookSpawn = false;

@@ -50,6 +50,7 @@ enum
 
 class CCharacter;
 class CConfig;
+class CGameControllerMineTee;
 class CHeap;
 class CPlayer;
 class CScore;
@@ -187,6 +188,9 @@ public:
 	CNetObj_PlayerInput GetLastPlayerInput(int ClientID) const;
 
 	IGameController *m_pController;
+	// MineTee: the console unknown-command callback carries no ClientID, remember
+	// the client whose chat line is currently being executed (cleared afterwards)
+	int m_ChatCommandClientID;
 	CGameWorld m_World;
 
 	// helper functions
@@ -299,6 +303,15 @@ public:
 	void CensorMessage(char *pCensoredMessage, const char *pMessage, int Size);
 	void OnMessage(int MsgID, CUnpacker *pUnpacker, int ClientID) override;
 	void OnSayNetMessage(const CNetMsg_Cl_Say *pMsg, int ClientID, const CUnpacker *pUnpacker);
+	// MineTee: '/' chat commands the DDNet console does not know go to the game controller
+	static bool UnknownChatCommandCallback(const char *pCommand, void *pUser);
+
+	// MineTee chat / console commands, see gamemodes/minetee_chat_commands.h
+	CGameControllerMineTee *MineTeeController(int ClientID);
+	static void ConText(IConsole::IResult *pResult, void *pUserData);
+	static void ConMineTee(IConsole::IResult *pResult, void *pUserData);
+	static void ConSetBlock(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtSaveMap(IConsole::IResult *pResult, void *pUserData);
 	void OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int ClientID);
 	void OnVoteNetMessage(const CNetMsg_Cl_Vote *pMsg, int ClientID);
 	void OnSetTeamNetMessage(const CNetMsg_Cl_SetTeam *pMsg, int ClientID);
@@ -532,6 +545,8 @@ public:
 	CLayers *Layers() { return &m_Layers; }
 	CBlockManager *BlockManager() { return &m_BlockManager; }
 	CScore *Score() { return m_pScore; }
+	// MineTee: the active game controller, null until the game context is initialized
+	IGameController *GetController() { return m_pController; }
 
 	enum
 	{

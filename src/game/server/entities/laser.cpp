@@ -128,6 +128,10 @@ void CLaser::DoBounce()
 
 	if(Res)
 	{
+		// MineTee: the laser eats through mt-break blocks where it touches a tile
+		if(GameServer()->GetController())
+			GameServer()->GetController()->TakeBlockDamage(Coltile, m_Owner, WEAPON_LASER, 2);
+
 		if(!HitCharacter(m_Pos, To))
 		{
 			// intersected

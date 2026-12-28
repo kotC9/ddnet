@@ -277,6 +277,11 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 		pEvent->m_Y = (int)Pos.y;
 	}
 
+	// MineTee: explosions dig a small diamond into mt-break blocks (skipped when
+	// NoDamage, that path is used for entity-only explosions like freeze death)
+	if(m_pController && !NoDamage)
+		m_pController->TakeBlockDamage(Pos, Owner, WEAPON_GRENADE, 8);
+
 	// deal damage
 	CEntity *apEnts[MAX_CLIENTS];
 	float Radius = 135.0f;
@@ -2082,7 +2087,10 @@ void CGameContext::OnSayNetMessage(const CNetMsg_Cl_Say *pMsg, int ClientID, con
 			{
 				CClientChatLogger Logger(this, ClientID, log_get_scope_logger());
 				CLogScope Scope(&Logger);
+				// MineTee: let the unknown-command callback know who is chatting
+				m_ChatCommandClientID = ClientID;
 				Console()->ExecuteLine(pMsg->m_pMessage + 1, ClientID, false);
+				m_ChatCommandClientID = -1;
 			}
 			// m_apPlayers[ClientID] can be NULL, if the player used a
 			// timeout code and replaced another client.
@@ -2101,6 +2109,19 @@ void CGameContext::OnSayNetMessage(const CNetMsg_Cl_Say *pMsg, int ClientID, con
 		CensorMessage(aCensoredMessage, pMsg->m_pMessage, sizeof(aCensoredMessage));
 		SendChat(ClientID, Team, aCensoredMessage, ClientID);
 	}
+}
+
+bool CGameContext::UnknownChatCommandCallback(const char *pCommand, void *pUser)
+{
+	CGameContext *pSelf = (CGameContext *)pUser;
+	if(!pSelf->m_pController)
+		return false;
+
+	// only user chat lines start with '/', server console commands do not
+	if(pCommand[0] != '/' || pSelf->m_ChatCommandClientID < 0)
+		return false;
+
+	return !pSelf->m_pController->OnPlayerChat(pSelf->m_ChatCommandClientID, 0, pCommand);
 }
 
 void CGameContext::OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int ClientID)
@@ -2481,6 +2502,8 @@ void CGameContext::OnMtInputNetMessage(const CNetMsg_Cl_MtInput *pMsg, int Clien
 
 	if(pMsg->m_ActiveBlock)
 		m_pController->OnClientActiveBlock(ClientID);
+	if(pMsg->m_PutBlock)
+		m_pController->OnClientPutBlock(ClientID, ivec2(pMsg->m_WantedX, pMsg->m_WantedY), pMsg->m_ActiveBlock);
 }
 
 void CGameContext::OnSetSpectatorModeNetMessage(const CNetMsg_Cl_SetSpectatorMode *pMsg, int ClientID)
@@ -3497,6 +3520,15 @@ void CGameContext::OnConsoleInit()
 #include <game/ddracecommands.h>
 #define CHAT_COMMAND(name, params, flags, callback, userdata, help) m_pConsole->Register(name, params, flags, callback, userdata, help);
 #include <game/ddracechat.h>
+
+	// MineTee: registered separately so the client-side chat command lists (ddracechat.h) stay untouched
+#define CONSOLE_COMMAND(name, params, flags, callback, userdata, help) m_pConsole->Register(name, params, flags, callback, userdata, help);
+#define CHAT_COMMAND(name, params, flags, callback, userdata, help) m_pConsole->Register(name, params, flags, callback, userdata, help);
+#include <game/server/gamemodes/minetee_chat_commands.h>
+
+	// MineTee: '/' commands the console cannot resolve (e.g. /text) reach the controller
+	m_ChatCommandClientID = -1;
+	m_pConsole->SetUnknownCommandCallback(UnknownChatCommandCallback, this);
 }
 
 void CGameContext::OnInit(const void *pPersistentData)
@@ -3630,6 +3662,8 @@ void CGameContext::OnInit(const void *pPersistentData)
 	else
 		m_pController = new CGameControllerDDRace(this);
 
+	// MineTee: restore the saved world (chests / signs / spawn) before picking a spawn point
+	m_pController->LoadData();
 	// MineTee: pick a world spawn point on the MineTee layer, no-op for other gametypes
 	m_pController->GenerateMapSpawn();
 
@@ -4000,6 +4034,9 @@ void CGameContext::OnShutdown(void *pPersistentData)
 
 	DeleteTempfile();
 	Console()->ResetGameSettings();
+	// MineTee: persist the world (chests / signs / spawn) before the controller goes away
+	if(m_pController)
+		m_pController->SaveData();
 	Collision()->Dest();
 	delete m_pController;
 	m_pController = 0;

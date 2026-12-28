@@ -563,6 +563,9 @@ Messages = [
 	NetMessageEx("Cl_MtInput", "mtinput@msg.minetee.ddnet.tw", [
 		NetIntRange("m_ActiveBlock", 0, 1),
 		NetIntRange("m_OpenInventory", 0, 1),
+		NetIntRange("m_WantedX", -1, 1023),
+		NetIntRange("m_WantedY", -1, 1023),
+		NetIntRange("m_PutBlock", 0, 1),
 	]),
 
 	NetMessageEx("Sv_TileModif", "tilemodif@msg.minetee.ddnet.tw", [

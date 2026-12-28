@@ -2547,6 +2547,8 @@ if(SERVER)
     gamemodes/DDRace.h
     gamemodes/minetee.cpp
     gamemodes/minetee.h
+    gamemodes/minetee_chat_commands.cpp
+    gamemodes/minetee_chat_commands.h
     gamemodes/mod.cpp
     gamemodes/mod.h
     gameworld.cpp

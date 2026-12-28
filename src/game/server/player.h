@@ -115,6 +115,9 @@ public:
 	int m_LastActionTick;
 	int m_TeamChangeTick;
 
+	// MineTee: respawn point set by a placed bed, (0,0) means "use the world spawn"
+	vec2 m_SpawnPos;
+
 	// network latency calculations
 	struct
 	{

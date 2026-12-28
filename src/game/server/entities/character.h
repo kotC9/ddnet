@@ -165,6 +165,10 @@ private:
 	CSaveTee m_RescueTee;
 
 public:
+	// MineTee: the client-side mouse position from the latest input, in pixels
+	// relative to the character (used for block placement and sign aiming)
+	vec2 InputTarget() const { return vec2(m_LatestInput.m_TargetX, m_LatestInput.m_TargetY); }
+
 	CGameTeams *Teams() { return m_pTeams; }
 	void SetTeams(CGameTeams *pTeams);
 	void SetTeleports(std::map<int, std::vector<vec2>> *pTeleOuts, std::map<int, std::vector<vec2>> *pTeleCheckOuts);

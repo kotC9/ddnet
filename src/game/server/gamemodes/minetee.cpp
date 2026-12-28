@@ -24,11 +24,21 @@ CGameControllerMineTee::CGameControllerMineTee(class CGameContext *pGameServer) 
 	m_TimeWear = Server()->Tick();
 
 	m_pNoise = new CPerlinOctave(7, g_Config.m_SvMapGenerationSeed);
+
+	m_aActiveBlocks[0] = {CBlockManager::DIRT, 1};
+	m_aActiveBlocks[1] = {CBlockManager::STONE, 1};
+	m_BlockDamageDepth = 0;
+	m_BlockDamageQueued = false;
+	m_BlockDamageClientID = m_BlockDamageWeapon = m_BlockDamageAmount = 0;
+	mem_zero(m_aLastPutTick, sizeof(m_aLastPutTick));
 }
 
 CGameControllerMineTee::~CGameControllerMineTee()
 {
 	delete m_pNoise;
+	for(auto It = m_lpChests.begin(); It != m_lpChests.end(); ++It)
+		delete It->second;
+	m_lpChests.clear();
 }
 
 void CGameControllerMineTee::Tick()
@@ -129,6 +139,13 @@ void CGameControllerMineTee::Tick()
 
 			free(pTempTiles);
 		}
+	}
+
+	// MineTee: a block damage deferred by the recursion cap runs once the stack unwinds
+	if(m_BlockDamageQueued)
+	{
+		m_BlockDamageQueued = false;
+		TakeBlockDamage(m_vBlockDamagePos, m_BlockDamageClientID, m_BlockDamageWeapon, m_BlockDamageAmount);
 	}
 
 	IGameController::Tick();
@@ -664,11 +681,36 @@ void CGameControllerMineTee::OnPlayerDestroyBlock(int ClientID, ivec2 TilePos)
 	if(!pBlockInfo)
 		return;
 
+	const bool IsChest = str_comp(pBlockInfo->m_Functionality.m_aType, "chest") == 0;
+	const bool IsSign = str_comp(pBlockInfo->m_Functionality.m_aType, "sign") == 0;
+
 	// keep the "world" client id of the MineTee ticks from leaking into player code
 	const int Owner = (ClientID >= 0 && ClientID < MAX_CLIENTS) ? ClientID : -1;
 
 	GameServer()->SendTileModif(-1, TilePos, GameServer()->Layers()->MineTeeGroupIndex(), GameServer()->Layers()->MineTeeLayerIndex(), 0, 0, 0);
 	GameServer()->Collision()->ModifTile(TilePos, GameServer()->Layers()->MineTeeGroupIndex(), GameServer()->Layers()->MineTeeLayerIndex(), 0, 0, 0);
+
+	// MineTee emptied the chest / sign registries along with the block
+	const int TileId = TilePos.y * GameServer()->Collision()->GetWidth() + TilePos.x;
+	if(TileId >= 0 && TileId < (int)m_vBlockHp.size())
+		m_vBlockHp[TileId] = 0;
+	if(IsSign)
+		m_lpSigns.erase(TileId);
+	if(IsChest)
+	{
+		auto It = m_lpChests.find(TileId);
+		if(It != m_lpChests.end())
+		{
+			// TODO(phase A7): scatter the stored items around the chest as pickups once the inventory exists
+			if(!It->second->m_vItems.empty())
+			{
+				char aBuf[128];
+				str_format(aBuf, sizeof(aBuf), "chest at %d,%d held %zu items", TilePos.x, TilePos.y, It->second->m_vItems.size());
+				GameServer()->Console()->Print(IConsole::OUTPUT_LEVEL_DEBUG, "minetee", aBuf);
+			}
+			m_lpChests.erase(It);
+		}
+	}
 
 	if(pBlockInfo->m_Explode)
 	{
@@ -707,4 +749,446 @@ void CGameControllerMineTee::GetServerTime(bool *pIsDay, int64_t *pTime) const
 		*pTime = Time;
 	if(pIsDay)
 		*pIsDay = (Time % DAY_NIGHT_DURATION) < DAY_NIGHT_DURATION / 2;
+}
+
+void CGameControllerMineTee::SetActiveBlock(int Slot, unsigned char BlockId)
+{
+	if(Slot >= 0 && Slot < NUM_ACTIVE_BLOCKS)
+		m_aActiveBlocks[Slot] = {BlockId, 1};
+}
+
+void CGameControllerMineTee::ClientIdentity(class CGameContext *pGameServer, int ClientID, char *pIdent, int Size)
+{
+	pIdent[0] = '\0';
+	if(ClientID < 0 || ClientID >= MAX_CLIENTS || !pGameServer->Server()->ClientIngame(ClientID))
+		return;
+
+	// MineTee 0.7 keyed chests / signs on the RSA client key; DDNet master has no
+	// ClientKey and accounts are not ported yet, so the auth login name (falling
+	// back to the address) is the best stable identity available here.
+	const char *pName = pGameServer->Server()->GetAuthName(ClientID);
+	if(pName && pName[0])
+		str_copy(pIdent, pName, Size);
+	else
+		pGameServer->Server()->GetClientAddr(ClientID, pIdent, Size);
+}
+
+bool CGameControllerMineTee::GetSignTarget(int ClientID, ivec2 *pTilePos)
+{
+	CCharacter *pChr = GameServer()->GetPlayerChar(ClientID);
+	if(!pChr)
+		return false;
+
+	const vec2 Direction = normalize(vec2(pChr->InputTarget().x, pChr->InputTarget().y));
+	vec2 FinishPos;
+	if(GameServer()->Collision()->MineTeeTileIndexAt(pChr->m_Pos) != 0)
+		FinishPos = pChr->m_Pos;
+	else if(GameServer()->Collision()->MineTeeTileIndexAt(pChr->m_Pos + Direction * 32.0f) != 0)
+		FinishPos = pChr->m_Pos + Direction * 32.0f;
+	else
+		return false;
+
+	*pTilePos = ivec2((int)FinishPos.x / 32, (int)FinishPos.y / 32);
+	return true;
+}
+
+void CGameControllerMineTee::CreateChestSingle(int ClientID, ivec2 TilePos)
+{
+	const int Width = GameServer()->Collision()->GetWidth();
+	const int TileId = TilePos.y * Width + TilePos.x;
+	if(TileId < 0)
+		return;
+
+	char aIdent[MINETEE_IDENT_SIZE] = {0};
+	ClientIdentity(GameServer(), ClientID, aIdent, sizeof(aIdent));
+
+	CChest *pChest = new CChest();
+	str_copy(pChest->m_aOwner, aIdent, sizeof(pChest->m_aOwner));
+	m_lpChests[TileId] = pChest;
+}
+
+bool CGameControllerMineTee::TakeBlockDamage(vec2 WorldPos, int ClientID, int Weapon, int Damage)
+{
+	// no mt-break layer on plain DDNet maps
+	if(!GameServer()->Layers()->MineTeeLayer())
+		return false;
+
+	CTile *pTile = GameServer()->Collision()->MineTeeTileAt(WorldPos);
+	if(!pTile || pTile->m_Index == CBlockManager::AIR)
+		return false;
+
+	// a TNT chain must not recurse past what the stack can carry; the breaking
+	// block is still counted as hit, its own damage runs on the next tick
+	if(m_BlockDamageDepth >= MAX_BLOCK_DAMAGE_DEPTH)
+	{
+		if(!m_BlockDamageQueued)
+		{
+			m_vBlockDamagePos = WorldPos;
+			m_BlockDamageClientID = ClientID;
+			m_BlockDamageWeapon = Weapon;
+			m_BlockDamageAmount = Damage;
+			m_BlockDamageQueued = true;
+		}
+		return true;
+	}
+
+	const CBlockManager::CBlockInfo *pBlockInfo = GameServer()->BlockManager()->GetBlockInfo(pTile->m_Index);
+	if(!pBlockInfo)
+		return false;
+
+	const ivec2 TilePos((int)WorldPos.x / 32, (int)WorldPos.y / 32);
+	const int TileId = TilePos.y * GameServer()->Collision()->GetWidth() + TilePos.x;
+	if(TileId < 0)
+		return false;
+
+	if(Damage <= 0)
+		return true;
+
+	if(m_vBlockHp.size() <= (size_t)TileId)
+		m_vBlockHp.resize(TileId + 1, 0);
+	if(m_vBlockHp[TileId] == 0)
+	{
+		// first hit on this block, start from its configured health
+		const int Health = pBlockInfo->m_Health > 0 ? pBlockInfo->m_Health : 1;
+		m_vBlockHp[TileId] = (unsigned char)std::min(Health, 255);
+	}
+
+	if(m_vBlockHp[TileId] > Damage)
+	{
+		m_vBlockHp[TileId] -= (unsigned char)Damage;
+		GameServer()->CreateSound(WorldPos, SOUND_HAMMER_HIT, CClientMask().set());
+		return true;
+	}
+
+	m_vBlockHp[TileId] = 0;
+	// destruction can detonate TNT, whose explosion re-enters TakeBlockDamage;
+	// count that nesting so the defer guard above can cap the stack
+	++m_BlockDamageDepth;
+	OnPlayerDestroyBlock(ClientID, TilePos);
+	--m_BlockDamageDepth;
+	return true;
+}
+
+void CGameControllerMineTee::OnClientPutBlock(int ClientID, ivec2 TilePos, int ActiveBlock)
+{
+	CCharacter *pChr = GameServer()->GetPlayerChar(ClientID);
+	if(!pChr || !pChr->IsAlive())
+		return;
+
+	if(ActiveBlock < 1 || ActiveBlock > NUM_ACTIVE_BLOCKS)
+		return;
+
+	// one placement per tick per client, the flag is held across ticks while firing
+	if(m_aLastPutTick[ClientID] == Server()->Tick())
+		return;
+	m_aLastPutTick[ClientID] = Server()->Tick();
+
+	const CCellData ActiveItem = m_aActiveBlocks[ActiveBlock - 1];
+	const CBlockManager::CBlockInfo *pBlockInfo = GameServer()->BlockManager()->GetBlockInfo(ActiveItem.m_ItemId);
+	if(!pBlockInfo || pBlockInfo->m_OnPut == -1)
+		return;
+
+	// MineTee's placement ray: a short probe from the character, then along the aim
+	const vec2 Direction = normalize(vec2(pChr->InputTarget().x, pChr->InputTarget().y));
+	vec2 ColTilePos = pChr->m_Pos + Direction * 38.0f + Direction * 512.0f;
+	if(!GameServer()->Collision()->IntersectLine(pChr->m_Pos + Direction * 38.0f, ColTilePos, &ColTilePos, nullptr))
+		return;
+
+	const vec2 FinishPos = ColTilePos - Direction * 8.0f;
+	if(GameServer()->Collision()->CheckPoint(FinishPos))
+		return;
+
+	const ivec2 TargetPos((int)FinishPos.x / 32, (int)FinishPos.y / 32);
+	if(TargetPos.x != TilePos.x || TargetPos.y != TilePos.y)
+		return;
+
+	// refuse to entomb any alive player standing in the target tile
+	for(int q = 0; q < MAX_CLIENTS; q++)
+	{
+		CCharacter *pOther = GameServer()->GetPlayerChar(q);
+		if(!pOther || !pOther->IsAlive())
+			continue;
+		if(distance(vec2((float)pOther->m_Pos.x / 32.0f, (float)pOther->m_Pos.y / 32.0f), vec2((float)TargetPos.x, (float)TargetPos.y)) < 2.0f)
+			return;
+	}
+
+	// MineTee required at least a minimum reach before accepting the block
+	if(distance(pChr->m_Pos, FinishPos) < 42.0f)
+		return;
+
+	if(!CheckBlockPosition(TargetPos))
+		return;
+
+	ModifTile(TargetPos, pBlockInfo->m_OnPut, pBlockInfo->m_Health);
+	OnPlayerPutBlock(ClientID, TargetPos, pBlockInfo->m_OnPut);
+	GameServer()->CreateSound(vec2(TargetPos.x * 32.0f, TargetPos.y * 32.0f), SOUND_HAMMER_HIT);
+}
+
+void CGameControllerMineTee::OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID)
+{
+	const CBlockManager::CBlockInfo *pBlockInfo = GameServer()->BlockManager()->GetBlockInfo(BlockID);
+	if(!pBlockInfo)
+		return;
+
+	const int Width = GameServer()->Collision()->GetWidth();
+	const int TileId = TilePos.y * Width + TilePos.x;
+
+	const bool IsChest = str_comp(pBlockInfo->m_Functionality.m_aType, "chest") == 0;
+	const bool IsSign = str_comp(pBlockInfo->m_Functionality.m_aType, "sign") == 0;
+	const bool IsBed = str_comp(pBlockInfo->m_Functionality.m_aType, "bed") == 0;
+
+	if(IsChest)
+		CreateChestSingle(ClientID, TilePos);
+	else if(IsSign && TileId >= 0)
+	{
+		CSign Sign;
+		ClientIdentity(GameServer(), ClientID, Sign.m_aOwner, sizeof(Sign.m_aOwner));
+		m_lpSigns[TileId] = Sign;
+	}
+	else if(IsBed && ClientID >= 0 && ClientID < MAX_CLIENTS && GameServer()->m_apPlayers[ClientID])
+	{
+		// MineTee turned the bed you place into your respawn point, one tile above it
+		GameServer()->m_apPlayers[ClientID]->m_SpawnPos = vec2(TilePos.x * 32.0f + 16.0f, (TilePos.y - 1) * 32.0f + 16.0f);
+		GameServer()->SendChatTarget(ClientID, "Home changed successfully!");
+	}
+}
+
+bool CGameControllerMineTee::OnPlayerChat(int ClientID, int Team, const char *pText)
+{
+	if(pText[0] != '/')
+		return true;
+
+	if(str_startswith_nocase(pText, "/text"))
+	{
+		const char *pNewText = pText + 5;
+		while(*pNewText == ' ')
+			pNewText++;
+
+		ivec2 SignPos;
+		if(!GetSignTarget(ClientID, &SignPos))
+		{
+			GameServer()->SendChatTarget(ClientID, "Any block near to change text on it :/");
+			return false;
+		}
+
+		const int TileId = SignPos.y * GameServer()->Collision()->GetWidth() + SignPos.x;
+		auto It = m_lpSigns.find(TileId);
+		if(It == m_lpSigns.end())
+		{
+			GameServer()->SendChatTarget(ClientID, "Any block near to change text on it :/");
+			return false;
+		}
+
+		char aIdent[MINETEE_IDENT_SIZE] = {0};
+		ClientIdentity(GameServer(), ClientID, aIdent, sizeof(aIdent));
+		if(str_comp(It->second.m_aOwner, aIdent) != 0)
+		{
+			GameServer()->SendChatTarget(ClientID, "You aren't the owner of this sign!");
+			return false;
+		}
+
+		str_copy(It->second.m_aText, pNewText, sizeof(It->second.m_aText));
+		GameServer()->SendChatTarget(ClientID, "Sign text changed successfully!");
+		return false;
+	}
+	else if(str_startswith_nocase(pText, "/minetee") && (pText[8] == '\0' || pText[8] == ' ') ||
+		str_startswith_nocase(pText, "/cmdlist"))
+	{
+		GameServer()->SendChatTarget(ClientID, "--------------------------- --------- --------");
+		GameServer()->SendChatTarget(ClientID, "MINETEE (DDNet port)");
+		GameServer()->SendChatTarget(ClientID, "======================================");
+		GameServer()->SendChatTarget(ClientID, " - /text <text>     > Change the text of the nearest sign.");
+		GameServer()->SendChatTarget(ClientID, " - /setblock <0-1> <id> > Choose the block of a hotbar slot.");
+		GameServer()->SendChatTarget(ClientID, " - /minetee         > Show this list and world info.");
+		return false;
+	}
+
+	// unknown '/' command: MineTee swallowed these with an "Oops" message
+	GameServer()->SendChatTarget(ClientID, "Oops!: Unknown command");
+	return false;
+}
+
+void CGameControllerMineTee::LoadData()
+{
+	if(!GameServer()->Layers()->MineTeeLayer())
+		return;
+
+	char aFilePath[IO_MAX_PATH_LENGTH];
+	str_format(aFilePath, sizeof(aFilePath), "worlds/%s/minetee.dat", Server()->GetMapName());
+	IOHANDLE File = GameServer()->Storage()->OpenFile(aFilePath, IOFLAG_READ, IStorage::TYPE_SAVE);
+	if(!File)
+		return;
+
+	short Version = 0;
+	bool Keep = io_read(File, &Version, sizeof(short)) == sizeof(short) && Version == MINETEE_SAVE_VERSION;
+
+	unsigned ItemCount = 0;
+	if(Keep)
+		Keep = io_read(File, &ItemCount, sizeof(unsigned)) == sizeof(unsigned) && ItemCount <= 16;
+
+	const int Width = GameServer()->Collision()->GetWidth();
+	const int Height = GameServer()->Collision()->GetHeight();
+	const unsigned NumTiles = (unsigned)Width * Height;
+
+	for(unsigned q = 0; Keep && q < ItemCount; q++)
+	{
+		unsigned ItemType = 0, NumRegs = 0;
+		if(io_read(File, &ItemType, sizeof(unsigned)) != sizeof(unsigned) ||
+			io_read(File, &NumRegs, sizeof(unsigned)) != sizeof(unsigned))
+		{
+			Keep = false;
+			break;
+		}
+		if(NumRegs > NumTiles)
+		{
+			dbg_msg("minetee", "'%s' claims %u records of type %u, more than the map has tiles", aFilePath, NumRegs, ItemType);
+			Keep = false;
+			break;
+		}
+
+		if(ItemType == TYPE_CHESTS)
+		{
+			for(unsigned i = 0; i < NumRegs; i++)
+			{
+				int ChestId = 0;
+				unsigned NumItems = 0;
+				char aOwner[MINETEE_IDENT_SIZE] = {0};
+				if(io_read(File, &ChestId, sizeof(int)) != sizeof(int) ||
+					io_read(File, &NumItems, sizeof(unsigned)) != sizeof(unsigned) ||
+					io_read(File, aOwner, MINETEE_IDENT_SIZE) != MINETEE_IDENT_SIZE ||
+					NumItems > 255)
+				{
+					Keep = false;
+					break;
+				}
+				if(ChestId < 0 || (unsigned)ChestId >= NumTiles)
+				{
+					io_skip(File, (int)(NumItems * sizeof(CCellData)));
+					continue;
+				}
+
+				std::vector<CCellData> vItems;
+				if(NumItems > 0)
+				{
+					vItems.resize(NumItems);
+					if(io_read(File, vItems.data(), NumItems * sizeof(CCellData)) != NumItems * sizeof(CCellData))
+					{
+						Keep = false;
+						break;
+					}
+				}
+
+				CChest *pChest = new CChest();
+				str_copy(pChest->m_aOwner, aOwner, sizeof(pChest->m_aOwner));
+				pChest->m_vItems = std::move(vItems);
+				if(m_lpChests.count(ChestId))
+					delete m_lpChests[ChestId];
+				m_lpChests[ChestId] = pChest;
+			}
+		}
+		else if(ItemType == TYPE_SIGNS)
+		{
+			for(unsigned i = 0; i < NumRegs; i++)
+			{
+				int SignId = 0;
+				CSign Sign;
+				if(io_read(File, &SignId, sizeof(int)) != sizeof(int) ||
+					io_read(File, Sign.m_aText, sizeof(Sign.m_aText)) != (int)sizeof(Sign.m_aText) ||
+					io_read(File, Sign.m_aOwner, sizeof(Sign.m_aOwner)) != (int)sizeof(Sign.m_aOwner))
+				{
+					Keep = false;
+					break;
+				}
+				if(Sign.m_aText[sizeof(Sign.m_aText) - 1] != '\0')
+					Sign.m_aText[sizeof(Sign.m_aText) - 1] = '\0';
+				if(Sign.m_aOwner[sizeof(Sign.m_aOwner) - 1] != '\0')
+					Sign.m_aOwner[sizeof(Sign.m_aOwner) - 1] = '\0';
+				if(SignId < 0 || (unsigned)SignId >= NumTiles)
+					continue;
+				m_lpSigns[SignId] = Sign;
+			}
+		}
+		else if(ItemType == TYPE_MAP_SPAWN)
+		{
+			if(io_read(File, &m_MapSpawn, sizeof(vec2)) != sizeof(vec2))
+				Keep = false;
+		}
+		// unknown item types have NumRegs == 0 by our writer, nothing to skip
+	}
+
+	io_close(File);
+
+	if(!Keep)
+		dbg_msg("minetee", "'%s' has an unsupported format, world data partially or fully ignored", aFilePath);
+}
+
+void CGameControllerMineTee::SaveData()
+{
+	if(!GameServer()->Layers()->MineTeeLayer())
+		return;
+
+	char aFilePath[IO_MAX_PATH_LENGTH];
+	str_format(aFilePath, sizeof(aFilePath), "worlds/%s/minetee.dat", Server()->GetMapName());
+	// the per-map save folder may not exist yet (ddnet only creates maps/ itself)
+	GameServer()->Storage()->CreateFolder("worlds", IStorage::TYPE_SAVE);
+	char aWorldFolder[IO_MAX_PATH_LENGTH];
+	str_format(aWorldFolder, sizeof(aWorldFolder), "worlds/%s", Server()->GetMapName());
+	GameServer()->Storage()->CreateFolder(aWorldFolder, IStorage::TYPE_SAVE);
+	IOHANDLE File = GameServer()->Storage()->OpenFile(aFilePath, IOFLAG_WRITE, IStorage::TYPE_SAVE);
+	if(!File)
+	{
+		dbg_msg("minetee", "failed to open '%s' for saving", aFilePath);
+		return;
+	}
+
+	const short Version = MINETEE_SAVE_VERSION;
+	io_write(File, &Version, sizeof(short));
+
+	// the item count is only known at the end, leave a hole and patch it later
+	unsigned ItemCount = 0;
+	const unsigned ItemCountOffset = io_tell(File);
+	io_write(File, &ItemCount, sizeof(unsigned));
+
+	// chests
+	++ItemCount;
+	unsigned ItemType = TYPE_CHESTS;
+	io_write(File, &ItemType, sizeof(unsigned));
+	unsigned NumRegs = (unsigned)m_lpChests.size();
+	io_write(File, &NumRegs, sizeof(unsigned));
+	for(auto It = m_lpChests.begin(); It != m_lpChests.end(); ++It)
+	{
+		const int ChestId = It->first;
+		io_write(File, &ChestId, sizeof(int));
+		NumRegs = (unsigned)It->second->m_vItems.size();
+		io_write(File, &NumRegs, sizeof(unsigned));
+		io_write(File, It->second->m_aOwner, MINETEE_IDENT_SIZE);
+		if(NumRegs > 0)
+			io_write(File, It->second->m_vItems.data(), NumRegs * sizeof(CCellData));
+	}
+
+	// signs
+	++ItemCount;
+	ItemType = TYPE_SIGNS;
+	io_write(File, &ItemType, sizeof(unsigned));
+	NumRegs = (unsigned)m_lpSigns.size();
+	io_write(File, &NumRegs, sizeof(unsigned));
+	for(auto It = m_lpSigns.begin(); It != m_lpSigns.end(); ++It)
+	{
+		const int SignId = It->first;
+		io_write(File, &SignId, sizeof(int));
+		io_write(File, It->second.m_aText, sizeof(It->second.m_aText));
+		io_write(File, It->second.m_aOwner, sizeof(It->second.m_aOwner));
+	}
+
+	// world spawn
+	++ItemCount;
+	ItemType = TYPE_MAP_SPAWN;
+	io_write(File, &ItemType, sizeof(unsigned));
+	NumRegs = 1;
+	io_write(File, &NumRegs, sizeof(unsigned));
+	io_write(File, &m_MapSpawn, sizeof(vec2));
+
+	io_seek(File, ItemCountOffset, IOSEEK_START);
+	io_write(File, &ItemCount, sizeof(unsigned));
+	io_close(File);
 }

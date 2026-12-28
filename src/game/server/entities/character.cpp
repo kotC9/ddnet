@@ -448,6 +448,22 @@ void CCharacter::FireWeapon()
 		if(m_Core.m_HammerHitDisabled)
 			break;
 
+		// MineTee: a hammer hit in front of a solid tile damages the mt-break block there
+		{
+			vec2 ColTilePos = ProjStartPos + Direction * 80.0f;
+			if(GameServer()->Collision()->IntersectLine(ProjStartPos, ColTilePos, &ColTilePos, nullptr))
+			{
+				const vec2 BlockPos = ColTilePos + Direction * 8.0f;
+				if(GameServer()->GetController() &&
+					GameServer()->Collision()->CheckPoint(BlockPos) &&
+					GameServer()->GetController()->TakeBlockDamage(BlockPos, GetPlayer()->GetCID(), WEAPON_HAMMER, 4))
+				{
+					m_ReloadTimer = Server()->TickSpeed() / 8;
+					return;
+				}
+			}
+		}
+
 		CEntity *apEnts[MAX_CLIENTS];
 		int Hits = 0;
 		int Num = GameServer()->m_World.FindEntities(ProjStartPos, GetProximityRadius() * 0.5f, apEnts,

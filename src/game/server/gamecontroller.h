@@ -119,6 +119,20 @@ public:
 	virtual void OnClientActiveBlock(int ClientID);
 	// MineTee: pick a world spawn point after a procedurally generated map was filled
 	virtual void GenerateMapSpawn();
+	// MineTee: a weapon hit a mt-break block. Damage is the block damage of the
+	// weapon, Weapon one of the WEAPON_* values. Returns true when the shot was
+	// consumed by a block, so the caller should skip its own tile side effects.
+	virtual bool TakeBlockDamage(vec2 WorldPos, int ClientID, int Weapon, int Damage);
+	// MineTee: the client asked to place a block from its hotbar slot into the world
+	virtual void OnClientPutBlock(int ClientID, ivec2 TilePos, int ActiveBlock);
+	// MineTee: a player placed a block tile, used for chest / sign / bed bookkeeping
+	virtual void OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID);
+	// MineTee: chat starting with '/' reaches the gamemode before the console;
+	// returning true lets the message through to normal chat handling
+	virtual bool OnPlayerChat(int ClientID, int Team, const char *pText);
+	// MineTee: persist the gamemode world (chests, signs, world spawn) next to the map
+	virtual void SaveData();
+	virtual void LoadData();
 
 	virtual void OnReset();
 
