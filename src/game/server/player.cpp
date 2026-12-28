@@ -1,6 +1,7 @@
 /* (c) Magnus Auvinen. See licence.txt in the root of the distribution for more information. */
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "player.h"
+#include "entities/animal.h"
 #include "entities/character.h"
 #include "gamecontext.h"
 #include "gamecontroller.h"
@@ -47,6 +48,10 @@ void CPlayer::Reset()
 	m_JoinTick = Server()->Tick();
 	// MineTee: a placed bed sets this respawn point, (0,0) means "use the world spawn"
 	m_SpawnPos = vec2(0.0f, 0.0f);
+	// MineTee: fake-client-slot bot state, real clients never touch these
+	m_Bot = false;
+	m_BotType = 0;
+	m_BotSubType = 0;
 	mem_zero(m_aInventory, sizeof(m_aInventory));
 	mem_zero(m_aCraft, sizeof(m_aCraft));
 	delete m_pCharacter;
@@ -680,6 +685,18 @@ bool CPlayer::SetTimerType(int TimerType)
 	return true;
 }
 
+// MineTee: turn a (fake) client slot into a bot; the back-dated death ticks
+// let it spawn on the next tick instead of waiting out the respawn delay
+void CPlayer::SetBot(int BotType)
+{
+	m_Bot = true;
+	m_BotType = BotType;
+	m_BotSubType = 0;
+	const int Backdated = Server()->Tick() - 5 * Server()->TickSpeed();
+	m_DieTick = Backdated;
+	m_PreviousDieTick = Backdated;
+}
+
 void CPlayer::TryRespawn()
 {
 	vec2 SpawnPos;
@@ -691,12 +708,27 @@ void CPlayer::TryRespawn()
 		SpawnPos = m_SpawnPos;
 		GotSpawn = !GameServer()->Collision()->CheckPoint(SpawnPos.x, SpawnPos.y);
 	}
-	if(!GotSpawn && !GameServer()->m_pController->CanSpawn(m_Team, &SpawnPos, GameServer()->GetDDRaceTeam(m_ClientID)))
+	// MineTee: bots ignore the bed spawn and get MineTee's bot spawn rules;
+	// animals reroll their kind on every respawn and the x_animal_* skin follows
+	if(m_Bot)
+	{
+		if(m_BotType == BOT_ANIMAL)
+		{
+			m_BotSubType = rand() % NUM_ANIMALS;
+			GameServer()->UpdateBotInfo(m_ClientID);
+		}
+		if(!GameServer()->m_pController->CanSpawnBot(m_Team, &SpawnPos, m_BotType))
+			return;
+	}
+	else if(!GotSpawn && !GameServer()->m_pController->CanSpawn(m_Team, &SpawnPos, GameServer()->GetDDRaceTeam(m_ClientID)))
 		return;
 
 	m_WeakHookSpawn = false;
 	m_Spawning = false;
-	m_pCharacter = new(m_ClientID) CCharacter(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
+	if(m_BotType == BOT_ANIMAL)
+		m_pCharacter = new(m_ClientID) CAnimal(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
+	else
+		m_pCharacter = new(m_ClientID) CCharacter(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
 	m_ViewPos = SpawnPos;
 	m_pCharacter->Spawn(this, SpawnPos);
 	GameServer()->CreatePlayerSpawn(SpawnPos, GameServer()->m_pController->GetMaskForPlayerWorldEvent(m_ClientID));

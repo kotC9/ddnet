@@ -226,6 +226,11 @@ container.sounds.Add(SoundSet("ctf_capture", ["audio/sfx_ctf_cap_pl.wv"]))
 
 container.sounds.Add(SoundSet("menu", ["audio/music_menu.wv"]))
 
+# MineTee: farm animal voices (phase B1), appended so all existing sound ids stay put
+container.sounds.Add(SoundSet("animal_teecow", ["audio/minetee/teecow/sfx_teecow-01.wv", "audio/minetee/teecow/sfx_teecow-02.wv", "audio/minetee/teecow/sfx_teecow-03.wv", "audio/minetee/teecow/sfx_teecow-04.wv"]))
+container.sounds.Add(SoundSet("animal_teesheep", ["audio/minetee/teesheep/sfx_teesheep-01.wv", "audio/minetee/teesheep/sfx_teesheep-02.wv", "audio/minetee/teesheep/sfx_teesheep-03.wv"]))
+container.sounds.Add(SoundSet("animal_teepig", ["audio/minetee/teepig/sfx_teepig-01.wv", "audio/minetee/teepig/sfx_teepig-02.wv", "audio/minetee/teepig/sfx_teepig-03.wv"]))
+
 image_null = Image("null", "")
 image_particles = Image("particles", "particles.png")
 image_game = Image("game", "game.png")

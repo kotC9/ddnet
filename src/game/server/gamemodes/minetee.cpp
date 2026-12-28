@@ -508,6 +508,11 @@ void CGameControllerMineTee::VegetationTick(CTile *pTempTiles, const int *pTileI
 
 void CGameControllerMineTee::OnCharacterSpawn(class CCharacter *pChr)
 {
+	// the teams wiring is ddnet-only, MineTee 0.6 had no teams and CCharacter::Spawn
+	// reads the team in DDRaceInit right after this hook
+	pChr->SetTeams(&Teams());
+	Teams().OnCharacterSpawn(pChr->GetPlayer()->GetCID());
+
 	pChr->IncreaseHealth(10);
 
 	if(!pChr->Core()->m_aWeapons[WEAPON_HAMMER].m_Got)
@@ -518,6 +523,38 @@ void CGameControllerMineTee::OnCharacterSpawn(class CCharacter *pChr)
 
 int CGameControllerMineTee::OnCharacterDeath(class CCharacter *pVictim, class CPlayer *pKiller, int Weapon)
 {
+	// MineTee: an animal death leaves its produce behind and is not a real kill
+	CPlayer *pVictimPlayer = pVictim->GetPlayer();
+	if(pVictimPlayer->IsBot() && pVictimPlayer->GetBotType() == BOT_ANIMAL)
+	{
+		if(pVictimPlayer != pKiller)
+		{
+			switch(pVictimPlayer->GetBotSubType())
+			{
+			case BOT_ANIMAL_COW:
+			{
+				CMineteeItem *pFood = new CMineteeItem(&GameServer()->m_World, CMineteeItem::MTITEM_FOOD,
+					CMineteeItem::MTFOOD_COW, 1);
+				pFood->m_Pos = pVictim->m_Pos;
+				CMineteeItem *pLeather = new CMineteeItem(&GameServer()->m_World, CMineteeItem::MTITEM_BLOCK,
+					CBlockManager::COW_LEATHER, 1);
+				pLeather->m_Pos = pVictim->m_Pos;
+				break;
+			}
+			case BOT_ANIMAL_PIG:
+			{
+				CMineteeItem *pFood = new CMineteeItem(&GameServer()->m_World, CMineteeItem::MTITEM_FOOD,
+					CMineteeItem::MTFOOD_PIG, 1);
+				pFood->m_Pos = pVictim->m_Pos;
+				break;
+			}
+			default:
+				break;
+			}
+		}
+		return 0;
+	}
+
 	// MineTee dropped the fast inventory as pickups here, see phase A7.
 	return IGameController::OnCharacterDeath(pVictim, pKiller, Weapon);
 }
@@ -545,6 +582,91 @@ bool CGameControllerMineTee::CanSpawn(int Team, vec2 *pOutPos, int DDTeam)
 
 	CSpawnEval Eval;
 	GenerateRandomSpawn(&Eval);
+
+	*pOutPos = Eval.m_Pos;
+	return Eval.m_Got;
+}
+
+// MineTee: animal bots spawn in an expanded area around real players, only
+// above ground, only on dry non-fluid tiles, and (original) only during daytime
+bool CGameControllerMineTee::CanSpawnBot(int Team, vec2 *pOutPos, int BotType)
+{
+	if(Team == TEAM_SPECTATORS)
+		return false;
+
+	// only animals exist so far; with no MineTee world fall back to player spawns
+	if(BotType != BOT_ANIMAL || !g_Config.m_SvAnimals || !GameServer()->Layers()->MineTeeLayer())
+		return CanSpawn(Team, pOutPos, -1);
+
+	bool IsDay = false;
+	GetServerTime(&IsDay, nullptr);
+	if(!IsDay)
+		return false;
+
+	CSpawnEval Eval;
+	const int MapW = GameServer()->Collision()->GetWidth();
+	const int MapH = GameServer()->Collision()->GetHeight();
+	for(int q = 0; q < g_Config.m_SvMaxClients; q++)
+	{
+		int StartX, EndX, StartY, EndY;
+		if(!GetPlayerArea(q, &StartX, &EndX, &StartY, &EndY))
+			continue;
+
+		// widen the area so animals can spawn just outside the player's view
+		StartX = maximum(1, StartX - 10);
+		EndX = minimum(MapW, EndX + 10);
+		StartY = maximum(1, StartY - 10);
+		EndY = minimum(MapH, EndY + 10);
+		if(EndX <= 0 || EndY <= 0 || StartX >= MapW || StartY >= MapH) // totally out of the game zone
+			continue;
+
+		// drop one random column of the area from the sky; the first solid tile
+		// that is not water or lava below a free tile is the grazing spot
+		vec2 P((float)(rand() % (EndX - StartX + 1) + StartX), 16.0f);
+		P.x = P.x * 32.0f + 16.0f;
+		bool Found = false;
+		for(int i = (int)P.y; i < MapH * 32 - 32; i += 32)
+		{
+			const int TileIndex = GameServer()->Collision()->MineTeeTileIndexAt(vec2(P.x, (float)i - 32.0f));
+			if(GameServer()->Collision()->CheckPoint(vec2(P.x, (float)i)) && !GameServer()->BlockManager()->IsFluid(TileIndex))
+			{
+				P.y = (float)(i - 32);
+				Found = true;
+				break;
+			}
+		}
+		if(!Found)
+			continue;
+
+		P.y -= 8.0f; // make sure not to spawn stuck in the floor
+		if(!Eval.m_Got)
+		{
+			Eval.m_Got = true;
+			Eval.m_Score = 0.0f;
+			Eval.m_Pos = P;
+		}
+
+		// MineTee keeps animals away from cave-rich regions with perlin noise
+		const float Frequency = 64.0f / (float)GameServer()->Layers()->MineTeeLayer()->m_Width;
+		const ivec2 MapPos = ivec2((int)(P.x / 32.0f), (int)(P.y / 32.0f));
+		if(m_pNoise->Noise((float)MapPos.x * Frequency, (float)MapPos.y * Frequency) < 0.3f)
+		{
+			Eval.m_Got = false;
+			continue;
+		}
+
+		// no other tees (players or animals) on top of the spawn spot. MineTee used a
+		// 1200px exclusion, but its spawn area was the same 24 tiles widened by 10, so
+		// only the far corners of that box could ever clear it; with DDNet's maps that
+		// left animals effectively unable to spawn, so the port keeps a tighter radius
+		CEntity *apEnts[8];
+		if(GameServer()->m_World.FindEntities(P, 700.0f, apEnts, 8, CGameWorld::ENTTYPE_CHARACTER))
+		{
+			Eval.m_Got = false;
+			continue;
+		}
+		// TODO(phase B2): MineTee also required an unlit mt-light tile here
+	}
 
 	*pOutPos = Eval.m_Pos;
 	return Eval.m_Got;

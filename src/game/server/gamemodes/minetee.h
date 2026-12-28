@@ -96,6 +96,7 @@ public:
 	void LoadData() override;
 
 	bool CanSpawn(int Team, vec2 *pOutPos, int DDTeam) override;
+	bool CanSpawnBot(int Team, vec2 *pOutPos, int BotType) override;
 	bool CanJoinTeam(int Team, int NotThisID) override;
 	void OnCharacterSpawn(class CCharacter *pChr) override;
 	int OnCharacterDeath(class CCharacter *pVictim, class CPlayer *pKiller, int Weapon) override;

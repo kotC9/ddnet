@@ -660,6 +660,18 @@ void CServer::SetClientDDNetVersion(int ClientID, int DDNetVersion)
 	}
 }
 
+// MineTee: turn an empty slot into an ingame fake client for a bot (animal),
+// like MineTee 0.7's InitClientBot; the slot never has a net connection
+void CServer::InitClientBot(int ClientID)
+{
+	if(ClientID < 0 || ClientID >= MAX_CLIENTS || m_aClients[ClientID].m_State != CClient::STATE_EMPTY)
+		return;
+
+	m_aClients[ClientID].m_State = CClient::STATE_INGAME;
+	m_aClients[ClientID].m_DDNetVersion = DDNET_VERSION_NUMBER;
+	m_aClients[ClientID].m_DDNetVersionSettled = true;
+}
+
 void CServer::GetClientAddr(int ClientID, char *pAddrStr, int Size) const
 {
 	if(ClientID >= 0 && ClientID < MAX_CLIENTS && m_aClients[ClientID].m_State == CClient::STATE_INGAME)

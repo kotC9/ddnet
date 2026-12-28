@@ -167,6 +167,10 @@ public:
 	//spawn
 	virtual bool CanSpawn(int Team, vec2 *pOutPos, int DDTeam);
 
+	// MineTee: fake-client-slot bots (animals etc.) get their own spawn rules,
+	// the default just reuses the player spawns
+	virtual bool CanSpawnBot(int Team, vec2 *pOutPos, int BotType) { return CanSpawn(Team, pOutPos, 0); }
+
 	virtual void DoTeamChange(class CPlayer *pPlayer, int Team, bool DoChatMsg = true);
 	/*
 

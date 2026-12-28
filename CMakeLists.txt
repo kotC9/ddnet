@@ -1013,6 +1013,16 @@ set(EXPECTED_DATA
   audio/hook_noattach-01.wv
   audio/hook_noattach-02.wv
   audio/hook_noattach-03.wv
+  audio/minetee/teecow/sfx_teecow-01.wv
+  audio/minetee/teecow/sfx_teecow-02.wv
+  audio/minetee/teecow/sfx_teecow-03.wv
+  audio/minetee/teecow/sfx_teecow-04.wv
+  audio/minetee/teepig/sfx_teepig-01.wv
+  audio/minetee/teepig/sfx_teepig-02.wv
+  audio/minetee/teepig/sfx_teepig-03.wv
+  audio/minetee/teesheep/sfx_teesheep-01.wv
+  audio/minetee/teesheep/sfx_teesheep-02.wv
+  audio/minetee/teesheep/sfx_teesheep-03.wv
   audio/music_menu.wv
   audio/sfx_ctf_cap_pl.wv
   audio/sfx_ctf_drop.wv
@@ -2513,6 +2523,8 @@ if(SERVER)
     upnp.h
   )
   set_src(GAME_SERVER GLOB_RECURSE src/game/server
+    entities/animal.cpp
+    entities/animal.h
     cell_data.h
     ddracechat.cpp
     ddracecommands.cpp

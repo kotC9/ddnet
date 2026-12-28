@@ -33,7 +33,7 @@ public:
 
 	void Reset() override;
 	void Destroy() override;
-	void PreTick();
+	virtual void PreTick();
 	void Tick() override;
 	void TickDeferred() override;
 	void TickPaused() override;
@@ -88,7 +88,9 @@ public:
 	class CPlayer *GetPlayer() { return m_pPlayer; }
 	CClientMask TeamMask();
 
-private:
+	// MineTee: protected, not private, so the bot characters (CAnimal) can drive
+	// the input and core state directly
+protected:
 	// player controlling this character
 	class CPlayer *m_pPlayer;
 

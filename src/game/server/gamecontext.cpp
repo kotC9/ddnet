@@ -386,6 +386,55 @@ void CGameContext::CreateSoundGlobal(int Sound, int Target)
 	}
 }
 
+// MineTee: create the animal bot slots once on startup. MineTee kept 30+ bot
+// slots above sv_max_clients on an enlarged MAX_CLIENTS; the port fits
+// NUM_BOTS_ANIMAL slots right above the sv_max_clients range inside DDNet's 64
+void CGameContext::InitBots()
+{
+	const int Base = minimum(g_Config.m_SvMaxClients, MAX_CLIENTS - NUM_BOTS_ANIMAL);
+	for(int i = 0; i < NUM_BOTS_ANIMAL; i++)
+		CreateBot(Base + i, BOT_ANIMAL);
+}
+
+void CGameContext::CreateBot(int ClientID, int BotType)
+{
+	if(ClientID < 0 || ClientID >= MAX_CLIENTS || m_apPlayers[ClientID])
+		return;
+
+	m_apPlayers[ClientID] = new(ClientID) CPlayer(this, 0xB0000000 + (uint32_t)ClientID, ClientID, TEAM_RED);
+	m_apPlayers[ClientID]->SetBot(BotType);
+	Server()->InitClientBot(ClientID);
+
+	char aBuf[MAX_NAME_LENGTH];
+	str_format(aBuf, sizeof(aBuf), "cow %02d", ClientID);
+	Server()->SetClientName(ClientID, aBuf);
+	UpdateBotInfo(ClientID);
+}
+
+// MineTee: the x_animal_* skins mark the animal kind. 0.6 clients read them
+// straight from the per-tick ClientInfo snap object, so no extra message is
+// needed; 0.7 (sixup) client infos only matter once 0.7 clients connect.
+void CGameContext::UpdateBotInfo(int ClientID)
+{
+	CPlayer *pPlayer = m_apPlayers[ClientID];
+	if(!pPlayer || !pPlayer->IsBot())
+		return;
+
+	if(pPlayer->GetBotType() == BOT_ANIMAL)
+	{
+		if(pPlayer->GetBotSubType() == BOT_ANIMAL_PIG)
+			str_copy(pPlayer->m_TeeInfos.m_aSkinName, "x_animal_teepig", sizeof(pPlayer->m_TeeInfos.m_aSkinName));
+		else if(pPlayer->GetBotSubType() == BOT_ANIMAL_SHEEP)
+			str_copy(pPlayer->m_TeeInfos.m_aSkinName, "x_animal_teesheep", sizeof(pPlayer->m_TeeInfos.m_aSkinName));
+		else
+			str_copy(pPlayer->m_TeeInfos.m_aSkinName, "x_animal_teecow", sizeof(pPlayer->m_TeeInfos.m_aSkinName));
+		pPlayer->m_TeeInfos.m_UseCustomColor = 0;
+		pPlayer->m_TeeInfos.m_ColorBody = 0;
+		pPlayer->m_TeeInfos.m_ColorFeet = 0;
+	}
+	// monster / pet / boss skins arrive with the later MineTee phases
+}
+
 // MineTee
 int CGameContext::SendTileModif(int ClientID, ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved)
 {
@@ -3838,6 +3887,11 @@ void CGameContext::OnInit(const void *pPersistentData)
 	{
 		m_pScore = new CScore(this, ((CServer *)Server())->DbPool());
 	}
+
+	// MineTee: the animal bots (fake client slots) only run in the MineTee gametype;
+	// CPlayer needs the score module, so they come up after it, not in the block above
+	if(!str_comp(Config()->m_SvGametype, "minetee"))
+		InitBots();
 
 	// create all entities from the game layer
 	CreateAllEntities(true);

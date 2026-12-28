@@ -29,6 +29,35 @@ enum
 	WEAPON_WORLD = -1, // death tiles etc
 };
 
+// MineTee: fake-client-slot bots. The type/subtype values match MineTee 0.7's
+// engine/server.h so ports of its bot code keep their numbers. Monsters, pets
+// and bosses are still to come, only the farm animals run for now.
+enum
+{
+	BOT_ANIMAL = 0,
+	BOT_MONSTER,
+	BOT_PET,
+	BOT_BOSS,
+
+	BOT_ANIMAL_COW = 0,
+	BOT_ANIMAL_PIG,
+	BOT_ANIMAL_SHEEP,
+	NUM_ANIMALS,
+
+	BOT_MONSTER_TEEPER = 0,
+	BOT_MONSTER_ZOMBITEE,
+	BOT_MONSTER_SKELETEE,
+	BOT_MONSTER_EYE,
+	NUM_MONSTERS,
+};
+
+// MineTee kept NUM_BOTS_ANIMAL=30 slots above sv_max_clients on its 64+30
+// MAX_CLIENTS; the port stays inside DDNet's 64 slots and only runs animals
+enum
+{
+	NUM_BOTS_ANIMAL = 12,
+};
+
 // player object
 class CPlayer
 {
@@ -48,6 +77,12 @@ public:
 	int GetCID() const { return m_ClientID; }
 	uint32_t GetUniqueCID() const { return m_UniqueClientID; }
 	int GetClientVersion() const;
+
+	// MineTee: fake-client-slot bots run AI instead of a real connection
+	bool IsBot() const { return m_Bot; }
+	void SetBot(int BotType);
+	int GetBotType() const { return m_BotType; }
+	int GetBotSubType() const { return m_BotSubType; }
 	bool SetTimerType(int TimerType);
 
 	void Tick();
@@ -118,6 +153,12 @@ public:
 
 	// MineTee: respawn point set by a placed bed, (0,0) means "use the world spawn"
 	vec2 m_SpawnPos;
+
+	// MineTee: fake-client-slot bots (animals, see phase B1). Real clients
+	// always keep m_Bot == false.
+	bool m_Bot;
+	int m_BotType;
+	int m_BotSubType;
 
 	// MineTee: carried blocks, persist across respawns and are kept per client
 	// session (MineTee stored them in the account system, not ported yet)
