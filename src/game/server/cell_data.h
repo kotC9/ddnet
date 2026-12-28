@@ -5,9 +5,9 @@
 
 // MineTee inventory model: every carried block or item lives in one cell.
 // Item ids below NUM_WEAPONS are weapons (DDNet weapon numbering; such cells
-// stay unused until the craft phase B3), ids NUM_WEAPONS and up are block ids
-// from data/blocks.json. Cell id 0 means "empty", so weapon cell ids must be
-// shifted out of the way once B3 puts weapons into cells.
+// stay unused because MineTee's hard-coded weapon recipes are not ported),
+// ids NUM_WEAPONS and up are block ids from data/blocks.json shifted by
+// NUM_WEAPONS. Cell id 0 means "empty", so weapon ids must stay shifted too.
 struct CCellData
 {
 	unsigned char m_ItemId;

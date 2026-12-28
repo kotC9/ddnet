@@ -329,6 +329,8 @@ public:
 	static void ConMtDumpArea(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtLightLevel(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtSetTime(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtRecipe(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtCraft(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtWarp(IConsole::IResult *pResult, void *pUserData);
 	void OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int ClientID);
 	void OnVoteNetMessage(const CNetMsg_Cl_Vote *pMsg, int ClientID);

@@ -224,6 +224,91 @@ void CGameContext::ConMtWarp(IConsole::IResult *pResult, void *pUserData)
 	pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
 }
 
+// B3 crafting UI for clients without a drag-and-drop window: /recipe lists the
+// blocks.json recipes (or one recipe in detail), /craft runs a recipe straight
+// out of the inventory. The drag-and-drop path stays the craft-table window.
+void CGameContext::ConMtRecipe(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	CBlockManager *pBlocks = pSelf->BlockManager();
+	char aBuf[512];
+
+	if(pResult->NumArguments() == 1)
+	{
+		const int BlockId = pResult->GetInteger(0);
+		const CBlockManager::CBlockInfo *pInfo = pBlocks->GetBlockInfo(BlockId);
+		if(!pInfo || BlockId <= 0)
+		{
+			pSelf->SendChatTarget(pResult->m_ClientID, "No such block id.");
+			return;
+		}
+		bool Recipes = false;
+		for(int i = 0; i < NUM_MT_CELLS_CRAFT - 1 && !Recipes; i++)
+			Recipes = !pInfo->m_vCraft[i].empty();
+		if(!Recipes)
+		{
+			pSelf->SendChatTarget(pResult->m_ClientID, "That block has no craft recipe.");
+			return;
+		}
+		str_format(aBuf, sizeof(aBuf), "recipe for %d=%s x%d, cells:", BlockId, pInfo->m_aName, pInfo->m_CraftNum);
+		pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
+		for(int i = 0; i < NUM_MT_CELLS_CRAFT - 1; i++)
+		{
+			if(pInfo->m_vCraft[i].empty())
+				continue;
+			str_format(aBuf, sizeof(aBuf), " cell %d:", i);
+			for(const auto &Craft : pInfo->m_vCraft[i])
+			{
+				const CBlockManager::CBlockInfo *pWant = pBlocks->GetBlockInfo(Craft.first);
+				str_format(aBuf + str_length(aBuf), sizeof(aBuf) - str_length(aBuf), " %d=%s x%d", Craft.first,
+					pWant && pWant->m_aName[0] ? pWant->m_aName : "?", Craft.second);
+			}
+			pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
+		}
+		return;
+	}
+
+	int Num = 0;
+	for(int q = 1; q < CBlockManager::MAX_BLOCKS; q++)
+	{
+		const CBlockManager::CBlockInfo *pInfo = pBlocks->GetBlockInfo(q);
+		if(!pInfo)
+			continue;
+		bool Recipes = false;
+		for(int i = 0; i < NUM_MT_CELLS_CRAFT - 1 && !Recipes; i++)
+			Recipes = !pInfo->m_vCraft[i].empty();
+		if(!Recipes)
+			continue;
+		++Num;
+		str_format(aBuf, sizeof(aBuf), "#%d %s x%d", q, pInfo->m_aName, pInfo->m_CraftNum);
+		pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
+	}
+	str_format(aBuf, sizeof(aBuf), "%d craftable blocks, /recipe <id> for one, /craft <id> to make it.", Num);
+	pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
+}
+
+void CGameContext::ConMtCraft(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	if(pResult->NumArguments() != 1)
+		return;
+
+	CGameControllerMineTee *pController = pSelf->MineTeeController(pResult->m_ClientID);
+	if(!pController)
+		return;
+
+	const int BlockId = pResult->GetInteger(0);
+	char aBuf[128];
+	if(pController->CraftRecipeFromInventory(pResult->m_ClientID, BlockId))
+	{
+		const CBlockManager::CBlockInfo *pInfo = pSelf->BlockManager()->GetBlockInfo(BlockId);
+		str_format(aBuf, sizeof(aBuf), "Crafted %d=%s.", BlockId, pInfo && pInfo->m_aName[0] ? pInfo->m_aName : "?");
+	}
+	else
+		str_format(aBuf, sizeof(aBuf), "Cannot craft %d: no recipe or no materials.", BlockId);
+	pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
+}
+
 // mt_give takes a client id, /give gives to the caller itself; both land here
 void CGameContext::ConMtGive(IConsole::IResult *pResult, void *pUserData)
 {

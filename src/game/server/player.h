@@ -164,8 +164,11 @@ public:
 	// session (MineTee stored them in the account system, not ported yet)
 	CCellData m_aInventory[NUM_MT_CELLS_INVENTORY];
 	// MineTee: the 9 craft-grid + 1 output cells of a craft table view; the
-	// grid doubles as free storage until recipes arrive with phase B3
+	// grid doubles as free storage, B3's CheckCraft fills the output cell
 	CCellData m_aCraft[NUM_MT_CELLS_CRAFT];
+	// MineTee: the ingredient amounts CheckCraft matched against m_aCraft, so
+	// taking the output cell consumes exactly one recipe's worth
+	CCellData m_aCraftRecipe[NUM_MT_CELLS_CRAFT - 1];
 	int CountInventoryCells(int ItemId) const;
 	// MineTee stacking: fill an existing matching stack up to 255, otherwise
 	// take the first empty cell, false when the inventory cannot hold the id.

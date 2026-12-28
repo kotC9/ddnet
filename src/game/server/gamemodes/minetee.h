@@ -91,6 +91,14 @@ public:
 	void OnClientDropItem(int ClientID, int Slot) override;
 	void OnClientCellsRelease(int ClientID) override;
 	void SendCellsData(int ClientID, int CellsType) override;
+	// MineTee CheckCraft: match m_aCraft against blocks.json recipes and show the
+	// result in the output cell; m_aCraftRecipe remembers what to consume on take
+	void CheckCraft(int ClientID);
+	// chat-command helpers (/recipe /craft): consume a blocks.json recipe straight
+	// out of the 27-cell inventory, mirroring the grid rules (one item per cell)
+	static bool RecipeMatchesInventory(const CBlockManager::CBlockInfo *pRecipe, const CPlayer *pPlayer,
+		int aCellIdx[NUM_MT_CELLS_CRAFT - 1], int aCellAmt[NUM_MT_CELLS_CRAFT - 1]);
+	bool CraftRecipeFromInventory(int ClientID, int BlockId);
 	bool OnPlayerChat(int ClientID, int Team, const char *pText) override;
 	void SaveData() override;
 	void LoadData() override;

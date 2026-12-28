@@ -54,6 +54,7 @@ void CPlayer::Reset()
 	m_BotSubType = 0;
 	mem_zero(m_aInventory, sizeof(m_aInventory));
 	mem_zero(m_aCraft, sizeof(m_aCraft));
+	mem_zero(m_aCraftRecipe, sizeof(m_aCraftRecipe));
 	delete m_pCharacter;
 	m_pCharacter = 0;
 	m_SpectatorID = SPEC_FREEVIEW;

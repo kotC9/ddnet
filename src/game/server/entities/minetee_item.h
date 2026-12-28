@@ -9,7 +9,7 @@
 // contents, items thrown by players). Snapped as a DDNet pickup object so the
 // wire format stays vanilla: MineTee's extended pickup type numbers (4..6)
 // land on the DDNet client's weapon-armor pickup sprites as a placeholder
-// until the MineTee client sprites are ported (phase B3).
+// until the MineTee client sprites are ported.
 class CMineteeItem : public CEntity
 {
 public:

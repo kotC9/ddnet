@@ -1322,7 +1322,7 @@ static void RunScriptLine(const char *pCommand)
 	else if(str_comp(aArgs[0], "inv") == 0)
 		SendMtInput(false, 0, true, -1, -1, false);
 	else if(str_comp(aArgs[0], "move") == 0 && NumArgs >= 3)
-		SendMtMoveCell(str_toint(aArgs[1]), str_toint(aArgs[2]), NumArgs >= 4 ? str_toint(aArgs[3]) : 1);
+		SendMtMoveCell(str_toint(aArgs[1]), str_toint(aArgs[2]), NumArgs >= 4 ? str_toint(aArgs[3]) : 255);
 	else if(str_comp(aArgs[0], "drop") == 0 && NumArgs >= 2)
 		SendMtDropItem(str_toint(aArgs[1]));
 	else if(str_comp(aArgs[0], "bots") == 0 && NumArgs >= 2)

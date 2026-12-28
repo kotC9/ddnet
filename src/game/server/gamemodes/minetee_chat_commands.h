@@ -29,6 +29,8 @@ CONSOLE_COMMAND("mt_savemap", "", CFGFLAG_SERVER, ConMtSaveMap, this, "Save the 
 CONSOLE_COMMAND("mt_settime", "i[seconds since round start]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMtSetTime, this, "Shift the MineTee day/night clock (test helper)")
 CHAT_COMMAND("dumparea", "?i[radius]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMtDumpArea, this, "Print the tiles around you (test helper)")
 CHAT_COMMAND("lightlevel", "", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMtLightLevel, this, "Show the ambient mt-light level and your tile's light value (test helper)")
+CHAT_COMMAND("recipe", "?i[block id]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMtRecipe, this, "List craftable blocks or the recipe for one block id")
+CHAT_COMMAND("craft", "i[block id]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMtCraft, this, "Craft a block straight out of your inventory")
 CHAT_COMMAND("warp", "i[tile x] i[tile y]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMtWarp, this, "Move yourself to a tile (test helper)")
 
 #undef CHAT_COMMAND
