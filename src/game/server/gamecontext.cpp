@@ -403,6 +403,29 @@ int CGameContext::SendTileModif(int ClientID, ivec2 Pos, int Group, int Layer, i
 	return 0;
 }
 
+void CGameContext::SendMtCells(int ClientID, int CellType, int NumItems, const unsigned char *pItemIds, const unsigned char *pAmounts)
+{
+	// NetArray size of Sv_MtCells, keep in sync with the NetArray sizes in datasrc/network.py
+	enum
+	{
+		MAX_MT_CELLS_MSG = 46,
+	};
+	if(NumItems < 0 || NumItems > MAX_MT_CELLS_MSG || (NumItems > 0 && (!pItemIds || !pAmounts)))
+		return;
+
+	CNetMsg_Sv_MtCells Msg;
+	Msg.m_CellType = CellType;
+	Msg.m_NumItems = NumItems;
+	for(int i = 0; i < MAX_MT_CELLS_MSG; i++)
+	{
+		Msg.m_aItemId[i] = i < NumItems ? pItemIds[i] : 0;
+		Msg.m_aAmount[i] = i < NumItems ? pAmounts[i] : 0;
+	}
+
+	// Extended message: vanilla clients ignore it, demos skip it
+	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientID);
+}
+
 bool CGameContext::SnapLaserObject(const CSnapContext &Context, int SnapID, const vec2 &To, const vec2 &From, int StartTick, int Owner, int LaserType, int Subtype, int SwitchNumber)
 {
 	if(Context.GetClientVersion() >= VERSION_DDNET_MULTI_LASER)
@@ -1963,6 +1986,12 @@ void CGameContext::OnMessage(int MsgID, CUnpacker *pUnpacker, int ClientID)
 		case NETMSGTYPE_CL_MTINPUT:
 			OnMtInputNetMessage(static_cast<CNetMsg_Cl_MtInput *>(pRawMsg), ClientID);
 			break;
+		case NETMSGTYPE_CL_MTMOVECELL:
+			OnMtMoveCellNetMessage(static_cast<CNetMsg_Cl_MtMoveCell *>(pRawMsg), ClientID);
+			break;
+		case NETMSGTYPE_CL_MTDROPITEM:
+			OnMtDropItemNetMessage(static_cast<CNetMsg_Cl_MtDropItem *>(pRawMsg), ClientID);
+			break;
 		case NETMSGTYPE_CL_SETSPECTATORMODE:
 			OnSetSpectatorModeNetMessage(static_cast<CNetMsg_Cl_SetSpectatorMode *>(pRawMsg), ClientID);
 			break;
@@ -2500,10 +2529,31 @@ void CGameContext::OnMtInputNetMessage(const CNetMsg_Cl_MtInput *pMsg, int Clien
 	if(!pPlayer->GetCharacter() || !pPlayer->GetCharacter()->IsAlive())
 		return;
 
-	if(pMsg->m_ActiveBlock)
+	// m_ActiveBlock is the hotbar slot index and travels with placements; the
+	// inventory and use keys are sent as one-tick pulses by the client
+	if(pMsg->m_OpenInventory)
+		m_pController->OnClientOpenInventory(ClientID);
+	if(pMsg->m_UseBlock)
 		m_pController->OnClientActiveBlock(ClientID);
 	if(pMsg->m_PutBlock)
 		m_pController->OnClientPutBlock(ClientID, ivec2(pMsg->m_WantedX, pMsg->m_WantedY), pMsg->m_ActiveBlock);
+}
+
+void CGameContext::OnMtMoveCellNetMessage(const CNetMsg_Cl_MtMoveCell *pMsg, int ClientID)
+{
+	if(m_World.m_Paused || !m_pController)
+		return;
+
+	// no character check here, the MineTee controller validates the cell grid
+	m_pController->OnClientMoveCell(ClientID, pMsg->m_From, pMsg->m_To, pMsg->m_Qty);
+}
+
+void CGameContext::OnMtDropItemNetMessage(const CNetMsg_Cl_MtDropItem *pMsg, int ClientID)
+{
+	if(m_World.m_Paused || !m_pController)
+		return;
+
+	m_pController->OnClientDropItem(ClientID, pMsg->m_Slot);
 }
 
 void CGameContext::OnSetSpectatorModeNetMessage(const CNetMsg_Cl_SetSpectatorMode *pMsg, int ClientID)

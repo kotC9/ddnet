@@ -15,6 +15,8 @@
 #include <game/gamecore.h>
 #include <game/teamscore.h>
 
+#include <algorithm>
+
 MACRO_ALLOC_POOL_ID_IMPL(CPlayer, MAX_CLIENTS)
 
 IServer *CPlayer::Server() const { return m_pGameServer->Server(); }
@@ -43,8 +45,10 @@ void CPlayer::Reset()
 	m_DieTick = Server()->Tick();
 	m_PreviousDieTick = m_DieTick;
 	m_JoinTick = Server()->Tick();
-	// MineTee: no bed yet, respawn at the world spawn
+	// MineTee: a placed bed sets this respawn point, (0,0) means "use the world spawn"
 	m_SpawnPos = vec2(0.0f, 0.0f);
+	mem_zero(m_aInventory, sizeof(m_aInventory));
+	mem_zero(m_aCraft, sizeof(m_aCraft));
 	delete m_pCharacter;
 	m_pCharacter = 0;
 	m_SpectatorID = SPEC_FREEVIEW;
@@ -940,4 +944,74 @@ void CPlayer::ProcessScoreResult(CScorePlayerResult &Result)
 			break;
 		}
 	}
+}
+
+// MineTee inventory cells, see data/blocks.json item ids and cell_data.h
+int CPlayer::CountInventoryCells(int ItemId) const
+{
+	int Count = 0;
+	for(const CCellData &Cell : m_aInventory)
+	{
+		if(Cell.m_ItemId == ItemId)
+			Count += Cell.m_Amount;
+	}
+	return Count;
+}
+
+bool CPlayer::AddInventoryCells(int ItemId, int Amount)
+{
+	if(ItemId <= 0 || Amount <= 0)
+		return false;
+
+	CCellData *pEmpty = nullptr;
+	for(CCellData &Cell : m_aInventory)
+	{
+		if(Cell.m_ItemId == ItemId)
+		{
+			// MineTee stacks to 255 per cell and silently drops the overflow
+			Cell.m_Amount = std::min(255, (int)Cell.m_Amount + Amount);
+			return true;
+		}
+		else if(Cell.m_ItemId == 0 && !pEmpty)
+			pEmpty = &Cell;
+	}
+
+	if(!pEmpty)
+		return false;
+
+	pEmpty->m_ItemId = ItemId;
+	pEmpty->m_Amount = std::min(255, Amount);
+	return true;
+}
+
+bool CPlayer::RemoveInventoryCells(int ItemId, int Amount)
+{
+	if(ItemId <= 0 || Amount <= 0 || CountInventoryCells(ItemId) < Amount)
+		return false;
+
+	int Remaining = Amount;
+	for(CCellData &Cell : m_aInventory)
+	{
+		if(Cell.m_ItemId != ItemId)
+			continue;
+
+		const int Take = std::min((int)Cell.m_Amount, Remaining);
+		Cell.m_Amount -= Take;
+		Remaining -= Take;
+		if(Cell.m_Amount == 0)
+			Cell.m_ItemId = 0;
+		if(Remaining == 0)
+			break;
+	}
+	return true;
+}
+
+bool CPlayer::IsInventoryFull() const
+{
+	for(const CCellData &Cell : m_aInventory)
+	{
+		if(Cell.m_ItemId == 0)
+			return false;
+	}
+	return true;
 }

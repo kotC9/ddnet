@@ -6,6 +6,7 @@
 #include <engine/shared/config.h>
 #include <engine/shared/console.h>
 #include <game/server/gamecontext.h>
+#include <game/server/player.h>
 
 // MineTee chat / console commands, registered from CGameContext::Init through
 // gamemodes/minetee_chat_commands.h. Kept out of game/ddracechat.h so DDNet's
@@ -100,4 +101,69 @@ void CGameContext::ConMtSaveMap(IConsole::IResult *pResult, void *pUserData)
 	pSelf->GetController()->SaveData();
 	if(pResult->m_ClientID >= 0)
 		pSelf->SendChatTarget(pResult->m_ClientID, "MineTee world saved.");
+}
+
+// mt_give takes a client id, /give gives to the caller itself; both land here
+void CGameContext::ConMtGive(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameControllerMineTee *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController)
+	{
+		if(pResult->m_ClientID >= 0)
+			pSelf->SendChatTarget(pResult->m_ClientID, "MineTee commands need sv_gametype minetee.");
+		return;
+	}
+
+	const int Args = pResult->NumArguments();
+	int Target = pResult->m_ClientID;
+	int BlockArg = 0;
+	int AmountArg = -1;
+	if(Args == 3)
+	{
+		Target = pResult->GetInteger(0);
+		BlockArg = 1;
+		AmountArg = 2;
+	}
+	else if(Args < 1 || Args > 3)
+	{
+		if(pResult->m_ClientID >= 0)
+			pSelf->SendChatTarget(pResult->m_ClientID, "Usage: /give <block id> [amount], mt_give <client id> <block id> <amount>.");
+		return;
+	}
+
+	if(Target < 0 || Target >= MAX_CLIENTS || !pSelf->m_apPlayers[Target] || !pSelf->m_apPlayers[Target]->GetCharacter())
+	{
+		if(pResult->m_ClientID >= 0)
+			pSelf->SendChatTarget(pResult->m_ClientID, "No player with that id.");
+		return;
+	}
+
+	const int BlockId = pResult->GetInteger(BlockArg);
+	const CBlockManager::CBlockInfo *pBlockInfo = pSelf->BlockManager()->GetBlockInfo(BlockId);
+	if(!pBlockInfo)
+	{
+		pSelf->SendChatTarget(Target, "Unknown block id (see blocks.json).");
+		return;
+	}
+
+	int Amount = AmountArg >= 0 ? pResult->GetInteger(AmountArg) : 1;
+	Amount = clamp(Amount, 1, 255);
+
+	CPlayer *pPlayer = pSelf->m_apPlayers[Target];
+	// item cells are numbered like the inventory: below NUM_WEAPONS a weapon, a
+	// block id sits NUM_WEAPONS higher (see cell_data.h)
+	if(!pPlayer->AddInventoryCells(NUM_WEAPONS + BlockId, Amount))
+	{
+		pSelf->SendChatTarget(Target, "Your inventory has no room for that block.");
+		return;
+	}
+
+	// refresh whatever cell view the target currently has open
+	pController->SendCellsData(Target, CELLS_MT_NONE);
+
+	char aBuf[256];
+	str_format(aBuf, sizeof(aBuf), "Gave you %d x '%s' (id %d), now carrying %d.", Amount, pBlockInfo->m_aName,
+		BlockId, pPlayer->CountInventoryCells(NUM_WEAPONS + BlockId));
+	pSelf->SendChatTarget(Target, aBuf);
 }

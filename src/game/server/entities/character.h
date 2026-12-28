@@ -258,6 +258,15 @@ public:
 	int m_TimeStuck; // tick the character was last seen unstuck (or damaged for being stuck)
 	int m_TimerFluidDamage; // shared timer for lava/water damage in CCharacter::PreTick
 	bool m_InWater;
+	// MineTee: tile id of the chest / craft table this character is looking at,
+	// MT_VIEW_INVENTORY for an open inventory, MT_VIEW_CLOSED for none. Closed
+	// automatically once the player walks away (CCharacter::Tick).
+	int m_ActiveBlockId;
+	enum
+	{
+		MT_VIEW_CLOSED = -1,
+		MT_VIEW_INVENTORY = -2,
+	};
 };
 
 enum

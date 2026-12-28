@@ -34,6 +34,7 @@ CCharacter::CCharacter(CGameWorld *pWorld, CNetObj_PlayerInput LastInput) :
 	m_TimeStuck = Server()->Tick();
 	m_TimerFluidDamage = Server()->Tick();
 	m_InWater = false;
+	m_ActiveBlockId = MT_VIEW_CLOSED;
 
 	m_Input = LastInput;
 	// never initialize both to zero
@@ -799,6 +800,19 @@ void CCharacter::PreTick()
 
 void CCharacter::Tick()
 {
+	// MineTee: an open chest / craft table view closes itself once the player
+	// walks away from the block, see CGameControllerMineTee::OnClientCellsRelease
+	if(m_ActiveBlockId >= 0 && GameServer()->GetController())
+	{
+		const int Width = GameServer()->Collision()->GetWidth();
+		const vec2 BlockPos((m_ActiveBlockId % Width) * 32.0f + 16.0f, (m_ActiveBlockId / Width) * 32.0f + 16.0f);
+		if(length(m_Pos - BlockPos) > 40.0f)
+		{
+			m_ActiveBlockId = MT_VIEW_CLOSED;
+			GameServer()->GetController()->OnClientCellsRelease(m_pPlayer->GetCID());
+		}
+	}
+
 	if(g_Config.m_SvNoWeakHook)
 	{
 		if(m_Paused)

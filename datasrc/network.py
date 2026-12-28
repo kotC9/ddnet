@@ -566,6 +566,7 @@ Messages = [
 		NetIntRange("m_WantedX", -1, 1023),
 		NetIntRange("m_WantedY", -1, 1023),
 		NetIntRange("m_PutBlock", 0, 1),
+		NetIntRange("m_UseBlock", 0, 1),
 	]),
 
 	NetMessageEx("Sv_TileModif", "tilemodif@msg.minetee.ddnet.tw", [
@@ -576,5 +577,22 @@ Messages = [
 		NetIntRange("m_Index", 0, 255),
 		NetIntAny("m_Flags"),
 		NetIntAny("m_Reserved"),
+	]),
+
+	NetMessageEx("Sv_MtCells", "mtcells@msg.minetee.ddnet.tw", [
+		NetIntRange("m_CellType", 0, 3),
+		NetIntRange("m_NumItems", 0, 46),
+		NetArray(NetIntRange("m_aItemId", 0, 255), 46),
+		NetArray(NetIntRange("m_aAmount", 0, 255), 46),
+	]),
+
+	NetMessageEx("Cl_MtMoveCell", "mtmovecell@msg.minetee.ddnet.tw", [
+		NetIntRange("m_From", 0, 45),
+		NetIntRange("m_To", -1, 45),
+		NetIntRange("m_Qty", 1, 255),
+	]),
+
+	NetMessageEx("Cl_MtDropItem", "mtdropitem@msg.minetee.ddnet.tw", [
+		NetIntRange("m_Slot", 0, 26),
 	]),
 ]

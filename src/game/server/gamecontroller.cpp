@@ -440,6 +440,26 @@ void IGameController::OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID)
 {
 }
 
+void IGameController::OnClientOpenInventory(int ClientID)
+{
+}
+
+void IGameController::OnClientMoveCell(int ClientID, int From, int To, int Qty)
+{
+}
+
+void IGameController::OnClientDropItem(int ClientID, int Slot)
+{
+}
+
+void IGameController::OnClientCellsRelease(int ClientID)
+{
+}
+
+void IGameController::SendCellsData(int ClientID, int CellsType)
+{
+}
+
 bool IGameController::OnPlayerChat(int ClientID, int Team, const char *pText)
 {
 	return true;

@@ -8,6 +8,7 @@
 #include <engine/shared/protocol.h>
 
 #include <game/alloc.h>
+#include <game/server/cell_data.h>
 #include <game/server/save.h>
 
 #include "teeinfo.h"
@@ -117,6 +118,19 @@ public:
 
 	// MineTee: respawn point set by a placed bed, (0,0) means "use the world spawn"
 	vec2 m_SpawnPos;
+
+	// MineTee: carried blocks, persist across respawns and are kept per client
+	// session (MineTee stored them in the account system, not ported yet)
+	CCellData m_aInventory[NUM_MT_CELLS_INVENTORY];
+	// MineTee: the 9 craft-grid + 1 output cells of a craft table view; the
+	// grid doubles as free storage until recipes arrive with phase B3
+	CCellData m_aCraft[NUM_MT_CELLS_CRAFT];
+	int CountInventoryCells(int ItemId) const;
+	// MineTee stacking: fill an existing matching stack up to 255, otherwise
+	// take the first empty cell, false when the inventory cannot hold the id.
+	bool AddInventoryCells(int ItemId, int Amount);
+	bool RemoveInventoryCells(int ItemId, int Amount);
+	bool IsInventoryFull() const;
 
 	// network latency calculations
 	struct

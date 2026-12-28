@@ -22,7 +22,9 @@
 CHAT_COMMAND("text", "?r[text]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConText, this, "Change the text of the sign you are looking at")
 CHAT_COMMAND("minetee", "", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMineTee, this, "Show MineTee world information")
 CHAT_COMMAND("setblock", "i[slot 0-1] i[block id]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConSetBlock, this, "Set the block used by a MineTee hotbar slot")
+CHAT_COMMAND("give", "?i[block id] ?i[amount 1-255]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMtGive, this, "Give yourself blocks from blocks.json in the MineTee inventory")
 
+CONSOLE_COMMAND("mt_give", "i[client id] i[block id] i[amount 1-255]", CFGFLAG_SERVER, ConMtGive, this, "Give blocks to a player's MineTee inventory")
 CONSOLE_COMMAND("mt_savemap", "", CFGFLAG_SERVER, ConMtSaveMap, this, "Save the MineTee world (chests, signs, spawn) next to the current map")
 
 #undef CHAT_COMMAND

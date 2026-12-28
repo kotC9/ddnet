@@ -267,6 +267,9 @@ public:
 	void SendChat(int ClientID, int Team, const char *pText, int SpamProtectionClientID = -1, int Flags = CHAT_SIX | CHAT_SIXUP);
 	// MineTee: broadcast a single mt-break/mt-bg/... tile change to a client (-1 for all)
 	int SendTileModif(int ClientID, ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved);
+	// MineTee: push one inventory / chest / craft-table cell view (Sv_MtCells) to
+	// a client; CELLS_MT_NONE with 0 items tells the client to close its window
+	void SendMtCells(int ClientID, int CellType, int NumItems, const unsigned char *pItemIds, const unsigned char *pAmounts);
 	void SendStartWarning(int ClientID, const char *pMessage);
 	void SendEmoticon(int ClientID, int Emoticon, int TargetClientID);
 	void SendWeaponPickup(int ClientID, int Weapon);
@@ -311,6 +314,7 @@ public:
 	static void ConText(IConsole::IResult *pResult, void *pUserData);
 	static void ConMineTee(IConsole::IResult *pResult, void *pUserData);
 	static void ConSetBlock(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtGive(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtSaveMap(IConsole::IResult *pResult, void *pUserData);
 	void OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int ClientID);
 	void OnVoteNetMessage(const CNetMsg_Cl_Vote *pMsg, int ClientID);
@@ -320,6 +324,8 @@ public:
 	void OnShowOthersNetMessage(const CNetMsg_Cl_ShowOthers *pMsg, int ClientID);
 	void OnShowDistanceNetMessage(const CNetMsg_Cl_ShowDistance *pMsg, int ClientID);
 	void OnMtInputNetMessage(const CNetMsg_Cl_MtInput *pMsg, int ClientID);
+	void OnMtMoveCellNetMessage(const CNetMsg_Cl_MtMoveCell *pMsg, int ClientID);
+	void OnMtDropItemNetMessage(const CNetMsg_Cl_MtDropItem *pMsg, int ClientID);
 	void OnSetSpectatorModeNetMessage(const CNetMsg_Cl_SetSpectatorMode *pMsg, int ClientID);
 	void OnChangeInfoNetMessage(const CNetMsg_Cl_ChangeInfo *pMsg, int ClientID);
 	void OnEmoticonNetMessage(const CNetMsg_Cl_Emoticon *pMsg, int ClientID);

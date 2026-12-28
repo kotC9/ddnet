@@ -127,6 +127,16 @@ public:
 	virtual void OnClientPutBlock(int ClientID, ivec2 TilePos, int ActiveBlock);
 	// MineTee: a player placed a block tile, used for chest / sign / bed bookkeeping
 	virtual void OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID);
+	// MineTee: inventory / chest cell views (see Sv_MtCells); the client only ever
+	// sees the view its character opened, so these all address one character
+	virtual void OnClientOpenInventory(int ClientID);
+	virtual void OnClientMoveCell(int ClientID, int From, int To, int Qty);
+	virtual void OnClientDropItem(int ClientID, int Slot);
+	// MineTee: the server closed an open chest / craft table view (player walked away)
+	virtual void OnClientCellsRelease(int ClientID);
+	// MineTee: push a cell view to the client; CELLS_MT_NONE re-sends whatever
+	// the character currently has open
+	virtual void SendCellsData(int ClientID, int CellsType);
 	// MineTee: chat starting with '/' reaches the gamemode before the console;
 	// returning true lets the message through to normal chat handling
 	virtual bool OnPlayerChat(int ClientID, int Team, const char *pText);

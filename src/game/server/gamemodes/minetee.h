@@ -3,9 +3,12 @@
 #ifndef GAME_SERVER_GAMEMODES_MINETEE_H
 #define GAME_SERVER_GAMEMODES_MINETEE_H
 
+#include <base/system.h>
+
 #include <game/block_manager.h>
 #include <game/layers.h>
 #include <game/mapitems.h>
+#include <game/server/cell_data.h>
 #include <game/server/gamecontroller.h>
 #include <game/server/noise.h>
 
@@ -24,23 +27,18 @@ enum
 	MINETEE_IDENT_SIZE = 64,
 };
 
-// One inventory / chest slot: an item id below NUM_WEAPONS is a weapon, otherwise
-// it is a block id (the 0.7 MineTee id space, matching blocks.json order).
-struct CCellData
-{
-	unsigned char m_ItemId;
-	unsigned char m_Amount;
-};
-
 class CChest
 {
 public:
-	std::vector<CCellData> m_vItems;
+	// MineTee layout: the chest view is a fixed 9-cell grid, an empty cell has
+	// item id 0. Save files store all 9 cells (v2 files written before the
+	// inventory existed stored none, which LoadData reads back as empty).
+	CCellData m_apItems[NUM_MT_CELLS_CHEST] = {};
 	char m_aOwner[MINETEE_IDENT_SIZE] = {0};
 
 	void Clear()
 	{
-		m_vItems.clear();
+		mem_zero(m_apItems, sizeof(m_apItems));
 		m_aOwner[0] = '\0';
 	}
 };
@@ -85,6 +83,14 @@ public:
 	// Hotbar block placement driven by Cl_MtInput
 	void OnClientPutBlock(int ClientID, ivec2 TilePos, int ActiveBlock) override;
 	void OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID) override;
+	// Inventory / chest cell views (Sv_MtCells), driven by the Cl_MtInput use bit,
+	// Cl_MtMoveCell and Cl_MtDropItem
+	void OnClientActiveBlock(int ClientID) override;
+	void OnClientOpenInventory(int ClientID) override;
+	void OnClientMoveCell(int ClientID, int From, int To, int Qty) override;
+	void OnClientDropItem(int ClientID, int Slot) override;
+	void OnClientCellsRelease(int ClientID) override;
+	void SendCellsData(int ClientID, int CellsType) override;
 	bool OnPlayerChat(int ClientID, int Team, const char *pText) override;
 	void SaveData() override;
 	void LoadData() override;
@@ -161,6 +167,10 @@ private:
 	void GenerateRandomSpawn(CSpawnEval *pEval);
 	void GenerateTree(ivec2 Pos);
 
+	// CELLS_MT_* view of the tile a character is looking at, false when the tile
+	// holds neither a chest nor a craft table.
+	bool CellTypeOfTile(int TileId, int *pCellsType);
+
 	void EnvirionmentTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
 	void DestructionTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
 	void VegetationTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
@@ -192,6 +202,9 @@ private:
 
 	// Tick of the last accepted Cl_MtInput placement, one per client (rate limiting).
 	int m_aLastPutTick[MAX_CLIENTS];
+
+	// Tick of the last accepted Cl_MtInput use bit, one per client (rate limiting).
+	int m_aLastUseTick[MAX_CLIENTS];
 
 	// Tick of the last run of each world tick.
 	int m_TimeVegetal;

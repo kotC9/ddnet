@@ -2513,6 +2513,7 @@ if(SERVER)
     upnp.h
   )
   set_src(GAME_SERVER GLOB_RECURSE src/game/server
+    cell_data.h
     ddracechat.cpp
     ddracecommands.cpp
     entities/character.cpp
@@ -2529,6 +2530,8 @@ if(SERVER)
     entities/laser.h
     entities/light.cpp
     entities/light.h
+    entities/minetee_item.cpp
+    entities/minetee_item.h
     entities/pickup.cpp
     entities/pickup.h
     entities/plasma.cpp

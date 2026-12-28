@@ -6,6 +6,7 @@
 
 #include <engine/shared/config.h>
 #include <game/server/entities/character.h>
+#include <game/server/entities/minetee_item.h>
 #include <game/server/gamecontext.h>
 #include <game/server/player.h>
 
@@ -31,6 +32,7 @@ CGameControllerMineTee::CGameControllerMineTee(class CGameContext *pGameServer) 
 	m_BlockDamageQueued = false;
 	m_BlockDamageClientID = m_BlockDamageWeapon = m_BlockDamageAmount = 0;
 	mem_zero(m_aLastPutTick, sizeof(m_aLastPutTick));
+	mem_zero(m_aLastUseTick, sizeof(m_aLastUseTick));
 }
 
 CGameControllerMineTee::~CGameControllerMineTee()
@@ -701,15 +703,28 @@ void CGameControllerMineTee::OnPlayerDestroyBlock(int ClientID, ivec2 TilePos)
 		auto It = m_lpChests.find(TileId);
 		if(It != m_lpChests.end())
 		{
-			// TODO(phase A7): scatter the stored items around the chest as pickups once the inventory exists
-			if(!It->second->m_vItems.empty())
+			// MineTee scattered the stored cells around the broken chest
+			for(const CCellData &Cell : It->second->m_apItems)
 			{
-				char aBuf[128];
-				str_format(aBuf, sizeof(aBuf), "chest at %d,%d held %zu items", TilePos.x, TilePos.y, It->second->m_vItems.size());
-				GameServer()->Console()->Print(IConsole::OUTPUT_LEVEL_DEBUG, "minetee", aBuf);
+				if(Cell.m_ItemId == 0)
+					continue;
+
+				CMineteeItem *pItem = new CMineteeItem(&GameServer()->m_World, CMineteeItem::MTITEM_DROPITEM,
+					Cell.m_ItemId, Cell.m_Amount);
+				pItem->m_Pos = WorldTilePos;
 			}
 			m_lpChests.erase(It);
 		}
+	}
+
+	// MineTee spawned a magnetised block pickup here; handing the cell straight to
+	// the digger reaches the same outcome server-side, and a stack that does not
+	// fit drops as a pickup like MineTee's 255-overflow
+	if(Owner >= 0 && GameServer()->m_apPlayers[Owner] &&
+		!GameServer()->m_apPlayers[Owner]->AddInventoryCells(NUM_WEAPONS + TileIndex, 1))
+	{
+		CMineteeItem *pDrop = new CMineteeItem(&GameServer()->m_World, CMineteeItem::MTITEM_BLOCK, TileIndex, 1);
+		pDrop->m_Pos = WorldTilePos;
 	}
 
 	if(pBlockInfo->m_Explode)
@@ -717,7 +732,7 @@ void CGameControllerMineTee::OnPlayerDestroyBlock(int ClientID, ivec2 TilePos)
 		GameServer()->CreateExplosion(WorldTilePos, Owner, WEAPON_GRENADE, false, -1);
 		GameServer()->CreateSound(WorldTilePos, SOUND_GRENADE_EXPLODE);
 	}
-	// TODO(phase A6): rubble effect and m_vOnBreak/m_vProbabilityOnBreak drops.
+	// TODO(phase B1): rubble effect and m_vOnBreak/m_vProbabilityOnBreak drops.
 
 	// MineTee played its own destroy-block sound here, DDNet has the hammer hit
 	GameServer()->CreateSound(WorldTilePos, SOUND_HAMMER_HIT);
@@ -991,7 +1006,7 @@ bool CGameControllerMineTee::OnPlayerChat(int ClientID, int Team, const char *pT
 		GameServer()->SendChatTarget(ClientID, "Sign text changed successfully!");
 		return false;
 	}
-	else if(str_startswith_nocase(pText, "/minetee") && (pText[8] == '\0' || pText[8] == ' ') ||
+	else if((str_startswith_nocase(pText, "/minetee") && (pText[8] == '\0' || pText[8] == ' ')) ||
 		str_startswith_nocase(pText, "/cmdlist"))
 	{
 		GameServer()->SendChatTarget(ClientID, "--------------------------- --------- --------");
@@ -999,6 +1014,7 @@ bool CGameControllerMineTee::OnPlayerChat(int ClientID, int Team, const char *pT
 		GameServer()->SendChatTarget(ClientID, "======================================");
 		GameServer()->SendChatTarget(ClientID, " - /text <text>     > Change the text of the nearest sign.");
 		GameServer()->SendChatTarget(ClientID, " - /setblock <0-1> <id> > Choose the block of a hotbar slot.");
+		GameServer()->SendChatTarget(ClientID, " - /give <id> [n]   > Add blocks from blocks.json to your inventory.");
 		GameServer()->SendChatTarget(ClientID, " - /minetee         > Show this list and world info.");
 		return false;
 	}
@@ -1056,7 +1072,7 @@ void CGameControllerMineTee::LoadData()
 				if(io_read(File, &ChestId, sizeof(int)) != sizeof(int) ||
 					io_read(File, &NumItems, sizeof(unsigned)) != sizeof(unsigned) ||
 					io_read(File, aOwner, MINETEE_IDENT_SIZE) != MINETEE_IDENT_SIZE ||
-					NumItems > 255)
+					NumItems > NUM_MT_CELLS_CHEST)
 				{
 					Keep = false;
 					break;
@@ -1067,20 +1083,18 @@ void CGameControllerMineTee::LoadData()
 					continue;
 				}
 
-				std::vector<CCellData> vItems;
+				CChest *pChest = new CChest();
+				str_copy(pChest->m_aOwner, aOwner, sizeof(pChest->m_aOwner));
 				if(NumItems > 0)
 				{
-					vItems.resize(NumItems);
-					if(io_read(File, vItems.data(), NumItems * sizeof(CCellData)) != NumItems * sizeof(CCellData))
+					const size_t ItemBytes = NumItems * sizeof(CCellData);
+					if(io_read(File, pChest->m_apItems, (int)ItemBytes) != ItemBytes)
 					{
+						delete pChest;
 						Keep = false;
 						break;
 					}
 				}
-
-				CChest *pChest = new CChest();
-				str_copy(pChest->m_aOwner, aOwner, sizeof(pChest->m_aOwner));
-				pChest->m_vItems = std::move(vItems);
 				if(m_lpChests.count(ChestId))
 					delete m_lpChests[ChestId];
 				m_lpChests[ChestId] = pChest;
@@ -1159,11 +1173,12 @@ void CGameControllerMineTee::SaveData()
 	{
 		const int ChestId = It->first;
 		io_write(File, &ChestId, sizeof(int));
-		NumRegs = (unsigned)It->second->m_vItems.size();
+		// the full fixed-size view is stored, empty cells included, so the
+		// position of every stack inside the 9-cell grid survives a reload
+		NumRegs = NUM_MT_CELLS_CHEST;
 		io_write(File, &NumRegs, sizeof(unsigned));
 		io_write(File, It->second->m_aOwner, MINETEE_IDENT_SIZE);
-		if(NumRegs > 0)
-			io_write(File, It->second->m_vItems.data(), NumRegs * sizeof(CCellData));
+		io_write(File, It->second->m_apItems, sizeof(It->second->m_apItems));
 	}
 
 	// signs
@@ -1191,4 +1206,315 @@ void CGameControllerMineTee::SaveData()
 	io_seek(File, ItemCountOffset, IOSEEK_START);
 	io_write(File, &ItemCount, sizeof(unsigned));
 	io_close(File);
+}
+
+// ---------------------------------------------------------------------------
+// Inventory / chest cell views (phase A7), see src/game/server/cell_data.h
+
+bool CGameControllerMineTee::CellTypeOfTile(int TileId, int *pCellsType)
+{
+	const int Width = GameServer()->Collision()->GetWidth();
+	const ivec2 TilePos(TileId % Width, TileId / Width);
+	const CTile *pTile = GameServer()->Collision()->MineTeeTileAt(
+		vec2(TilePos.x * 32.0f + 16.0f, TilePos.y * 32.0f + 16.0f));
+	if(!pTile)
+		return false;
+
+	const CBlockManager::CBlockInfo *pBlockInfo = GameServer()->BlockManager()->GetBlockInfo(pTile->m_Index);
+	if(!pBlockInfo)
+		return false;
+
+	if(str_comp(pBlockInfo->m_Functionality.m_aType, "chest") == 0)
+	{
+		*pCellsType = CELLS_MT_CHEST;
+		return m_lpChests.count(TileId) > 0;
+	}
+	if(str_comp(pBlockInfo->m_Functionality.m_aType, "craft-table") == 0)
+	{
+		*pCellsType = CELLS_MT_CRAFT_TABLE;
+		return true;
+	}
+	return false;
+}
+
+void CGameControllerMineTee::SendCellsData(int ClientID, int CellsType)
+{
+	if(ClientID < 0 || ClientID >= MAX_CLIENTS || !GameServer()->m_apPlayers[ClientID])
+		return;
+	CPlayer *pPlayer = GameServer()->m_apPlayers[ClientID];
+	CCharacter *pChr = pPlayer->GetCharacter();
+	if(!pChr)
+		return;
+
+	// CELLS_MT_NONE re-sends whatever this character has open; with nothing
+	// open the empty view tells the client to close its cells window
+	if(CellsType == CELLS_MT_NONE)
+	{
+		if(pChr->m_ActiveBlockId == CCharacter::MT_VIEW_INVENTORY)
+			CellsType = CELLS_MT_INVENTORY;
+		else if(pChr->m_ActiveBlockId >= 0 && !CellTypeOfTile(pChr->m_ActiveBlockId, &CellsType))
+		{
+			// the chest or craft table was broken while its window was open
+			pChr->m_ActiveBlockId = CCharacter::MT_VIEW_CLOSED;
+			CellsType = CELLS_MT_NONE;
+		}
+	}
+
+	// view-relative cells, the client places them on the grid for the view type
+	unsigned char aItemIds[MT_CELLS_TOTAL] = {0};
+	unsigned char aAmounts[MT_CELLS_TOTAL] = {0};
+	int NumItems = 0;
+	if(CellsType == CELLS_MT_INVENTORY)
+	{
+		NumItems = NUM_MT_CELLS_INVENTORY;
+		for(int i = 0; i < NumItems; i++)
+		{
+			aItemIds[i] = pPlayer->m_aInventory[i].m_ItemId;
+			aAmounts[i] = pPlayer->m_aInventory[i].m_Amount;
+		}
+	}
+	else if(CellsType == CELLS_MT_CHEST && pChr->m_ActiveBlockId >= 0)
+	{
+		auto It = m_lpChests.find(pChr->m_ActiveBlockId);
+		if(It != m_lpChests.end())
+		{
+			NumItems = NUM_MT_CELLS_CHEST;
+			for(int i = 0; i < NumItems; i++)
+			{
+				aItemIds[i] = It->second->m_apItems[i].m_ItemId;
+				aAmounts[i] = It->second->m_apItems[i].m_Amount;
+			}
+		}
+		else
+			CellsType = CELLS_MT_NONE;
+	}
+	else if(CellsType == CELLS_MT_CRAFT_TABLE)
+	{
+		// B3 runs the blocks.json recipes; the grid is already movable storage
+		NumItems = NUM_MT_CELLS_CRAFT;
+		for(int i = 0; i < NumItems; i++)
+		{
+			aItemIds[i] = pPlayer->m_aCraft[i].m_ItemId;
+			aAmounts[i] = pPlayer->m_aCraft[i].m_Amount;
+		}
+	}
+
+	GameServer()->SendMtCells(ClientID, CellsType, NumItems, aItemIds, aAmounts);
+}
+
+void CGameControllerMineTee::OnClientOpenInventory(int ClientID)
+{
+	CCharacter *pChr = GameServer()->GetPlayerChar(ClientID);
+	if(!pChr || !pChr->IsAlive())
+		return;
+
+	// the client pulses the flag once per press, DDNet clients that hold the
+	// key still get at most one toggle per tick from this guard
+	if(m_aLastUseTick[ClientID] == Server()->Tick())
+		return;
+	m_aLastUseTick[ClientID] = Server()->Tick();
+
+	if(pChr->m_ActiveBlockId == CCharacter::MT_VIEW_INVENTORY)
+	{
+		pChr->m_ActiveBlockId = CCharacter::MT_VIEW_CLOSED;
+		GameServer()->SendMtCells(ClientID, CELLS_MT_NONE, 0, nullptr, nullptr);
+		return;
+	}
+
+	pChr->m_ActiveBlockId = CCharacter::MT_VIEW_INVENTORY;
+	SendCellsData(ClientID, CELLS_MT_INVENTORY);
+}
+
+void CGameControllerMineTee::OnClientActiveBlock(int ClientID)
+{
+	CCharacter *pChr = GameServer()->GetPlayerChar(ClientID);
+	if(!pChr || !pChr->IsAlive())
+		return;
+
+	// same pulse guard as OnClientOpenInventory
+	if(m_aLastUseTick[ClientID] == Server()->Tick())
+		return;
+	m_aLastUseTick[ClientID] = Server()->Tick();
+
+	// MineTee used the tile under its block cursor; this port reuses the
+	// placement ray and takes the solid tile it hits
+	const vec2 Direction = normalize(vec2(pChr->InputTarget().x, pChr->InputTarget().y));
+	vec2 ColTilePos = pChr->m_Pos + Direction * 38.0f + Direction * 512.0f;
+	if(!GameServer()->Collision()->IntersectLine(pChr->m_Pos + Direction * 38.0f, ColTilePos, &ColTilePos, nullptr))
+		ColTilePos = pChr->m_Pos + Direction * 38.0f;
+
+	const ivec2 TargetPos((int)ColTilePos.x / 32, (int)ColTilePos.y / 32);
+	const int TileId = TargetPos.y * GameServer()->Collision()->GetWidth() + TargetPos.x;
+	if(TileId < 0)
+		return;
+
+	// using the block whose window is already open closes the window again
+	if(pChr->m_ActiveBlockId == TileId)
+	{
+		pChr->m_ActiveBlockId = CCharacter::MT_VIEW_CLOSED;
+		GameServer()->SendMtCells(ClientID, CELLS_MT_NONE, 0, nullptr, nullptr);
+		return;
+	}
+
+	const CTile *pTile = GameServer()->Collision()->MineTeeTileAt(
+		vec2(TargetPos.x * 32.0f + 16.0f, TargetPos.y * 32.0f + 16.0f));
+	if(!pTile)
+		return;
+
+	const CBlockManager::CBlockInfo *pBlockInfo = GameServer()->BlockManager()->GetBlockInfo(pTile->m_Index);
+	if(!pBlockInfo)
+		return;
+
+	const char *pType = pBlockInfo->m_Functionality.m_aType;
+	if(str_comp(pType, "sign") == 0)
+	{
+		// MineTee opened its on-screen text editor (phase B3); read the sign out
+		// in chat until then
+		char aBuf[256];
+		auto It = m_lpSigns.find(TileId);
+		if(It != m_lpSigns.end() && It->second.m_aText[0])
+			str_format(aBuf, sizeof(aBuf), "Sign: %s", It->second.m_aText);
+		else
+			str_format(aBuf, sizeof(aBuf), "Empty sign at %d,%d, write on it with /text <text>", TargetPos.x, TargetPos.y);
+		GameServer()->SendChatTarget(ClientID, aBuf);
+		return;
+	}
+	else if(str_comp(pType, "bed") == 0)
+	{
+		CPlayer *pPlayer = GameServer()->m_apPlayers[ClientID];
+		// MineTee's bed respawns one tile above itself, same as on placement
+		pPlayer->m_SpawnPos = vec2(TargetPos.x * 32.0f + 16.0f, (TargetPos.y - 1) * 32.0f + 16.0f);
+		GameServer()->SendChatTarget(ClientID, "Home changed successfully!");
+		return;
+	}
+
+	int CellsType = CELLS_MT_NONE;
+	if(!CellTypeOfTile(TileId, &CellsType))
+		return;
+
+	pChr->m_ActiveBlockId = TileId;
+	SendCellsData(ClientID, CellsType);
+}
+
+void CGameControllerMineTee::OnClientMoveCell(int ClientID, int From, int To, int Qty)
+{
+	if(ClientID < 0 || ClientID >= MAX_CLIENTS || !GameServer()->m_apPlayers[ClientID])
+		return;
+	CPlayer *pPlayer = GameServer()->m_apPlayers[ClientID];
+	CCharacter *pChr = pPlayer->GetCharacter();
+	if(!pChr || !pChr->IsAlive())
+		return;
+	if(From < 0 || From >= MT_CELLS_TOTAL || To < -1 || To >= MT_CELLS_TOTAL || From == To)
+		return;
+
+	// the chest zone addresses the cells of the chest this character looks at
+	CChest *pChest = nullptr;
+	if(pChr->m_ActiveBlockId >= 0)
+	{
+		auto It = m_lpChests.find(pChr->m_ActiveBlockId);
+		if(It != m_lpChests.end())
+			pChest = It->second;
+	}
+
+	auto CellAt = [pPlayer, pChest](int Index) -> CCellData * {
+		if(Index < MT_CELLS_CHEST_BASE)
+			return &pPlayer->m_aInventory[Index];
+		if(Index < MT_CELLS_CRAFT_BASE)
+			return pChest ? &pChest->m_apItems[Index - MT_CELLS_CHEST_BASE] : nullptr;
+		// the last craft cell is the recipe output, filled with phase B3
+		if(Index < MT_CELLS_CRAFT_BASE + NUM_MT_CELLS_CRAFT - 1)
+			return &pPlayer->m_aCraft[Index - MT_CELLS_CRAFT_BASE];
+		return nullptr;
+	};
+
+	CCellData *pFrom = CellAt(From);
+	if(!pFrom || pFrom->m_ItemId == 0)
+		return;
+
+	const int Amount = clamp(Qty, 1, (int)pFrom->m_Amount);
+
+	// To == -1 throws the stack out of the window, MineTee's drag-to-ground
+	if(To == -1)
+	{
+		const int ItemId = pFrom->m_ItemId;
+		pFrom->m_Amount = (unsigned char)(pFrom->m_Amount - Amount);
+		if(pFrom->m_Amount == 0)
+			pFrom->m_ItemId = 0;
+
+		CMineteeItem *pItem = new CMineteeItem(&GameServer()->m_World, CMineteeItem::MTITEM_DROPITEM, ItemId, Amount);
+		pItem->m_Pos = pChr->m_Pos;
+		pItem->m_Owner = ClientID;
+		SendCellsData(ClientID, CELLS_MT_NONE);
+		return;
+	}
+
+	CCellData *pTo = CellAt(To);
+	if(!pTo || pTo == pFrom)
+		return;
+
+	if(pTo->m_ItemId == 0)
+	{
+		pTo->m_ItemId = pFrom->m_ItemId;
+		pTo->m_Amount = (unsigned char)Amount;
+		pFrom->m_Amount = (unsigned char)(pFrom->m_Amount - Amount);
+		if(pFrom->m_Amount == 0)
+			pFrom->m_ItemId = 0;
+	}
+	else if(pTo->m_ItemId == pFrom->m_ItemId)
+	{
+		// MineTee stacks to 255 per cell and dropped the overflow as a pickup;
+		// here the remainder simply stays in the source cell
+		const int Space = 255 - (int)pTo->m_Amount;
+		const int Moved = std::min(Amount, Space);
+		if(Moved <= 0)
+			return;
+		pTo->m_Amount = (unsigned char)(pTo->m_Amount + Moved);
+		pFrom->m_Amount = (unsigned char)(pFrom->m_Amount - Moved);
+		if(pFrom->m_Amount == 0)
+			pFrom->m_ItemId = 0;
+	}
+	else
+	{
+		// MineTee swapped the two cells whole when the ids differ
+		const CCellData Temp = *pTo;
+		*pTo = *pFrom;
+		*pFrom = Temp;
+	}
+
+	SendCellsData(ClientID, CELLS_MT_NONE);
+}
+
+void CGameControllerMineTee::OnClientDropItem(int ClientID, int Slot)
+{
+	if(ClientID < 0 || ClientID >= MAX_CLIENTS || !GameServer()->m_apPlayers[ClientID])
+		return;
+	CPlayer *pPlayer = GameServer()->m_apPlayers[ClientID];
+	CCharacter *pChr = pPlayer->GetCharacter();
+	if(!pChr || !pChr->IsAlive() || Slot < 0 || Slot >= NUM_MT_CELLS_INVENTORY)
+		return;
+
+	CCellData &Cell = pPlayer->m_aInventory[Slot];
+	if(Cell.m_ItemId == 0)
+		return;
+
+	CMineteeItem *pItem = new CMineteeItem(&GameServer()->m_World, CMineteeItem::MTITEM_DROPITEM, Cell.m_ItemId,
+		Cell.m_Amount);
+	pItem->m_Pos = pChr->m_Pos;
+	pItem->m_Owner = ClientID;
+	Cell.m_ItemId = 0;
+	Cell.m_Amount = 0;
+	SendCellsData(ClientID, CELLS_MT_NONE);
+}
+
+void CGameControllerMineTee::OnClientCellsRelease(int ClientID)
+{
+	if(ClientID < 0 || ClientID >= MAX_CLIENTS || !GameServer()->m_apPlayers[ClientID])
+		return;
+
+	CCharacter *pChr = GameServer()->m_apPlayers[ClientID]->GetCharacter();
+	if(pChr)
+		pChr->m_ActiveBlockId = CCharacter::MT_VIEW_CLOSED;
+
+	// the character closed the window on its own (walked away), tell the client
+	GameServer()->SendMtCells(ClientID, CELLS_MT_NONE, 0, nullptr, nullptr);
 }
