@@ -778,8 +778,10 @@ void CCharacter::PreTick()
 	m_Core.m_Input = m_Input;
 	m_Core.Tick(true, !g_Config.m_SvNoWeakHook);
 
-	// MineTee: fluid damages
-	int BlockID = Collision()->MineTeeTileIndexAt(vec2(m_Pos.x + GetProximityRadius() / 3.f, m_Pos.y - GetProximityRadius() / 3.f));
+	// MineTee: fluid damages, verbatim original CCharacter::Tick(:712-741):
+	// lava at the corner probe burns 1 hp every 0.5s, water latches drowning
+	// after 8s and then drowns 1 hp every 2s; both share one timer
+	const int BlockID = Collision()->MineTeeTileIndexAt(vec2(m_Pos.x + GetProximityRadius() / 3.f, m_Pos.y - GetProximityRadius() / 3.f));
 	if(Server()->Tick() - m_TimerFluidDamage >= Server()->TickSpeed() / 2 && BlockID >= CBlockManager::LAVA_A && BlockID <= CBlockManager::LAVA_D)
 	{
 		TakeDamage(vec2(0.0f, -1.0f), 1, m_pPlayer->GetCID(), WEAPON_WORLD);
@@ -788,7 +790,8 @@ void CCharacter::PreTick()
 
 	if(!m_InWater)
 	{
-		if(BlockID >= CBlockManager::WATER_A && BlockID <= CBlockManager::WATER_D && Server()->Tick() - m_TimerFluidDamage >= Server()->TickSpeed() * 8)
+		const int BodyID = Collision()->MineTeeTileIndexAt(vec2(m_Pos.x + GetProximityRadius() / 3.f, m_Pos.y - GetProximityRadius() / 3.f));
+		if(BodyID >= CBlockManager::WATER_A && BodyID <= CBlockManager::WATER_D && Server()->Tick() - m_TimerFluidDamage >= Server()->TickSpeed() * 8)
 		{
 			m_InWater = true;
 			m_TimerFluidDamage = Server()->Tick();
@@ -796,7 +799,8 @@ void CCharacter::PreTick()
 	}
 	else
 	{
-		if(BlockID < CBlockManager::WATER_A || BlockID > CBlockManager::WATER_D)
+		const int StillWater = Collision()->MineTeeTileIndexAt(vec2(m_Pos.x + GetProximityRadius() / 3.f, m_Pos.y - GetProximityRadius() / 3.f));
+		if(StillWater < CBlockManager::WATER_A || StillWater > CBlockManager::WATER_D)
 		{
 			m_InWater = false;
 			m_TimerFluidDamage = Server()->Tick();
