@@ -784,7 +784,7 @@ void CCharacter::PreTick()
 	const int BlockID = Collision()->MineTeeTileIndexAt(vec2(m_Pos.x + GetProximityRadius() / 3.f, m_Pos.y - GetProximityRadius() / 3.f));
 	if(Server()->Tick() - m_TimerFluidDamage >= Server()->TickSpeed() / 2 && BlockID >= CBlockManager::LAVA_A && BlockID <= CBlockManager::LAVA_D)
 	{
-		TakeDamage(vec2(0.0f, -1.0f), 1, m_pPlayer->GetCID(), WEAPON_WORLD);
+		MineTeeFluidDamage(1);
 		m_TimerFluidDamage = Server()->Tick();
 	}
 
@@ -807,7 +807,7 @@ void CCharacter::PreTick()
 		}
 		else if(Server()->Tick() - m_TimerFluidDamage >= Server()->TickSpeed() * 2)
 		{
-			TakeDamage(vec2(0.0f, -1.0f), 1, m_pPlayer->GetCID(), WEAPON_WORLD);
+			MineTeeFluidDamage(1);
 			m_TimerFluidDamage = Server()->Tick();
 		}
 	}
@@ -1059,6 +1059,19 @@ bool CCharacter::TakeDamage(vec2 Force, int Dmg, int From, int Weapon)
 	m_Core.m_Vel = ClampVel(m_MoveRestrictions, Temp);
 
 	return true;
+}
+
+void CCharacter::MineTeeFluidDamage(int Dmg)
+{
+	if(Dmg)
+	{
+		m_EmoteType = EMOTE_PAIN;
+		m_EmoteStop = Server()->Tick() + 500 * Server()->TickSpeed() / 1000;
+	}
+
+	m_Health = maximum(0, m_Health - Dmg);
+	if(m_Health <= 0)
+		Die(m_pPlayer->GetCID(), WEAPON_WORLD);
 }
 
 // TODO: Move the emote stuff to a function
