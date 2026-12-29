@@ -13,11 +13,13 @@
 
 #include <game/layers.h>
 #include <game/localization.h>
+#include <game/server/cell_data.h>
 
 #include <cmath>
 
 #include "binds.h"
 #include "camera.h"
+#include "chat.h"
 #include "controls.h"
 #include "hud.h"
 #include "voting.h"
@@ -28,6 +30,16 @@ CHud::CHud()
 	m_FrameTimeAvg = 0.0f;
 	m_FPSTextContainerIndex.Reset();
 	m_DDRaceEffectsTextContainerIndex.Reset();
+	mem_zero(&m_aMtHotbarItems, sizeof(m_aMtHotbarItems));
+	mem_zero(&m_aMtHotbarAmounts, sizeof(m_aMtHotbarAmounts));
+	m_MtHotbarValid = false;
+}
+
+void CHud::OnStateChange(int NewState, int OldState)
+{
+	// MineTee: the hotbar is server state, stale once this client leaves
+	if(NewState < IClient::STATE_ONLINE)
+		m_MtHotbarValid = false;
 }
 
 void CHud::ResetHudContainers()
@@ -1484,6 +1496,15 @@ void CHud::OnRender()
 			RenderSpectatorHud();
 		}
 
+		// MineTee: hotbar of the 9 first inventory cells, like the original HUD;
+		// the original also hid it while chat was open over the same screen edge
+		if(m_MtHotbarValid && m_pClient->m_Snap.m_pLocalCharacter && !m_pClient->m_Snap.m_SpecInfo.m_Active &&
+			!(m_pClient->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_GAMEOVER) &&
+			!m_pClient->m_Chat.IsActive())
+		{
+			RenderMineTeeHotbar();
+		}
+
 		if(g_Config.m_ClShowhudTimer)
 			RenderGameTimer();
 		RenderPauseNotification();
@@ -1546,6 +1567,26 @@ void CHud::OnMessage(int MsgType, void *pRawMsg)
 		{
 			m_ServerRecord = (float)pMsg->m_ServerTimeBest / 100;
 			m_aPlayerRecord[g_Config.m_ClDummy] = (float)pMsg->m_PlayerTimeBest / 100;
+		}
+	}
+	else if(MsgType == NETMSGTYPE_SV_MTCELLS)
+	{
+		// MineTee: the inventory view is the hotbar feed, the other views
+		// (chest / craft table) belong to the window GUI, not to the HUD
+		CNetMsg_Sv_MtCells *pMsg = (CNetMsg_Sv_MtCells *)pRawMsg;
+		if(pMsg->m_CellType == CELLS_MT_INVENTORY)
+		{
+			if(pMsg->m_NumItems >= NUM_MT_CELLS_HOTBAR)
+			{
+				for(int i = 0; i < NUM_MT_CELLS_HOTBAR; i++)
+				{
+					m_aMtHotbarItems[i] = pMsg->m_aItemId[i];
+					m_aMtHotbarAmounts[i] = pMsg->m_aAmount[i];
+				}
+				m_MtHotbarValid = true;
+			}
+			else
+				m_MtHotbarValid = false;
 		}
 	}
 }
@@ -1668,4 +1709,137 @@ void CHud::RenderRecord()
 		str_format(aBuf, sizeof(aBuf), "%s%s", PlayerRecord > 3600 ? "" : "   ", aTime);
 		TextRender()->Text(53, 82, 6, aBuf, -1.0f);
 	}
+}
+
+void CHud::RenderMineTeeHotbar()
+{
+	// port of the original MineTee CHud::RenderInventoryHud: same 250-unit outbox
+	// at the screen bottom with 9 cells fed by the Sv_MtCells inventory view. The
+	// DDNet port has no fast-bar selection on the wire, so the first non-empty
+	// cell takes the place of the original selected one.
+	static const char *s_apWeaponNames[] = {"HAMMER", "GUN", "SHOTGUN", "GRENADE", "LASER", "NINJA"};
+
+	const float OutboxSize = 250.0f;
+	const float OutboxX = m_Width / 2.0f - OutboxSize / 2.0f + 2.5f;
+	const float OutboxY = m_Height - 33.0f;
+	const float CellX0 = m_Width / 2.0f - OutboxSize / 2.0f + 8.0f;
+	const float CellY0 = m_Height - 30.0f;
+	const float CellSize = (OutboxSize - 9.0f - 35.0f) / 9.0f;
+	const float CellH = 18.0f;
+
+	int Selected = 0;
+	for(int i = 0; i < NUM_MT_CELLS_HOTBAR; i++)
+	{
+		if(m_aMtHotbarItems[i] != 0)
+		{
+			Selected = i;
+			break;
+		}
+	}
+
+	// name of the shown cell above the outbox, MineTee printed the selected one
+	char aName[32] = "";
+	if(m_aMtHotbarItems[Selected] != 0)
+	{
+		if(m_aMtHotbarItems[Selected] < NUM_WEAPONS)
+		{
+			if(m_aMtHotbarItems[Selected] < (int)(sizeof(s_apWeaponNames) / sizeof(s_apWeaponNames[0])))
+				str_copy(aName, s_apWeaponNames[m_aMtHotbarItems[Selected]], sizeof(aName));
+		}
+		else
+		{
+			CBlockManager::CBlockInfo *pInfoBlock = m_pClient->BlockManager()->GetBlockInfo(m_aMtHotbarItems[Selected] - NUM_WEAPONS);
+			if(pInfoBlock)
+				str_copy(aName, pInfoBlock->m_aName, sizeof(aName));
+		}
+	}
+	TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.85f);
+	if(aName[0])
+	{
+		const float NameWidth = TextRender()->TextWidth(4.0f, aName, -1.0f);
+		TextRender()->Text(m_Width / 2.0f - NameWidth / 2.0f, OutboxY - 8.0f, 4.0f, aName, -1.0f);
+	}
+
+	// outbox background and cell frames; the original rounded them and tinted the
+	// outbox with the owner's paint, DDNet MineTee has no painting yet
+	Graphics()->TextureSet(IGraphics::CTextureHandle());
+	Graphics()->QuadsBegin();
+	{
+		Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.6f);
+		IGraphics::CQuadItem Outbox(OutboxX, OutboxY, OutboxSize - 10.0f, 30.0f);
+		Graphics()->QuadsDrawTL(&Outbox, 1);
+	}
+	{
+		IGraphics::CQuadItem Cells[NUM_MT_CELLS_HOTBAR];
+		for(int i = 0; i < NUM_MT_CELLS_HOTBAR; i++)
+			Cells[i].Set(CellX0 + i * (CellSize + 3.0f), CellY0, CellSize, CellH);
+		if(m_aMtHotbarItems[Selected] != 0)
+		{
+			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.8f);
+			Graphics()->QuadsDrawTL(&Cells[Selected], 1);
+		}
+		Graphics()->SetColor(0.5f, 0.5f, 0.5f, 0.8f);
+		for(int i = 0; i < NUM_MT_CELLS_HOTBAR; i++)
+		{
+			if(i != Selected || m_aMtHotbarItems[Selected] == 0)
+				Graphics()->QuadsDrawTL(&Cells[i], 1);
+		}
+	}
+	Graphics()->QuadsEnd();
+
+	// cell icons: blocks straight from the mt-* tileset atlas, weapons from the
+	// game skin sprites, the way the original RenderItem did it. Threaded
+	// graphics demand TextureSet outside of QuadsBegin/QuadsEnd, so every icon
+	// gets its own begin/end pair.
+	CMapItemLayerTilemap *pTmap = m_pClient->Layers()->MineTeeLayer();
+	IGraphics::CTextureHandle BlockTex = pTmap && pTmap->m_Image >= 0 ? m_pClient->m_MapImages.Get(pTmap->m_Image) : IGraphics::CTextureHandle();
+	for(int i = 0; i < NUM_MT_CELLS_HOTBAR; i++)
+	{
+		const int Item = m_aMtHotbarItems[i];
+		if(Item == 0)
+			continue;
+
+		const float x = CellX0 + i * (CellSize + 3.0f);
+		const float y = CellY0 + (CellH - 16.0f) / 2.0f;
+		const float IconX = x + (CellSize - 16.0f) / 2.0f;
+		if(Item < NUM_WEAPONS)
+		{
+			if(!m_pClient->m_GameSkin.m_aSpriteWeapons[Item].IsValid())
+				continue;
+			Graphics()->TextureSet(m_pClient->m_GameSkin.m_aSpriteWeapons[Item]);
+			Graphics()->QuadsBegin();
+			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+			Graphics()->QuadsSetSubset(0.0f, 0.0f, 1.0f, 1.0f);
+			IGraphics::CQuadItem Icon(IconX, y, 16.0f, 16.0f);
+			Graphics()->QuadsDrawTL(&Icon, 1);
+			Graphics()->QuadsEnd();
+		}
+		else
+		{
+			if(!BlockTex.IsValid())
+				continue;
+			const int Cell = (Item - NUM_WEAPONS) % CBlockManager::MAX_BLOCKS;
+			Graphics()->TextureSet(BlockTex);
+			Graphics()->QuadsBegin();
+			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+			Graphics()->QuadsSetSubset((Cell % 16) / 16.0f, (Cell / 16) / 16.0f, ((Cell % 16) + 1) / 16.0f, ((Cell / 16) + 1) / 16.0f);
+			IGraphics::CQuadItem Icon(IconX, y, 16.0f, 16.0f);
+			Graphics()->QuadsDrawTL(&Icon, 1);
+			Graphics()->QuadsEnd();
+		}
+	}
+
+	// stack amounts under every cell (the original drew a weapon ammo bar there)
+	TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.85f);
+	for(int i = 0; i < NUM_MT_CELLS_HOTBAR; i++)
+	{
+		if(m_aMtHotbarItems[i] == 0 || m_aMtHotbarAmounts[i] <= 1)
+			continue;
+		char aBuf[8];
+		str_format(aBuf, sizeof(aBuf), "%d", m_aMtHotbarAmounts[i]);
+		const float TWidth = TextRender()->TextWidth(4.0f, aBuf, -1.0f);
+		const float x = CellX0 + i * (CellSize + 3.0f);
+		TextRender()->Text(x + (CellSize - TWidth) / 2.0f, m_Height - 12.0f, 4.0f, aBuf, -1.0f);
+	}
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
 }

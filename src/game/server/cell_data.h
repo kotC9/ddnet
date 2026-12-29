@@ -39,4 +39,11 @@ enum
 	MT_CELLS_CRAFT_BASE = NUM_MT_CELLS_INVENTORY + NUM_MT_CELLS_CHEST,
 };
 
+// The HUD hotbar mirrors the first row of the inventory, MineTee's 9 fast-bar
+// cells, pushed to the client in the first cells of Sv_MtCells.
+enum
+{
+	NUM_MT_CELLS_HOTBAR = 9,
+};
+
 #endif // GAME_SERVER_CELL_DATA_H

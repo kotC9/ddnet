@@ -3,6 +3,7 @@
 #ifndef GAME_CLIENT_COMPONENTS_HUD_H
 #define GAME_CLIENT_COMPONENTS_HUD_H
 #include <game/client/component.h>
+#include <game/server/cell_data.h>
 
 struct SScoreInfo
 {
@@ -86,9 +87,19 @@ public:
 	virtual void OnMessage(int MsgType, void *pRawMsg) override;
 	void RenderNinjaBarPos(float x, const float y, const float width, const float height, float Progress, float Alpha = 1.0f);
 
+	// MineTee: inventory view pushed by Sv_MtCells drives the HUD hotbar
+	virtual void OnStateChange(int NewState, int OldState) override;
+
 private:
 	void RenderRecord();
 	void RenderDDRaceEffects();
+	void RenderMineTeeHotbar();
+
+	// First row of the MineTee inventory view (the original 9 fast-bar cells),
+	// item ids and amounts straight out of Sv_MtCells.
+	int m_aMtHotbarItems[NUM_MT_CELLS_HOTBAR];
+	int m_aMtHotbarAmounts[NUM_MT_CELLS_HOTBAR];
+	bool m_MtHotbarValid;
 	float m_TimeCpDiff;
 	float m_ServerRecord;
 	float m_aPlayerRecord[NUM_DUMMIES];

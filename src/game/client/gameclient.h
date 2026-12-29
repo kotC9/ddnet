@@ -249,6 +249,8 @@ public:
 	class CRenderTools *RenderTools() { return &m_RenderTools; }
 	class CLayers *Layers() { return &m_Layers; }
 	CCollision *Collision() { return &m_Collision; }
+	// MineTee: parsed data/blocks.json, the HUD hotbar uses the block names
+	class CBlockManager *BlockManager() { return &m_BlockManager; }
 	// MineTee: ambient mt-light darkness 0..4 as sent by the server, -1 when the
 	// server has no lighting or has not sent Sv_MtLight yet
 	int MtLightLevel() const { return m_MtLightLevel; }

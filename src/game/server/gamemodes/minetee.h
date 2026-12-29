@@ -138,6 +138,10 @@ public:
 	void SetActiveBlock(int Slot, unsigned char BlockId);
 	const CCellData *ActiveBlocks() const { return m_aActiveBlocks; }
 
+	// Push every client's 27-cell inventory as the Sv_MtCells inventory view,
+	// the feed for the DDNet client's HUD hotbar; only sends on change.
+	void SyncInventoryCells();
+
 	// Registry sizes, for the /minetee info command.
 	size_t ChestCount() const { return m_lpChests.size(); }
 	size_t SignCount() const { return m_lpSigns.size(); }
@@ -232,6 +236,16 @@ private:
 
 	// Tick of the last accepted Cl_MtInput use bit, one per client (rate limiting).
 	int m_aLastUseTick[MAX_CLIENTS];
+
+	// Inventory contents last pushed to each client for the HUD hotbar; the
+	// controller re-sends Sv_MtCells as soon as a cell changes.
+	struct SMtSentInventory
+	{
+		unsigned char m_aItemIds[NUM_MT_CELLS_INVENTORY];
+		unsigned char m_aAmounts[NUM_MT_CELLS_INVENTORY];
+		bool m_Valid;
+	};
+	SMtSentInventory m_aSentInventory[MAX_CLIENTS];
 
 	// Tick of the last run of each world tick.
 	int m_TimeVegetal;

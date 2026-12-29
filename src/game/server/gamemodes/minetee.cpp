@@ -19,6 +19,7 @@ CGameControllerMineTee::CGameControllerMineTee(class CGameContext *pGameServer) 
 {
 	m_pGameType = "MineTee";
 	m_MapSpawn = vec2(0.0f, 0.0f);
+	mem_zero(&m_aSentInventory, sizeof(m_aSentInventory));
 	m_TimeVegetal = Server()->Tick();
 	m_TimeEnv = Server()->Tick();
 	m_TimeDestruction = Server()->Tick();
@@ -151,7 +152,39 @@ void CGameControllerMineTee::Tick()
 		TakeBlockDamage(m_vBlockDamagePos, m_BlockDamageClientID, m_BlockDamageWeapon, m_BlockDamageAmount);
 	}
 
+	SyncInventoryCells();
+
 	IGameController::Tick();
+}
+
+void CGameControllerMineTee::SyncInventoryCells()
+{
+	for(int cid = 0; cid < MAX_CLIENTS; cid++)
+	{
+		CPlayer *pPlayer = GameServer()->m_apPlayers[cid];
+		if(!pPlayer || pPlayer->GetTeam() == TEAM_SPECTATORS)
+		{
+			// force a first send once this slot plays again
+			m_aSentInventory[cid].m_Valid = false;
+			continue;
+		}
+
+		unsigned char aItemIds[NUM_MT_CELLS_INVENTORY], aAmounts[NUM_MT_CELLS_INVENTORY];
+		for(int i = 0; i < NUM_MT_CELLS_INVENTORY; i++)
+		{
+			aItemIds[i] = pPlayer->m_aInventory[i].m_ItemId;
+			aAmounts[i] = pPlayer->m_aInventory[i].m_Amount;
+		}
+		if(m_aSentInventory[cid].m_Valid &&
+			mem_comp(aItemIds, m_aSentInventory[cid].m_aItemIds, sizeof(aItemIds)) == 0 &&
+			mem_comp(aAmounts, m_aSentInventory[cid].m_aAmounts, sizeof(aAmounts)) == 0)
+			continue;
+
+		GameServer()->SendMtCells(cid, CELLS_MT_INVENTORY, NUM_MT_CELLS_INVENTORY, aItemIds, aAmounts);
+		mem_copy(m_aSentInventory[cid].m_aItemIds, aItemIds, sizeof(aItemIds));
+		mem_copy(m_aSentInventory[cid].m_aAmounts, aAmounts, sizeof(aAmounts));
+		m_aSentInventory[cid].m_Valid = true;
+	}
 }
 
 void CGameControllerMineTee::EnvirionmentTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo)
