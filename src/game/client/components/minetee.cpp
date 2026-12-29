@@ -181,7 +181,7 @@ void CMinetee::SendMoveCell(int From, int To, int Qty)
 
 void CMinetee::DoMoveCell(int From, int To, int Qty)
 {
-	if(From < 0 || From >= MT_CELLS_TOTAL || Qty <= 0)
+	if(From < 0 || From >= MT_CELLS_TOTAL || Qty <= 0 || To == From)
 		return;
 
 	SendMoveCell(From, To, Qty);
@@ -433,7 +433,11 @@ void CMinetee::RenderCellButton(CUIRect Button, int Index, const vec2 &Mouse)
 		// drop the held stack into this cell
 		if(Hovered && Press)
 		{
-			DoMoveCell(m_SelectedCell, Index, m_SelectedQty);
+			// clicking the cell the stack came from just puts it back, the
+			// server ignores From == To and an optimistic mirror would erase
+			// the stack from the window until the next full view
+			if(Index != m_SelectedCell)
+				DoMoveCell(m_SelectedCell, Index, m_SelectedQty);
 			m_SelectedCell = -1;
 			m_SelectedQty = 0;
 		}
