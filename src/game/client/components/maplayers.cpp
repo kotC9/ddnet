@@ -412,6 +412,11 @@ void CMapLayers::OnMapLoad()
 				IsGameLayer = true;
 				IsEntityLayer = true;
 				PassedGameLayer = true;
+				// MineTee: the game layer only mirrors blocks (TILE_SOLID/TILE_NOHOOK)
+				// for DDNet collision checks; the block art comes from the mt-* tile
+				// layers, so skip drawing the mirror like the original MineTee does.
+				if(m_pLayers->MineTeeLayer() != nullptr)
+					continue;
 			}
 
 			if(pLayer == (CMapItemLayer *)m_pLayers->FrontLayer())
