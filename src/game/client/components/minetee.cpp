@@ -138,15 +138,16 @@ int CMinetee::FirstBlockSlot() const
 		return -1;
 
 	// the two fast-bar placement slots, mirrors NUM_ACTIVE_BLOCKS on the
-	// server and the 0..2 range of Cl_MtInput on the wire; item ids below
-	// NUM_WEAPONS are the DDNet weapons the fast bar cannot place
+	// server and the 0..2 range of Cl_MtInput on the wire; cell item ids
+	// 1..NUM_WEAPONS are weapon items (original protocol numbering, id 0 is
+	// the empty cell), only blocks can be placed
 	enum
 	{
 		NUM_MT_ACTIVE_BLOCKS = 2
 	};
 	for(int i = 0; i < NUM_MT_ACTIVE_BLOCKS && i < NUM_MT_CELLS_HOTBAR; i++)
 	{
-		if(m_aCellAmounts[i] > 0 && m_aCellItems[i] >= NUM_WEAPONS)
+		if(m_aCellAmounts[i] > 0 && m_aCellItems[i] > NUM_WEAPONS)
 			return i;
 	}
 	return -1;
@@ -341,13 +342,13 @@ void CMinetee::DrawCellIcon(float X, float Y, float Size, int ItemID)
 	IGraphics::CTextureHandle Tex = IGraphics::CTextureHandle();
 	vec2 Subset = vec2(0.0f, 0.0f);
 	vec2 SubsetSize = vec2(1.0f, 1.0f);
-	if(ItemID < NUM_WEAPONS)
+	if(ItemID > 0 && ItemID <= NUM_WEAPONS)
 	{
-		if(!m_pClient->m_GameSkin.m_aSpriteWeapons[ItemID].IsValid())
+		if(!m_pClient->m_GameSkin.m_aSpriteWeapons[ItemID - 1].IsValid())
 			return;
-		Tex = m_pClient->m_GameSkin.m_aSpriteWeapons[ItemID];
+		Tex = m_pClient->m_GameSkin.m_aSpriteWeapons[ItemID - 1];
 	}
-	else
+	else if(ItemID > NUM_WEAPONS)
 	{
 		const CMapItemLayerTilemap *pTmap = m_pClient->Layers()->MineTeeLayer();
 		if(!pTmap || pTmap->m_Image < 0)
@@ -392,12 +393,12 @@ void CMinetee::DrawToolTipItemName(int ItemID, const vec2 &Mouse)
 
 	static const char *s_apapWeaponNames[] = {"Hammer", "Gun", "Shotgun", "Grenade", "Laser", "Ninja"};
 	char aName[32] = "";
-	if(ItemID < NUM_WEAPONS)
+	if(ItemID > 0 && ItemID <= NUM_WEAPONS)
 	{
-		if(ItemID < (int)(sizeof(s_apapWeaponNames) / sizeof(s_apapWeaponNames[0])))
-			str_copy(aName, s_apapWeaponNames[ItemID], sizeof(aName));
+		if(ItemID - 1 < (int)(sizeof(s_apapWeaponNames) / sizeof(s_apapWeaponNames[0])))
+			str_copy(aName, s_apapWeaponNames[ItemID - 1], sizeof(aName));
 	}
-	else
+	else if(ItemID > NUM_WEAPONS)
 	{
 		const CBlockManager::CBlockInfo *pInfoBlock = m_pClient->BlockManager()->GetBlockInfo(ItemID - NUM_WEAPONS);
 		if(pInfoBlock)
@@ -461,7 +462,7 @@ void CMinetee::RenderCellButton(CUIRect Button, int Index, const vec2 &Mouse)
 	{
 		// block tiles need a wider cell than the weapon sprites, MineTee centered
 		// both on the same 16 px square, this port draws 24 UI units
-		const float Scale = ItemID >= NUM_WEAPONS ? 24.0f : 16.0f;
+		const float Scale = ItemID > NUM_WEAPONS ? 24.0f : 16.0f;
 		DrawCellIcon(Button.x + Button.w / 2.0f - Scale / 2.0f, Button.y + Button.h / 2.0f - Scale / 2.0f, Scale,
 			ItemID);
 
@@ -592,7 +593,7 @@ void CMinetee::OnRender()
 		else
 		{
 			const int ItemID = m_aCellItems[m_SelectedCell];
-			const float Scale = ItemID >= NUM_WEAPONS ? 24.0f : 16.0f;
+			const float Scale = ItemID > NUM_WEAPONS ? 24.0f : 16.0f;
 			DrawCellIcon(Mouse.x - Scale / 2.0f, Mouse.y - Scale / 2.0f, Scale, ItemID);
 
 			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.85f);
