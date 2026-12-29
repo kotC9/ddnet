@@ -11,8 +11,12 @@ if [ "${1:-}" = mini ]; then
 	exec ./build/minetee_client localhost:8303 --name minicli --seconds 15 "$@"
 fi
 
+# prefer the Release build when build_client_release.sh has produced one
+BIN=./build-cli/DDNet
+[ -x ./build-cli-rel/DDNet ] && BIN=./build-cli-rel/DDNet
+
 if [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null; then
-	exec xvfb-run -a ./build-cli/DDNet -f "$ROOT/scripts/minetee/client.cfg" "$@"
+	exec xvfb-run -a "$BIN" -f "$ROOT/scripts/minetee/client.cfg" "$@"
 else
-	exec ./build-cli/DDNet -f "$ROOT/scripts/minetee/client.cfg" "$@"
+	exec "$BIN" -f "$ROOT/scripts/minetee/client.cfg" "$@"
 fi
