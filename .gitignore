@@ -144,3 +144,8 @@ tags
 *.user
 *.vcxproj
 *.zip
+
+# MineTee dev runtime, see scripts/minetee
+/mtest.map
+/dumps/
+myServerconfig.cfg
