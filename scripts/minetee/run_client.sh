@@ -12,7 +12,7 @@ if [ "${1:-}" = mini ]; then
 fi
 
 if [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null; then
-	exec xvfb-run -a ./build-cli/DDNet -d . -h -f "$ROOT/scripts/minetee/client.cfg" "$@"
+	exec xvfb-run -a ./build-cli/DDNet -f "$ROOT/scripts/minetee/client.cfg" "$@"
 else
-	exec ./build-cli/DDNet -d . -f "$ROOT/scripts/minetee/client.cfg" "$@"
+	exec ./build-cli/DDNet -f "$ROOT/scripts/minetee/client.cfg" "$@"
 fi
