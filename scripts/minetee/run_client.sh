@@ -8,7 +8,7 @@ cd "$ROOT"
 
 if [ "${1:-}" = mini ]; then
 	shift
-	exec ./build/minetee_client localhost:8303 --name minicli --seconds 15 "$@"
+	exec ./build/minetee_client 192.168.1.127:8303 --name minicli --seconds 15 "$@"
 fi
 
 # prefer the Release build when build_client_release.sh has produced one

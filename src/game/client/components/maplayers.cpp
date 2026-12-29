@@ -1549,6 +1549,12 @@ void CMapLayers::OnRender()
 					Render = true;
 			}
 
+			// MineTee: OnMapLoad creates no visuals for the mirrored game layer
+			// on MineTee maps; skip counting and drawing it here too, so the
+			// counted layer indices stay in range of m_vpTileLayerVisuals
+			if(IsGameLayer && m_pLayers->MineTeeLayer() != nullptr)
+				continue;
+
 			if(Render && pLayer->m_Type == LAYERTYPE_TILES && Input()->ModifierIsPressed() && Input()->ShiftIsPressed() && Input()->KeyPress(KEY_KP_0))
 			{
 				CMapItemLayerTilemap *pTMap = (CMapItemLayerTilemap *)pLayer;

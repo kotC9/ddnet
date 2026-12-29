@@ -101,6 +101,14 @@ void CMapImages::OnMapLoadImpl(class CLayers *pLayers, IMap *pMap)
 		}
 	}
 
+	// MineTee: the block atlas of the mt-* tile layers is also sampled as UI
+	// quads (hotbar and cells window icons via QuadsSetSubset), which reads
+	// the 2D texture, not the tile-rendering 3D array; mark it as quad-used
+	// so the 2D texture is created as well, otherwise the icons draw black
+	const CMapItemLayerTilemap *pMineTeeLayer = pLayers->MineTeeLayer();
+	if(pMineTeeLayer && pMineTeeLayer->m_Image >= 0 && pMineTeeLayer->m_Image < m_Count)
+		m_aTextureUsedByTileOrQuadLayerFlag[pMineTeeLayer->m_Image] |= 2;
+
 	const int TextureLoadFlag = Graphics()->Uses2DTextureArrays() ? IGraphics::TEXLOAD_TO_2D_ARRAY_TEXTURE : IGraphics::TEXLOAD_TO_3D_TEXTURE;
 
 	// load new textures
