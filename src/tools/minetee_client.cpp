@@ -922,6 +922,7 @@ static void HandleSnapshot(CUnpacker &Unpacker, int Msg)
 static void HandleMtCells(CUnpacker &Unpacker)
 {
 	const int CellType = Unpacker.GetInt();
+	const int Open = Unpacker.GetInt();
 	const int NumItems = Unpacker.GetInt();
 	if(Unpacker.Error() || NumItems < 0 || NumItems > 46)
 	{
@@ -929,7 +930,8 @@ static void HandleMtCells(CUnpacker &Unpacker)
 		return;
 	}
 	static const char *s_apViews[] = {"none", "chest", "inventory", "craft_table"};
-	dbg_msg("mtcli", "<- Sv_MtCells view=%s items=%d", s_apViews[CellType >= 0 && CellType <= 3 ? CellType : 0], NumItems);
+	dbg_msg("mtcli", "<- Sv_MtCells view=%s open=%d items=%d",
+		s_apViews[CellType >= 0 && CellType <= 3 ? CellType : 0], Open, NumItems);
 	int aItems[46], aAmount[46];
 	for(int &i : aItems)
 		i = Unpacker.GetInt();

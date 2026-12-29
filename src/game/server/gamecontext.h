@@ -276,7 +276,7 @@ public:
 	int SendTileModif(int ClientID, ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved);
 	// MineTee: push one inventory / chest / craft-table cell view (Sv_MtCells) to
 	// a client; CELLS_MT_NONE with 0 items tells the client to close its window
-	void SendMtCells(int ClientID, int CellType, int NumItems, const unsigned char *pItemIds, const unsigned char *pAmounts);
+	void SendMtCells(int ClientID, int CellType, int Open, int NumItems, const unsigned char *pItemIds, const unsigned char *pAmounts);
 	// MineTee: broadcast the ambient day/night darkness for the mt-light overlay;
 	// vanilla clients ignore the extended message
 	void SendMtLight(int LightLevel);

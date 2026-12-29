@@ -582,6 +582,9 @@ Messages = [
 
 	NetMessageEx("Sv_MtCells", "mtcells@msg.minetee.ddnet.tw", [
 		NetIntRange("m_CellType", 0, 3),
+		# 1 = this push belongs to an open cells window (inventory/chest/craft);
+		# 0 = data-only feed (the HUD hotbar) or a message closing the window
+		NetIntRange("m_Open", 0, 1),
 		NetIntRange("m_NumItems", 0, 46),
 		NetArray(NetIntRange("m_aItemId", 0, 255), 46),
 		NetArray(NetIntRange("m_aAmount", 0, 255), 46),

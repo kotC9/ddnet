@@ -42,6 +42,7 @@
 #include "components/mapsounds.h"
 #include "components/menu_background.h"
 #include "components/menus.h"
+#include "components/minetee.h"
 #include "components/motd.h"
 #include "components/nameplates.h"
 #include "components/particles.h"
@@ -125,6 +126,7 @@ public:
 	CCountryFlags m_CountryFlags;
 	CFlow m_Flow;
 	CHud m_Hud;
+	CMinetee m_MineTee;
 	CDebugHud m_DebugHud;
 	CControls m_Controls;
 	CEffects m_Effects;

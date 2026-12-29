@@ -452,7 +452,7 @@ int CGameContext::SendTileModif(int ClientID, ivec2 Pos, int Group, int Layer, i
 	return 0;
 }
 
-void CGameContext::SendMtCells(int ClientID, int CellType, int NumItems, const unsigned char *pItemIds, const unsigned char *pAmounts)
+void CGameContext::SendMtCells(int ClientID, int CellType, int Open, int NumItems, const unsigned char *pItemIds, const unsigned char *pAmounts)
 {
 	// NetArray size of Sv_MtCells, keep in sync with the NetArray sizes in datasrc/network.py
 	enum
@@ -464,6 +464,7 @@ void CGameContext::SendMtCells(int ClientID, int CellType, int NumItems, const u
 
 	CNetMsg_Sv_MtCells Msg;
 	Msg.m_CellType = CellType;
+	Msg.m_Open = Open;
 	Msg.m_NumItems = NumItems;
 	for(int i = 0; i < MAX_MT_CELLS_MSG; i++)
 	{
@@ -2602,7 +2603,7 @@ void CGameContext::OnMtInputNetMessage(const CNetMsg_Cl_MtInput *pMsg, int Clien
 	if(pMsg->m_OpenInventory)
 		m_pController->OnClientOpenInventory(ClientID);
 	if(pMsg->m_UseBlock)
-		m_pController->OnClientActiveBlock(ClientID);
+		m_pController->OnClientActiveBlock(ClientID, ivec2(pMsg->m_WantedX, pMsg->m_WantedY));
 	if(pMsg->m_PutBlock)
 		m_pController->OnClientPutBlock(ClientID, ivec2(pMsg->m_WantedX, pMsg->m_WantedY), pMsg->m_ActiveBlock);
 }

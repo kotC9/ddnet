@@ -419,7 +419,7 @@ void IGameController::OnPlayerDisconnect(class CPlayer *pPlayer, const char *pRe
 	}
 }
 
-void IGameController::OnClientActiveBlock(int ClientID)
+void IGameController::OnClientActiveBlock(int ClientID, ivec2 TilePos)
 {
 }
 

@@ -116,7 +116,7 @@ public:
 	virtual void OnPlayerConnect(class CPlayer *pPlayer);
 	virtual void OnPlayerDisconnect(class CPlayer *pPlayer, const char *pReason);
 	// MineTee: the client selected a block from its inventory / hotbar
-	virtual void OnClientActiveBlock(int ClientID);
+	virtual void OnClientActiveBlock(int ClientID, ivec2 TilePos);
 	// MineTee: pick a world spawn point after a procedurally generated map was filled
 	virtual void GenerateMapSpawn();
 	// MineTee: a weapon hit a mt-break block. Damage is the block damage of the

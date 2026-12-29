@@ -2228,6 +2228,8 @@ if(CLIENT)
     components/menus_settings.cpp
     components/menus_settings_assets.cpp
     components/menus_start.cpp
+    components/minetee.cpp
+    components/minetee.h
     components/motd.cpp
     components/motd.h
     components/nameplates.cpp

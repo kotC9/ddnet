@@ -54,9 +54,17 @@ void CGameContext::ConMineTee(IConsole::IResult *pResult, void *pUserData)
 	str_format(aBuf, sizeof(aBuf), "MineTee world '%s' %dx%d tiles", pSelf->Server()->GetMapName(),
 		pSelf->Collision()->GetWidth(), pSelf->Collision()->GetHeight());
 	pSelf->SendChatTarget(ClientID, aBuf);
+	unsigned char aHotbarIds[2] = {0, 0};
+	if(ClientID >= 0 && ClientID < MAX_CLIENTS && pSelf->m_apPlayers[ClientID])
+	{
+		for(int i = 0; i < 2; i++)
+		{
+			const unsigned char ItemId = pSelf->m_apPlayers[ClientID]->m_aInventory[i].m_ItemId;
+			aHotbarIds[i] = ItemId >= NUM_WEAPONS ? ItemId - NUM_WEAPONS : 0;
+		}
+	}
 	str_format(aBuf, sizeof(aBuf), "chests: %zu, signs: %zu, hotbar: id %u / id %u",
-		pController->ChestCount(), pController->SignCount(),
-		pController->ActiveBlocks()[0].m_ItemId, pController->ActiveBlocks()[1].m_ItemId);
+		pController->ChestCount(), pController->SignCount(), aHotbarIds[0], aHotbarIds[1]);
 	pSelf->SendChatTarget(ClientID, aBuf);
 	str_format(aBuf, sizeof(aBuf), "world save: worlds/%s/minetee.dat (mt_savemap), help: /minetee",
 		pSelf->Server()->GetMapName());
@@ -86,9 +94,13 @@ void CGameContext::ConSetBlock(IConsole::IResult *pResult, void *pUserData)
 		return;
 	}
 
-	pController->SetActiveBlock(Slot, (unsigned char)BlockId);
+	if(!pController->SetHotbarItem(ClientID, Slot, BlockId, 64))
+	{
+		pSelf->SendChatTarget(ClientID, "Cannot set that hotbar slot.");
+		return;
+	}
 	char aBuf[128];
-	str_format(aBuf, sizeof(aBuf), "Hotbar slot %d now places block '%s' (id %d).", Slot,
+	str_format(aBuf, sizeof(aBuf), "Hotbar slot %d now holds block '%s' (id %d) x64.", Slot,
 		pBlockInfo->m_aName, BlockId);
 	pSelf->SendChatTarget(ClientID, aBuf);
 }

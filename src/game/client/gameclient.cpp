@@ -135,6 +135,7 @@ void CGameClient::OnConsoleInit()
 					      &m_Hud,
 					      &m_Spectator,
 					      &m_Emoticon,
+					      &m_MineTee,
 					      &m_KillMessages,
 					      &m_Chat,
 					      &m_Broadcast,
@@ -154,6 +155,7 @@ void CGameClient::OnConsoleInit()
 						  &m_GameConsole,
 						  &m_Chat, // chat has higher prio, due to that you can quit it by pressing esc
 						  &m_Motd, // for pressing esc to remove it
+						  &m_MineTee, // MineTee window takes the mouse while open
 						  &m_Menus,
 						  &m_Spectator,
 						  &m_Emoticon,
@@ -860,6 +862,16 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 	{
 		CNetMsg_Sv_MtLight *pMsg = (CNetMsg_Sv_MtLight *)pRawMsg;
 		m_MtLightLevel = clamp(pMsg->m_LightLevel, 0, 4);
+		return;
+	}
+
+	// MineTee: apply live block changes to the local map copy (block art layer +
+	// game-layer mirror), same as the original MineTee client did
+	if(MsgId == NETMSGTYPE_SV_TILEMODIF)
+	{
+		CNetMsg_Sv_TileModif *pMsg = (CNetMsg_Sv_TileModif *)pRawMsg;
+		Collision()->ModifTile(
+			ivec2(pMsg->m_X, pMsg->m_Y), pMsg->m_Group, pMsg->m_Layer, pMsg->m_Index, pMsg->m_Flags, pMsg->m_Reserved);
 		return;
 	}
 

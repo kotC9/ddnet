@@ -251,7 +251,10 @@ void CBinds::SetDefaults()
 	Bind(KEY_T, "+show_chat; chat all");
 	Bind(KEY_Y, "+show_chat; chat team");
 	Bind(KEY_U, "+show_chat");
-	Bind(KEY_I, "+show_chat; chat all /c ");
+	// MineTee takes i back from whisper for its inventory key, and e activates
+	// the aimed block, both as in the original MineTee client
+	Bind(KEY_I, "open_inventory");
+	Bind(KEY_E, "active_block");
 
 	Bind(KEY_F3, "vote yes");
 	Bind(KEY_F4, "vote no");

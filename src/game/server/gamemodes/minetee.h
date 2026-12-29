@@ -85,7 +85,7 @@ public:
 	void OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID) override;
 	// Inventory / chest cell views (Sv_MtCells), driven by the Cl_MtInput use bit,
 	// Cl_MtMoveCell and Cl_MtDropItem
-	void OnClientActiveBlock(int ClientID) override;
+	void OnClientActiveBlock(int ClientID, ivec2 TilePos) override;
 	void OnClientOpenInventory(int ClientID) override;
 	void OnClientMoveCell(int ClientID, int From, int To, int Qty) override;
 	void OnClientDropItem(int ClientID, int Slot) override;
@@ -128,15 +128,15 @@ public:
 	// all clients in sync. Reserved == -1 uses the block's default health.
 	void ModifTile(ivec2 MapPos, int TileIndex, int Reserved = -1);
 
-	// Hotbar slots selectable through Cl_MtInput (slot -> block id), default dirt and stone.
+	// Fast-bar slots backed by the first inventory cells (Cl_MtInput picks one).
 	enum
 	{
 		NUM_ACTIVE_BLOCKS = 2
 	};
 
 	// Hotbar slot (0-based) holding the block id used for Cl_MtInput placement.
-	void SetActiveBlock(int Slot, unsigned char BlockId);
-	const CCellData *ActiveBlocks() const { return m_aActiveBlocks; }
+	// The fast bar is backed by the first NUM_ACTIVE_BLOCKS inventory cells.
+	bool SetHotbarItem(int ClientID, int Slot, int BlockId, unsigned char Amount);
 
 	// Push every client's 27-cell inventory as the Sv_MtCells inventory view,
 	// the feed for the DDNet client's HUD hotbar; only sends on change.
@@ -209,9 +209,6 @@ private:
 	void WearTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
 
 	vec2 m_MapSpawn;
-
-	// Hotbar slots selectable through Cl_MtInput (slot -> block id), default dirt and stone.
-	CCellData m_aActiveBlocks[NUM_ACTIVE_BLOCKS];
 
 	// Per-tile remaining health of mt-break blocks, indexed like the tile layer
 	// (y * width + x), zero for empty or undamaged tiles.

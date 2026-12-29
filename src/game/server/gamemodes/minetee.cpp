@@ -28,8 +28,6 @@ CGameControllerMineTee::CGameControllerMineTee(class CGameContext *pGameServer) 
 
 	m_pNoise = new CPerlinOctave(7, g_Config.m_SvMapGenerationSeed);
 
-	m_aActiveBlocks[0] = {CBlockManager::DIRT, 1};
-	m_aActiveBlocks[1] = {CBlockManager::STONE, 1};
 	m_BlockDamageDepth = 0;
 	m_BlockDamageQueued = false;
 	m_BlockDamageClientID = m_BlockDamageWeapon = m_BlockDamageAmount = 0;
@@ -180,7 +178,7 @@ void CGameControllerMineTee::SyncInventoryCells()
 			mem_comp(aAmounts, m_aSentInventory[cid].m_aAmounts, sizeof(aAmounts)) == 0)
 			continue;
 
-		GameServer()->SendMtCells(cid, CELLS_MT_INVENTORY, NUM_MT_CELLS_INVENTORY, aItemIds, aAmounts);
+		GameServer()->SendMtCells(cid, CELLS_MT_INVENTORY, 0, NUM_MT_CELLS_INVENTORY, aItemIds, aAmounts);
 		mem_copy(m_aSentInventory[cid].m_aItemIds, aItemIds, sizeof(aItemIds));
 		mem_copy(m_aSentInventory[cid].m_aAmounts, aAmounts, sizeof(aAmounts));
 		m_aSentInventory[cid].m_Valid = true;
@@ -211,7 +209,7 @@ void CGameControllerMineTee::EnvirionmentTick(CTile *pTempTiles, const int *pTil
 		}
 		// Create Obsidian?
 		else if((FluidType == CBlockManager::FLUID_LAVA && pTileIndex[TILE_BOTTOM] >= CBlockManager::WATER_A && pTileIndex[TILE_BOTTOM] <= CBlockManager::WATER_D) ||
-				(FluidType == CBlockManager::FLUID_WATER && pTileIndex[TILE_BOTTOM] >= CBlockManager::LAVA_A && pTileIndex[TILE_BOTTOM] <= CBlockManager::LAVA_D))
+			(FluidType == CBlockManager::FLUID_WATER && pTileIndex[TILE_BOTTOM] >= CBlockManager::LAVA_A && pTileIndex[TILE_BOTTOM] <= CBlockManager::LAVA_D))
 		{
 			ModifTile(ivec2(x, y + 1), CBlockManager::OBSIDIAN_A);
 		}
@@ -430,9 +428,9 @@ void CGameControllerMineTee::VegetationTick(CTile *pTempTiles, const int *pTileI
 	if(IsDay)
 	{
 		const bool HasWaterNear = (GameServer()->Collision()->IsBlockNear(CBlockManager::WATER_A, ivec2(x, y), 3) ||
-			GameServer()->Collision()->IsBlockNear(CBlockManager::WATER_B, ivec2(x, y), 3) ||
-			GameServer()->Collision()->IsBlockNear(CBlockManager::WATER_C, ivec2(x, y), 3) ||
-			GameServer()->Collision()->IsBlockNear(CBlockManager::WATER_D, ivec2(x, y), 3));
+					   GameServer()->Collision()->IsBlockNear(CBlockManager::WATER_B, ivec2(x, y), 3) ||
+					   GameServer()->Collision()->IsBlockNear(CBlockManager::WATER_C, ivec2(x, y), 3) ||
+					   GameServer()->Collision()->IsBlockNear(CBlockManager::WATER_D, ivec2(x, y), 3));
 
 		/** Growing **/
 		// Need Water
@@ -551,6 +549,8 @@ void CGameControllerMineTee::OnCharacterSpawn(class CCharacter *pChr)
 
 	if(!pChr->Core()->m_aWeapons[WEAPON_HAMMER].m_Got)
 		pChr->GiveWeapon(WEAPON_HAMMER);
+	// MineTee players dig before anything else, so the hammer starts in hand
+	pChr->SetActiveWeapon(WEAPON_HAMMER);
 
 	// MineTee also handed out a torch and set up the fast inventory, see phase A7.
 }
@@ -713,7 +713,7 @@ bool CGameControllerMineTee::CanSpawnBot(int Team, vec2 *pOutPos, int BotType)
 			{
 				const int TileLightIndex = (int)(P.y / 32) * pLightMap->m_Width + (int)(P.x / 32);
 				const bool LightOk = (BotType == BOT_ANIMAL) ? (pLights[TileLightIndex].m_Index == 0) :
-																	 (pLights[TileLightIndex].m_Index == 202);
+									       (pLights[TileLightIndex].m_Index == 202);
 				if(!LightOk)
 				{
 					Eval.m_Got = false;
@@ -990,10 +990,17 @@ void CGameControllerMineTee::UpdateLayerLights(vec2 Pos)
 	GameServer()->Collision()->UpdateLayerLights(StartX * 32.0f, StartY * 32.0f, EndX * 32.0f, EndY * 32.0f, LightLevel);
 }
 
-void CGameControllerMineTee::SetActiveBlock(int Slot, unsigned char BlockId)
+bool CGameControllerMineTee::SetHotbarItem(int ClientID, int Slot, int BlockId, unsigned char Amount)
 {
-	if(Slot >= 0 && Slot < NUM_ACTIVE_BLOCKS)
-		m_aActiveBlocks[Slot] = {BlockId, 1};
+	if(Slot < 0 || Slot >= NUM_ACTIVE_BLOCKS || ClientID < 0 || ClientID >= MAX_CLIENTS)
+		return false;
+	CPlayer *pPlayer = GameServer()->m_apPlayers[ClientID];
+	if(!pPlayer)
+		return false;
+
+	pPlayer->m_aInventory[Slot] = {static_cast<unsigned char>(NUM_WEAPONS + BlockId), Amount};
+	SyncInventoryCells();
+	return true;
 }
 
 void CGameControllerMineTee::ClientIdentity(class CGameContext *pGameServer, int ClientID, char *pIdent, int Size)
@@ -1114,49 +1121,62 @@ void CGameControllerMineTee::OnClientPutBlock(int ClientID, ivec2 TilePos, int A
 	if(!pChr || !pChr->IsAlive())
 		return;
 
-	if(ActiveBlock < 1 || ActiveBlock > NUM_ACTIVE_BLOCKS)
-		return;
-
 	// one placement per tick per client, the flag is held across ticks while firing
 	if(m_aLastPutTick[ClientID] == Server()->Tick())
 		return;
 	m_aLastPutTick[ClientID] = Server()->Tick();
 
-	const CCellData ActiveItem = m_aActiveBlocks[ActiveBlock - 1];
-	const CBlockManager::CBlockInfo *pBlockInfo = GameServer()->BlockManager()->GetBlockInfo(ActiveItem.m_ItemId);
+	// MineTee placed out of and consumed from its fast-bar cells; here the two
+	// fast-bar slots are the first two inventory cells, so /give fills them and
+	// SyncInventoryCells pushes the shrinking stacks back to the client HUD
+	if(ActiveBlock < 1 || ActiveBlock > NUM_ACTIVE_BLOCKS)
+		return;
+	CPlayer *pPlayer = GameServer()->m_apPlayers[ClientID];
+	if(!pPlayer)
+		return;
+	const CCellData ActiveItem = pPlayer->m_aInventory[ActiveBlock - 1];
+	if(ActiveItem.m_ItemId < NUM_WEAPONS)
+		return; // an empty cell or a weapon places nothing
+	const CBlockManager::CBlockInfo *pBlockInfo = GameServer()->BlockManager()->GetBlockInfo(ActiveItem.m_ItemId - NUM_WEAPONS);
 	if(!pBlockInfo || pBlockInfo->m_OnPut == -1)
 		return;
 
-	// MineTee's placement ray: a short probe from the character, then along the aim.
-	// Refusals stay silent to the player, MineTee 0.7 was too, but sv_debug 1 shows
-	// them on the server console so an operator can tell why a click did nothing.
+	// MineTee's placement ray is replayed by the client (probe from the character,
+	// walk the aim, back off the first solid hit) which then sends the tile it
+	// means. The server deliberately does not re-raycast from InputTarget(): when
+	// this message is processed, ddnet's predicted inputs may have left the
+	// character with a stale or zeroed aim offset. Refusals stay silent to the
+	// player, MineTee 0.7 was too, but sv_debug 1 shows them so an operator can
+	// tell why a click did nothing.
 	const bool Debug = g_Config.m_Debug != 0;
-	const vec2 Direction = normalize(vec2(pChr->InputTarget().x, pChr->InputTarget().y));
-	vec2 ColTilePos = pChr->m_Pos + Direction * 38.0f + Direction * 512.0f;
-	if(!GameServer()->Collision()->IntersectLine(pChr->m_Pos + Direction * 38.0f, ColTilePos, &ColTilePos, nullptr))
+	const ivec2 TargetPos = TilePos;
+	const int Width = GameServer()->Collision()->GetWidth();
+	const int Height = GameServer()->Collision()->GetHeight();
+	if(TargetPos.x < 0 || TargetPos.y < 0 || TargetPos.x >= Width || TargetPos.y >= Height)
 	{
 		if(Debug)
-			dbg_msg("minetee", "put refused, aim (%.0f,%.0f) hit nothing from (%.0f,%.0f)", pChr->InputTarget().x,
-				pChr->InputTarget().y, pChr->m_Pos.x, pChr->m_Pos.y);
+			dbg_msg("minetee", "put refused, (%d,%d) is outside the map", TargetPos.x, TargetPos.y);
 		return;
 	}
 
-	const vec2 FinishPos = ColTilePos - Direction * 8.0f;
-	if(GameServer()->Collision()->CheckPoint(FinishPos))
+	const vec2 Center(TargetPos.x * 32.0f + 16.0f, TargetPos.y * 32.0f + 16.0f);
+	if(GameServer()->Collision()->CheckPoint(Center))
 	{
 		if(Debug)
-			dbg_msg("minetee", "put refused, aim hit a solid tile at (%.0f,%.0f)", ColTilePos.x, ColTilePos.y);
+			dbg_msg("minetee", "put refused, (%d,%d) is solid", TargetPos.x, TargetPos.y);
 		return;
 	}
 
-	const ivec2 TargetPos((int)FinishPos.x / 32, (int)FinishPos.y / 32);
-	if(TargetPos.x != TilePos.x || TargetPos.y != TilePos.y)
+	// the reach limits the client's ray enforces, widened by about one tile for
+	// the difference between its back-off point and the tile center; the original
+	// MineTee trusted the client's aim vector just as much, so no line-of-sight
+	// test here — the checks above already keep placements on the map, out of
+	// walls and within reach
+	const float Dist = distance(pChr->m_Pos, Center);
+	if(Dist < 24.0f || Dist > 560.0f)
 	{
-		// the aim moved between the client's click and the server's tick, the
-		// placement tile the client meant is not the tile this ray points at
 		if(Debug)
-			dbg_msg("minetee", "put refused, aim points at (%d,%d), client wanted (%d,%d)", TargetPos.x, TargetPos.y,
-				TilePos.x, TilePos.y);
+			dbg_msg("minetee", "put refused, (%d,%d) is out of reach", TargetPos.x, TargetPos.y);
 		return;
 	}
 
@@ -1174,14 +1194,6 @@ void CGameControllerMineTee::OnClientPutBlock(int ClientID, ivec2 TilePos, int A
 		}
 	}
 
-	// MineTee required at least a minimum reach before accepting the block
-	if(distance(pChr->m_Pos, FinishPos) < 42.0f)
-	{
-		if(Debug)
-			dbg_msg("minetee", "put refused, (%d,%d) is out of reach", TargetPos.x, TargetPos.y);
-		return;
-	}
-
 	if(!CheckBlockPosition(TargetPos))
 	{
 		if(Debug)
@@ -1190,8 +1202,19 @@ void CGameControllerMineTee::OnClientPutBlock(int ClientID, ivec2 TilePos, int A
 	}
 
 	ModifTile(TargetPos, pBlockInfo->m_OnPut, pBlockInfo->m_Health);
+	if(Debug)
+		dbg_msg("minetee", "put ok, (%d,%d) block id=%d", TargetPos.x, TargetPos.y, ActiveItem.m_ItemId - NUM_WEAPONS);
 	OnPlayerPutBlock(ClientID, TargetPos, pBlockInfo->m_OnPut);
 	GameServer()->CreateSound(vec2(TargetPos.x * 32.0f, TargetPos.y * 32.0f), SOUND_HAMMER_HIT);
+
+	// the original fast bar paid one item for every placement
+	CCellData &Src = pPlayer->m_aInventory[ActiveBlock - 1];
+	if(--Src.m_Amount <= 0)
+	{
+		Src.m_ItemId = 0;
+		Src.m_Amount = 0;
+	}
+	SyncInventoryCells();
 }
 
 void CGameControllerMineTee::OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID)
@@ -1554,7 +1577,8 @@ void CGameControllerMineTee::SendCellsData(int ClientID, int CellsType)
 		}
 	}
 
-	GameServer()->SendMtCells(ClientID, CellsType, NumItems, aItemIds, aAmounts);
+	// Open=1 only for a real window view; an empty view tells the client to close
+	GameServer()->SendMtCells(ClientID, CellsType, CellsType != CELLS_MT_NONE ? 1 : 0, NumItems, aItemIds, aAmounts);
 }
 
 void CGameControllerMineTee::OnClientOpenInventory(int ClientID)
@@ -1572,7 +1596,7 @@ void CGameControllerMineTee::OnClientOpenInventory(int ClientID)
 	if(pChr->m_ActiveBlockId == CCharacter::MT_VIEW_INVENTORY)
 	{
 		pChr->m_ActiveBlockId = CCharacter::MT_VIEW_CLOSED;
-		GameServer()->SendMtCells(ClientID, CELLS_MT_NONE, 0, nullptr, nullptr);
+		GameServer()->SendMtCells(ClientID, CELLS_MT_NONE, 0, 0, nullptr, nullptr);
 		return;
 	}
 
@@ -1580,7 +1604,7 @@ void CGameControllerMineTee::OnClientOpenInventory(int ClientID)
 	SendCellsData(ClientID, CELLS_MT_INVENTORY);
 }
 
-void CGameControllerMineTee::OnClientActiveBlock(int ClientID)
+void CGameControllerMineTee::OnClientActiveBlock(int ClientID, ivec2 TilePos)
 {
 	CCharacter *pChr = GameServer()->GetPlayerChar(ClientID);
 	if(!pChr || !pChr->IsAlive())
@@ -1591,28 +1615,33 @@ void CGameControllerMineTee::OnClientActiveBlock(int ClientID)
 		return;
 	m_aLastUseTick[ClientID] = Server()->Tick();
 
-	// MineTee used the tile under its block cursor; this port reuses the
-	// placement ray and takes the solid tile it hits
-	const vec2 Direction = normalize(vec2(pChr->InputTarget().x, pChr->InputTarget().y));
-	vec2 ColTilePos = pChr->m_Pos + Direction * 38.0f + Direction * 512.0f;
-	if(!GameServer()->Collision()->IntersectLine(pChr->m_Pos + Direction * 38.0f, ColTilePos, &ColTilePos, nullptr))
-		ColTilePos = pChr->m_Pos + Direction * 38.0f;
-
-	const ivec2 TargetPos((int)ColTilePos.x / 32, (int)ColTilePos.y / 32);
-	const int TileId = TargetPos.y * GameServer()->Collision()->GetWidth() + TargetPos.x;
-	if(TileId < 0)
+	// MineTee used the tile under its block cursor; this port has the client
+	// raycast like the placement ray and send the solid tile it hit (-1 = the
+	// ray hit nothing). The server trusts it for the same reason OnClientPutBlock
+	// does: a re-raycast from InputTarget() would read the possibly stale aim the
+	// predicted inputs leave behind
+	if(TilePos.x < 0 || TilePos.y < 0)
+		return;
+	const int Width = GameServer()->Collision()->GetWidth();
+	const int Height = GameServer()->Collision()->GetHeight();
+	if(TilePos.x >= Width || TilePos.y >= Height)
+		return;
+	const ivec2 TargetPos = TilePos;
+	const int TileId = TargetPos.y * Width + TargetPos.x;
+	const vec2 Center(TargetPos.x * 32.0f + 16.0f, TargetPos.y * 32.0f + 16.0f);
+	// one tile of slack over the client's 512 px ray, as in OnClientPutBlock
+	if(distance(pChr->m_Pos, Center) > 560.0f)
 		return;
 
 	// using the block whose window is already open closes the window again
 	if(pChr->m_ActiveBlockId == TileId)
 	{
 		pChr->m_ActiveBlockId = CCharacter::MT_VIEW_CLOSED;
-		GameServer()->SendMtCells(ClientID, CELLS_MT_NONE, 0, nullptr, nullptr);
+		GameServer()->SendMtCells(ClientID, CELLS_MT_NONE, 0, 0, nullptr, nullptr);
 		return;
 	}
 
-	const CTile *pTile = GameServer()->Collision()->MineTeeTileAt(
-		vec2(TargetPos.x * 32.0f + 16.0f, TargetPos.y * 32.0f + 16.0f));
+	const CTile *pTile = GameServer()->Collision()->MineTeeTileAt(Center);
 	if(!pTile)
 		return;
 
@@ -1691,7 +1720,7 @@ void CGameControllerMineTee::CheckCraft(int ClientID)
 					pPlayer->m_aCraftRecipe[i].m_Amount = Craft.second;
 				}
 				else if(NUM_WEAPONS + Craft.first == pPlayer->m_aCraft[i].m_ItemId &&
-						Craft.second <= pPlayer->m_aCraft[i].m_Amount)
+					Craft.second <= pPlayer->m_aCraft[i].m_Amount)
 				{
 					pPlayer->m_aCraftRecipe[i].m_ItemId = (unsigned char)(NUM_WEAPONS + Craft.first);
 					pPlayer->m_aCraftRecipe[i].m_Amount = Craft.second;
@@ -1999,5 +2028,5 @@ void CGameControllerMineTee::OnClientCellsRelease(int ClientID)
 		pChr->m_ActiveBlockId = CCharacter::MT_VIEW_CLOSED;
 
 	// the character closed the window on its own (walked away), tell the client
-	GameServer()->SendMtCells(ClientID, CELLS_MT_NONE, 0, nullptr, nullptr);
+	GameServer()->SendMtCells(ClientID, CELLS_MT_NONE, 0, 0, nullptr, nullptr);
 }
