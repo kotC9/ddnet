@@ -123,6 +123,10 @@ public:
 	// weapon, Weapon one of the WEAPON_* values. Returns true when the shot was
 	// consumed by a block, so the caller should skip its own tile side effects.
 	virtual bool TakeBlockDamage(vec2 WorldPos, int ClientID, int Weapon, int Damage);
+	// MineTee: a tool swing spends one item from its inventory stack (original
+	// FireWeapon consumes the hammer stack). Returns false when no stack was
+	// left, so the swing must not happen.
+	virtual bool ConsumeSwingStack(int ClientID, int CellItemId);
 	// MineTee: the client asked to place a block from its hotbar slot into the world
 	virtual void OnClientPutBlock(int ClientID, ivec2 TilePos, int ActiveBlock);
 	// MineTee: a player placed a block tile, used for chest / sign / bed bookkeeping

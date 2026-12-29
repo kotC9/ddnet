@@ -552,7 +552,15 @@ void CGameControllerMineTee::OnCharacterSpawn(class CCharacter *pChr)
 	// MineTee players dig before anything else, so the hammer starts in hand
 	pChr->SetActiveWeapon(WEAPON_HAMMER);
 
-	// MineTee also handed out a torch and set up the fast inventory, see phase A7.
+	// MineTee handed out the pickaxe as a 255 stack and a torch (original
+	// OnCharacterSpawn:551-559); the port numbers weapon cell items like the
+	// original protocol (WEAPON_HAMMER == 1), so cell 0 stays visible on the
+	// hotbar where id 0 would mean an empty cell
+	CPlayer *pPlayer = pChr->GetPlayer();
+	if(pPlayer->m_aInventory[0].m_ItemId == 0)
+		pPlayer->m_aInventory[0] = {(unsigned char)(WEAPON_HAMMER + 1), 255};
+	if(pPlayer->m_aInventory[1].m_ItemId == 0)
+		pPlayer->m_aInventory[1] = {(unsigned char)(NUM_WEAPONS + CBlockManager::TORCH), 1};
 }
 
 int CGameControllerMineTee::OnCharacterDeath(class CCharacter *pVictim, class CPlayer *pKiller, int Weapon)
@@ -1003,6 +1011,25 @@ bool CGameControllerMineTee::SetHotbarItem(int ClientID, int Slot, int BlockId, 
 	return true;
 }
 
+bool CGameControllerMineTee::ConsumeSwingStack(int ClientID, int CellItemId)
+{
+	if(ClientID < 0 || ClientID >= MAX_CLIENTS || !GameServer()->m_apPlayers[ClientID])
+		return true;
+	CPlayer *pPlayer = GameServer()->m_apPlayers[ClientID];
+	// the tool can be moved to any inventory cell by the window, search them all
+	for(auto &Cell : pPlayer->m_aInventory)
+	{
+		if(Cell.m_ItemId == (unsigned char)CellItemId && Cell.m_Amount > 0)
+		{
+			Cell.m_Amount--;
+			if(Cell.m_Amount == 0)
+				Cell.m_ItemId = 0;
+			return true;
+		}
+	}
+	return false; // original removes the empty stack, the swing goes nowhere
+}
+
 void CGameControllerMineTee::ClientIdentity(class CGameContext *pGameServer, int ClientID, char *pIdent, int Size)
 {
 	pIdent[0] = '\0';
@@ -1135,7 +1162,7 @@ void CGameControllerMineTee::OnClientPutBlock(int ClientID, ivec2 TilePos, int A
 	if(!pPlayer)
 		return;
 	const CCellData ActiveItem = pPlayer->m_aInventory[ActiveBlock - 1];
-	if(ActiveItem.m_ItemId < NUM_WEAPONS)
+	if(ActiveItem.m_ItemId == 0 || ActiveItem.m_ItemId <= NUM_WEAPONS)
 		return; // an empty cell or a weapon places nothing
 	const CBlockManager::CBlockInfo *pBlockInfo = GameServer()->BlockManager()->GetBlockInfo(ActiveItem.m_ItemId - NUM_WEAPONS);
 	if(!pBlockInfo || pBlockInfo->m_OnPut == -1)

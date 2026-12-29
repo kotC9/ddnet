@@ -137,6 +137,8 @@ public:
 	// Hotbar slot (0-based) holding the block id used for Cl_MtInput placement.
 	// The fast bar is backed by the first NUM_ACTIVE_BLOCKS inventory cells.
 	bool SetHotbarItem(int ClientID, int Slot, int BlockId, unsigned char Amount);
+	// MineTee: spend one item of a tool stack (hammer cell id == weapon + 1)
+	bool ConsumeSwingStack(int ClientID, int CellItemId) override;
 
 	// Push every client's 27-cell inventory as the Sv_MtCells inventory view,
 	// the feed for the DDNet client's HUD hotbar; only sends on change.

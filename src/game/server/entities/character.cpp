@@ -446,10 +446,20 @@ void CCharacter::FireWeapon()
 
 		Antibot()->OnHammerFire(m_pPlayer->GetCID());
 
+		// MineTee: every swing spends one pickaxe item from the inventory, the
+		// original FireWeapon removes the stack when it runs out (:556-561)
+		if(!GameServer()->GetController()->ConsumeSwingStack(m_pPlayer->GetCID(), WEAPON_HAMMER + 1))
+		{
+			m_ReloadTimer = Server()->TickSpeed() / 8;
+			break;
+		}
+
 		if(m_Core.m_HammerHitDisabled)
 			break;
 
-		// MineTee: a hammer hit in front of a solid tile damages the mt-break block there
+		// MineTee: the pickaxe swings like the original FireWeapon (:387-410):
+		// hitscan 80 px along the aim, probe 8 px into the solid tile, wood
+		// hammer blockdamage 1, 6 ticks (125ms) reload on a block hit
 		{
 			vec2 ColTilePos = ProjStartPos + Direction * 80.0f;
 			if(GameServer()->Collision()->IntersectLine(ProjStartPos, ColTilePos, &ColTilePos, nullptr))
@@ -457,7 +467,7 @@ void CCharacter::FireWeapon()
 				const vec2 BlockPos = ColTilePos + Direction * 8.0f;
 				const bool Solid = GameServer()->Collision()->CheckPoint(BlockPos);
 				const bool Dmg = Solid && GameServer()->GetController() &&
-						 GameServer()->GetController()->TakeBlockDamage(BlockPos, GetPlayer()->GetCID(), WEAPON_HAMMER, 4);
+						 GameServer()->GetController()->TakeBlockDamage(BlockPos, GetPlayer()->GetCID(), WEAPON_HAMMER, 1);
 				if(Dmg)
 				{
 					m_ReloadTimer = Server()->TickSpeed() / 8;

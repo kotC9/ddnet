@@ -1739,12 +1739,14 @@ void CHud::RenderMineTeeHotbar()
 
 	// name of the shown cell above the outbox, MineTee printed the selected one
 	char aName[32] = "";
-	if(m_aMtHotbarItems[Selected] != 0)
+	if(m_aMtHotbarItems[Selected] > 0)
 	{
-		if(m_aMtHotbarItems[Selected] < NUM_WEAPONS)
+		// weapon cell items are numbered like the original protocol (id 0 is
+		// the empty cell), so the hammer is id 1 = WEAPON_HAMMER + 1
+		if(m_aMtHotbarItems[Selected] <= NUM_WEAPONS)
 		{
-			if(m_aMtHotbarItems[Selected] < (int)(sizeof(s_apWeaponNames) / sizeof(s_apWeaponNames[0])))
-				str_copy(aName, s_apWeaponNames[m_aMtHotbarItems[Selected]], sizeof(aName));
+			if(m_aMtHotbarItems[Selected] - 1 < (int)(sizeof(s_apWeaponNames) / sizeof(s_apWeaponNames[0])))
+				str_copy(aName, s_apWeaponNames[m_aMtHotbarItems[Selected] - 1], sizeof(aName));
 		}
 		else
 		{
@@ -1802,11 +1804,11 @@ void CHud::RenderMineTeeHotbar()
 		const float x = CellX0 + i * (CellSize + 3.0f);
 		const float y = CellY0 + (CellH - 16.0f) / 2.0f;
 		const float IconX = x + (CellSize - 16.0f) / 2.0f;
-		if(Item < NUM_WEAPONS)
+		if(Item > 0 && Item <= NUM_WEAPONS)
 		{
-			if(!m_pClient->m_GameSkin.m_aSpriteWeapons[Item].IsValid())
+			if(!m_pClient->m_GameSkin.m_aSpriteWeapons[Item - 1].IsValid())
 				continue;
-			Graphics()->TextureSet(m_pClient->m_GameSkin.m_aSpriteWeapons[Item]);
+			Graphics()->TextureSet(m_pClient->m_GameSkin.m_aSpriteWeapons[Item - 1]);
 			Graphics()->QuadsBegin();
 			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 			Graphics()->QuadsSetSubset(0.0f, 0.0f, 1.0f, 1.0f);

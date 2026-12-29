@@ -432,6 +432,12 @@ bool IGameController::TakeBlockDamage(vec2 WorldPos, int ClientID, int Weapon, i
 	return false;
 }
 
+bool IGameController::ConsumeSwingStack(int ClientID, int CellItemId)
+{
+	// gamemodes without MineTee stacks let every tool swing through
+	return true;
+}
+
 void IGameController::OnClientPutBlock(int ClientID, ivec2 TilePos, int ActiveBlock)
 {
 }
@@ -669,9 +675,10 @@ void IGameController::Snap(int SnappingClient)
 		GAMEINFOFLAG_ENTITIES_RACE |
 		GAMEINFOFLAG_RACE;
 	pGameInfoEx->m_Flags2 = GAMEINFOFLAG2_HUD_DDRACE;
-	// MineTee: the original MineTee HUD always shows health and armor
+	// MineTee: the original MineTee HUD is hearts + armor + weapon ammo only,
+	// no DDRace jump/capability state (the blue jump stars) next to it
 	if(!str_comp(g_Config.m_SvGametype, "minetee"))
-		pGameInfoEx->m_Flags2 |= GAMEINFOFLAG2_HUD_HEALTH_ARMOR;
+		pGameInfoEx->m_Flags2 = GAMEINFOFLAG2_HUD_HEALTH_ARMOR | GAMEINFOFLAG2_HUD_AMMO;
 	if(g_Config.m_SvNoWeakHook)
 		pGameInfoEx->m_Flags2 |= GAMEINFOFLAG2_NO_WEAK_HOOK;
 	pGameInfoEx->m_Version = GAMEINFO_CURVERSION;
