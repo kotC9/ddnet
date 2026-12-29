@@ -1180,13 +1180,17 @@ void CGameControllerMineTee::OnClientPutBlock(int ClientID, ivec2 TilePos, int A
 		return;
 	}
 
-	// refuse to entomb any alive player standing in the target tile
+	// refuse to entomb any alive player standing in the target tile; the
+	// original MineTee truncated both positions into whole tiles before the
+	// distance test (ivec2(pChar->m_Pos.x / 32, ...) < 2), so a tee standing
+	// with its feet two tiles off still takes the placement
 	for(int q = 0; q < MAX_CLIENTS; q++)
 	{
 		CCharacter *pOther = GameServer()->GetPlayerChar(q);
 		if(!pOther || !pOther->IsAlive())
 			continue;
-		if(distance(vec2((float)pOther->m_Pos.x / 32.0f, (float)pOther->m_Pos.y / 32.0f), vec2((float)TargetPos.x, (float)TargetPos.y)) < 2.0f)
+		if(distance(vec2((float)(int)(pOther->m_Pos.x / 32.0f), (float)(int)(pOther->m_Pos.y / 32.0f)),
+			   vec2((float)TargetPos.x, (float)TargetPos.y)) < 2.0f)
 		{
 			if(Debug)
 				dbg_msg("minetee", "put refused, a player stands too close to (%d,%d)", TargetPos.x, TargetPos.y);
@@ -1599,6 +1603,15 @@ void CGameControllerMineTee::OnClientOpenInventory(int ClientID)
 		GameServer()->SendMtCells(ClientID, CELLS_MT_NONE, 0, 0, nullptr, nullptr);
 		return;
 	}
+	else if(pChr->m_ActiveBlockId >= 0)
+	{
+		// MineTee's ESC closes any open window in one press, so from a chest
+		// or craft table view this key closes the block window instead of
+		// switching over to the inventory like OnClientActiveBlock's toggle
+		pChr->m_ActiveBlockId = CCharacter::MT_VIEW_CLOSED;
+		GameServer()->SendMtCells(ClientID, CELLS_MT_NONE, 0, 0, nullptr, nullptr);
+		return;
+	}
 
 	pChr->m_ActiveBlockId = CCharacter::MT_VIEW_INVENTORY;
 	SendCellsData(ClientID, CELLS_MT_INVENTORY);
@@ -1674,7 +1687,9 @@ void CGameControllerMineTee::OnClientActiveBlock(int ClientID, ivec2 TilePos)
 
 	int CellsType = CELLS_MT_NONE;
 	if(!CellTypeOfTile(TileId, &CellsType))
+	{
 		return;
+	}
 
 	pChr->m_ActiveBlockId = TileId;
 	SendCellsData(ClientID, CellsType);
@@ -1928,7 +1943,14 @@ void CGameControllerMineTee::OnClientMoveCell(int ClientID, int From, int To, in
 
 		CMineteeItem *pItem = new CMineteeItem(&GameServer()->m_World, CMineteeItem::MTITEM_DROPITEM, ItemId, Amount);
 		pItem->m_Pos = pChr->m_Pos;
+		pItem->m_Pos.y -= 18.0f;
+		// MineTee throws the stack to the side so it does not land on the thrower
+		pItem->m_Vel = vec2(((rand() % 2 == 0) ? 1.0f : -1.0f) * (rand() % 10), -5.0f);
 		pItem->m_Owner = ClientID;
+		// the inventory mirror the client keeps under the chest/craft windows
+		// only refreshes through the data-only feed, SendCellsData below
+		// repeats the open block view
+		SyncInventoryCells();
 		SendCellsData(ClientID, CELLS_MT_NONE);
 		return;
 	}
@@ -1993,6 +2015,9 @@ void CGameControllerMineTee::OnClientMoveCell(int ClientID, int From, int To, in
 	if(IsFromCraftZone || IsToCraftZone || IsFromCraftRes)
 		CheckCraft(ClientID);
 
+	// refresh both halves of the client's window mirror: the data-only feed
+	// for the inventory rows, SendCellsData for the open chest/craft view
+	SyncInventoryCells();
 	SendCellsData(ClientID, CELLS_MT_NONE);
 }
 
@@ -2012,9 +2037,14 @@ void CGameControllerMineTee::OnClientDropItem(int ClientID, int Slot)
 	CMineteeItem *pItem = new CMineteeItem(&GameServer()->m_World, CMineteeItem::MTITEM_DROPITEM, Cell.m_ItemId,
 		Cell.m_Amount);
 	pItem->m_Pos = pChr->m_Pos;
+	pItem->m_Pos.y -= 18.0f;
+	// MineTee throws the stack to the side so it does not land on the thrower
+	pItem->m_Vel = vec2(((rand() % 2 == 0) ? 1.0f : -1.0f) * (rand() % 10), -5.0f);
 	pItem->m_Owner = ClientID;
 	Cell.m_ItemId = 0;
 	Cell.m_Amount = 0;
+	// same mirror refresh as in OnClientMoveCell, the feed carries the change
+	SyncInventoryCells();
 	SendCellsData(ClientID, CELLS_MT_NONE);
 }
 

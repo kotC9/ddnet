@@ -3,26 +3,41 @@
 #ifndef GAME_CLIENT_COMPONENTS_MINETEE_H
 #define GAME_CLIENT_COMPONENTS_MINETEE_H
 
+#include <base/vmath.h>
 #include <game/client/component.h>
+#include <game/client/ui.h>
 #include <game/server/cell_data.h>
 
-// MineTee port of the fast-bar side of the client: right-click block placement,
-// the active_block (use) and open_inventory keys, and from phase B7 the modal
-// cells window. The HUD hotbar itself lives in CHud, fed by the same Sv_MtCells.
+// MineTee port of the client side of the block game: right-click block
+// placement, the active_block (use) and open_inventory keys, and the modal
+// cells window (inventory / chest / craft table) ported from MineTee's
+// CModalCell. The HUD hotbar itself lives in CHud, fed by the same Sv_MtCells.
 class CMinetee : public CComponent
 {
-	// Mirror of the 9 hotbar cells (first inventory row) from Sv_MtCells, the
-	// placement path picks the first cell holding a block.
-	unsigned char m_aHotbarItems[NUM_MT_CELLS_HOTBAR];
-	unsigned char m_aHotbarAmounts[NUM_MT_CELLS_HOTBAR];
-	bool m_HotbarValid;
+	// Mirror of the whole server cell grid by global index (inventory, then
+	// chest, then craft), so the window can show and drag zones that the open
+	// view alone does not carry, e.g. the inventory rows under a chest. The
+	// m_Open=0 inventory feeds keep the inventory rows fresh while a chest or
+	// craft table window is open.
+	unsigned char m_aCellItems[MT_CELLS_TOTAL];
+	unsigned char m_aCellAmounts[MT_CELLS_TOTAL];
+	// The inventory mirror has been fed at least once, placement checks it
+	bool m_CellsValid;
 
 	// Open cells window as the server last told us, CELLS_MT_NONE when closed.
-	// Phase B7 draws and interacts with it, phase B6 only tracks and guards it.
 	int m_WindowType;
-	int m_WindowNumItems;
-	unsigned char m_aWindowItems[MT_CELLS_TOTAL];
-	unsigned char m_aWindowAmounts[MT_CELLS_TOTAL];
+
+	// Modal window state ported from MineTee's CModalCell. The cursor is
+	// screen centered like CEmoticon's, because DDNet locks it to the tee at
+	// the middle of the screen while in game.
+	vec2 m_SelectorMouse;
+	// Click latch: set when a window mouse press arrives, cleared once the
+	// window render pass has looked at it, fast clicks are not lost
+	bool m_MousePressed;
+	int m_MousePressedKey;
+	// Global grid index of the stack held by the cursor, -1 when none
+	int m_SelectedCell;
+	int m_SelectedQty;
 
 	static void ConActiveBlock(IConsole::IResult *pResult, void *pUserData);
 	static void ConOpenInventory(IConsole::IResult *pResult, void *pUserData);
@@ -34,6 +49,19 @@ class CMinetee : public CComponent
 	void UseBlock();
 	void ToggleInventory();
 	void SendInput(int PutBlock, int WantedX, int WantedY, int UseBlock, int OpenInventory, int ActiveBlock);
+	// Cell drag-and-drop, Cl_MtMoveCell; To == -1 throws to the ground
+	void SendMoveCell(int From, int To, int Qty);
+	void DoMoveCell(int From, int To, int Qty);
+	void CloseWindow();
+
+	// Window drawing. Mouse is the absolute cursor position on the UI screen,
+	// one cell = 40 UI units, like MineTee's 30 px cells on its 800x600 screen.
+	void RenderBackground(const CUIRect &Screen, CUIRect *pBody, CUIRect *pPanel);
+	void RenderCellZone(const CUIRect &Zone, int BaseIndex, int NumRows, int NumCols, const vec2 &Mouse);
+	void RenderCellButton(CUIRect Button, int Index, const vec2 &Mouse);
+	void DrawCellIcon(float X, float Y, float Size, int ItemID);
+	void DrawCellAmount(float X, float Y, int Index);
+	void DrawToolTipItemName(int ItemID, const vec2 &Mouse);
 
 public:
 	CMinetee();
@@ -42,6 +70,8 @@ public:
 	virtual void OnConsoleInit() override;
 	virtual void OnReset() override;
 	virtual void OnMessage(int MsgType, void *pRawMsg) override;
+	virtual void OnRender() override;
+	virtual bool OnCursorMove(float x, float y, IInput::ECursorType CursorType) override;
 	virtual bool OnInput(const IInput::CEvent &Event) override;
 };
 
