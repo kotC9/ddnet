@@ -100,6 +100,7 @@ public:
 		int aCellIdx[NUM_MT_CELLS_CRAFT - 1], int aCellAmt[NUM_MT_CELLS_CRAFT - 1]);
 	bool CraftRecipeFromInventory(int ClientID, int BlockId);
 	bool OnPlayerChat(int ClientID, int Team, const char *pText) override;
+	bool OnEntity(int Index, int x, int y, int Layer, int Flags, bool Initial, int Number) override;
 	void SaveData() override;
 	void LoadData() override;
 
@@ -211,6 +212,11 @@ private:
 	void WearTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
 
 	vec2 m_MapSpawn;
+
+	// MineTee: dune boss spawn point from the generated game layer (phase B8)
+	vec2 m_BossSpawnPos;
+	// the boss stays dead until the next map load, like the original
+	bool m_BossEverSpawned;
 
 	// Per-tile remaining health of mt-break blocks, indexed like the tile layer
 	// (y * width + x), zero for empty or undamaged tiles.

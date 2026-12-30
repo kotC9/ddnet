@@ -2527,6 +2527,8 @@ if(SERVER)
   set_src(GAME_SERVER GLOB_RECURSE src/game/server
     entities/animal.cpp
     entities/animal.h
+    entities/bossdune.cpp
+    entities/bossdune.h
     cell_data.h
     ddracechat.cpp
     ddracecommands.cpp

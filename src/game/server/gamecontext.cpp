@@ -435,7 +435,41 @@ void CGameContext::UpdateBotInfo(int ClientID)
 		pPlayer->m_TeeInfos.m_ColorBody = 0;
 		pPlayer->m_TeeInfos.m_ColorFeet = 0;
 	}
-	// monster / pet / boss skins arrive with the later MineTee phases
+	else if(pPlayer->GetBotType() == BOT_BOSS && pPlayer->GetBotSubType() == BOT_BOSS_DUNE)
+		str_copy(pPlayer->m_TeeInfos.m_aSkinName, "x_boss_dune", sizeof(pPlayer->m_TeeInfos.m_aSkinName));
+	// monster / pet skins arrive with the later MineTee phases
+}
+
+// MineTee SpawnBoss(gamecontext.cpp:1870-1903): the original kept dedicated
+// bot slots; the port reuses a free animal slot (they are only 12 in DDNet's
+// 64 client range), evicting its animal if all are busy. The CPlayer tick
+// deletes the dead character and respawns it as CBossDune via TryRespawn.
+void CGameContext::SpawnBoss(vec2 Pos, int BossSubType)
+{
+	int Slot = -1;
+	for(int i = maximum(0, minimum(g_Config.m_SvMaxClients, MAX_CLIENTS - NUM_BOTS_ANIMAL)); i < MAX_CLIENTS; i++)
+	{
+		CPlayer *pPlayer = m_apPlayers[i];
+		if(!pPlayer || !pPlayer->IsBot() || pPlayer->GetBotType() != BOT_ANIMAL)
+			continue;
+		if(!pPlayer->GetCharacter())
+		{
+			Slot = i;
+			break;
+		}
+		if(Slot == -1)
+			Slot = i;
+	}
+	if(Slot == -1)
+		return;
+
+	CPlayer *pPlayer = m_apPlayers[Slot];
+	if(pPlayer->GetCharacter())
+		pPlayer->GetCharacter()->Die(pPlayer->GetCID(), WEAPON_GAME, false);
+	pPlayer->SetBotType(BOT_BOSS);
+	pPlayer->SetBotSubType(BossSubType);
+	Server()->SetClientName(Slot, BossSubType == BOT_BOSS_DUNE ? "DUNE BOSS" : "");
+	UpdateBotInfo(Slot);
 }
 
 // MineTee

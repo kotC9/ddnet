@@ -250,6 +250,8 @@ public:
 	void InitBots();
 	void CreateBot(int ClientID, int BotType);
 	void UpdateBotInfo(int ClientID);
+	// MineTee: wake the dune boss at a map-generated spawn point, phase B8
+	void SpawnBoss(vec2 Pos, int BossSubType);
 
 	bool SnapLaserObject(const CSnapContext &Context, int SnapID, const vec2 &To, const vec2 &From, int StartTick, int Owner = -1, int LaserType = -1, int Subtype = -1, int SwitchNumber = -1);
 	bool SnapPickup(const CSnapContext &Context, int SnapID, const vec2 &Pos, int Type, int SubType, int SwitchNumber);

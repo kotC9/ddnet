@@ -2,6 +2,7 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "player.h"
 #include "entities/animal.h"
+#include "entities/bossdune.h"
 #include "entities/character.h"
 #include "gamecontext.h"
 #include "gamecontroller.h"
@@ -702,6 +703,11 @@ void CPlayer::TryRespawn()
 {
 	vec2 SpawnPos;
 
+	// MineTee: the bot conversion path can call this while the old character
+	// is still alive, never orphan it
+	if(m_pCharacter)
+		return;
+
 	// MineTee: a placed bed acts as the respawn point ("home")
 	bool GotSpawn = false;
 	if(m_SpawnPos.x != 0.0f || m_SpawnPos.y != 0.0f)
@@ -728,6 +734,8 @@ void CPlayer::TryRespawn()
 	m_Spawning = false;
 	if(m_BotType == BOT_ANIMAL)
 		m_pCharacter = new(m_ClientID) CAnimal(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
+	else if(m_BotType == BOT_BOSS)
+		m_pCharacter = new(m_ClientID) CBossDune(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
 	else
 		m_pCharacter = new(m_ClientID) CCharacter(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
 	m_ViewPos = SpawnPos;

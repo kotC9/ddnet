@@ -65,13 +65,17 @@ public:
 	void FireWeapon();
 
 	void Die(int Killer, int Weapon, bool SendKillMsg = true);
-	bool TakeDamage(vec2 Force, int Dmg, int From, int Weapon);
+	// MineTee: virtual so bot subclasses (dune boss) can intercept incoming
+	// damage, the original overrode it the same way
+	virtual bool TakeDamage(vec2 Force, int Dmg, int From, int Weapon);
 	// MineTee: world hazards (lava, drowning) must subtract health on the
 	// server: ddnet's TakeDamage is client-predicted and never touches the
 	// server-side health, the original MineTee was server-authoritative
 	void MineTeeFluidDamage(int Dmg);
 
-	bool Spawn(class CPlayer *pPlayer, vec2 Pos);
+	// MineTee: virtual so bot subclasses (dune boss) can add their spawn kit,
+	// the original initialized bosses right after spawning them
+	virtual bool Spawn(class CPlayer *pPlayer, vec2 Pos);
 	bool Remove();
 
 	bool IncreaseHealth(int Amount);

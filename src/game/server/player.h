@@ -83,6 +83,9 @@ public:
 	void SetBot(int BotType);
 	int GetBotType() const { return m_BotType; }
 	int GetBotSubType() const { return m_BotSubType; }
+	// MineTee: promote an existing bot slot (e.g. the dune boss reuses one)
+	void SetBotType(int BotType) { m_BotType = BotType; }
+	void SetBotSubType(int BotSubType) { m_BotSubType = BotSubType; }
 	bool SetTimerType(int TimerType);
 
 	void Tick();

@@ -9,6 +9,7 @@
 #include <game/server/entities/character.h>
 #include <game/server/entities/minetee_item.h>
 #include <game/server/gamecontext.h>
+#include <game/server/mapgen.h>
 #include <game/server/player.h>
 
 #include <algorithm>
@@ -31,6 +32,8 @@ CGameControllerMineTee::CGameControllerMineTee(class CGameContext *pGameServer) 
 	m_BlockDamageDepth = 0;
 	m_BlockDamageQueued = false;
 	m_BlockDamageClientID = m_BlockDamageWeapon = m_BlockDamageAmount = 0;
+	m_BossSpawnPos = vec2(0.0f, 0.0f);
+	m_BossEverSpawned = false;
 	mem_zero(m_aLastPutTick, sizeof(m_aLastPutTick));
 	mem_zero(m_aLastUseTick, sizeof(m_aLastUseTick));
 }
@@ -547,6 +550,13 @@ void CGameControllerMineTee::OnCharacterSpawn(class CCharacter *pChr)
 
 	pChr->IncreaseHealth(10);
 
+	// MineTee 0.7 is a deathmatch world: weapons always hurt tees, unlike
+	// ddnet's race-server default of disabled gun/grenade/laser hits
+	pChr->Core()->m_HammerHitDisabled = false;
+	pChr->Core()->m_ShotgunHitDisabled = false;
+	pChr->Core()->m_GrenadeHitDisabled = false;
+	pChr->Core()->m_LaserHitDisabled = false;
+
 	if(!pChr->Core()->m_aWeapons[WEAPON_HAMMER].m_Got)
 		pChr->GiveWeapon(WEAPON_HAMMER);
 	// MineTee players dig before anything else, so the hammer starts in hand
@@ -597,6 +607,15 @@ int CGameControllerMineTee::OnCharacterDeath(class CCharacter *pVictim, class CP
 		return 0;
 	}
 
+	// MineTee B8: the dune boss death ends the fight, no respawn before the
+	// next map load; the original posts no chat line, the client kill feed
+	// (victim=BOSS, killer=attacker) is the death announcement
+	if(pVictimPlayer->IsBot() && pVictimPlayer->GetBotType() == BOT_BOSS)
+	{
+		m_BossEverSpawned = true;
+		return IGameController::OnCharacterDeath(pVictim, pKiller, Weapon);
+	}
+
 	// MineTee dropped the fast inventory as pickups here, see phase A7.
 	return IGameController::OnCharacterDeath(pVictim, pKiller, Weapon);
 }
@@ -636,8 +655,19 @@ bool CGameControllerMineTee::CanSpawnBot(int Team, vec2 *pOutPos, int BotType)
 	if(Team == TEAM_SPECTATORS)
 		return false;
 
+	// MineTee B8: the dune boss always wakes at its generated spawn point and
+	// stays dead once killed (until the next map load); m_BossSpawnPos is set
+	// before the conversion, the bed-spawn branch in TryRespawn never runs for bots
+	if(BotType == BOT_BOSS)
+	{
+		if(m_BossEverSpawned || (m_BossSpawnPos.x == 0.0f && m_BossSpawnPos.y == 0.0f))
+			return false;
+		*pOutPos = m_BossSpawnPos;
+		return true;
+	}
+
 	// only animals exist so far; with no MineTee world fall back to player spawns
-	if(BotType != BOT_ANIMAL || !g_Config.m_SvAnimals || !GameServer()->Layers()->MineTeeLayer())
+	if(!g_Config.m_SvAnimals || !GameServer()->Layers()->MineTeeLayer())
 		return CanSpawn(Team, pOutPos, -1);
 
 	bool IsDay = false;
@@ -1016,6 +1046,9 @@ bool CGameControllerMineTee::ConsumeSwingStack(int ClientID, int CellItemId)
 	if(ClientID < 0 || ClientID >= MAX_CLIENTS || !GameServer()->m_apPlayers[ClientID])
 		return true;
 	CPlayer *pPlayer = GameServer()->m_apPlayers[ClientID];
+	// bots (the dune boss's iron hammer) carry no inventory stacks
+	if(pPlayer->IsBot())
+		return true;
 	// the tool can be moved to any inventory cell by the window, search them all
 	for(auto &Cell : pPlayer->m_aInventory)
 	{
@@ -1275,6 +1308,25 @@ void CGameControllerMineTee::OnPlayerPutBlock(int ClientID, ivec2 TilePos, int B
 		GameServer()->m_apPlayers[ClientID]->m_SpawnPos = vec2(TilePos.x * 32.0f + 16.0f, (TilePos.y - 1) * 32.0f + 16.0f);
 		GameServer()->SendChatTarget(ClientID, "Home changed successfully!");
 	}
+}
+
+// MineTee gamecontroller.cpp:169-173: the generated game layer carries one
+// ENTITY_SPAWN_BOSS_DUNE tile; the original spawned the boss right there when
+// the entities were created. InitBots() runs before CreateAllEntities, so a
+// bot slot already exists and the conversion can start immediately.
+bool CGameControllerMineTee::OnEntity(int Index, int x, int y, int Layer, int Flags, bool Initial, int Number)
+{
+	if(Index == ENTITY_SPAWN_BOSS_DUNE && Initial && Layer == LAYER_GAME)
+	{
+		const vec2 Pos(x * 32.0f + 16.0f, y * 32.0f + 16.0f);
+		if(m_BossSpawnPos.x == 0.0f && m_BossSpawnPos.y == 0.0f)
+		{
+			m_BossSpawnPos = Pos;
+			GameServer()->SpawnBoss(Pos, BOT_BOSS_DUNE);
+		}
+		return true;
+	}
+	return IGameController::OnEntity(Index, x, y, Layer, Flags, Initial, Number);
 }
 
 bool CGameControllerMineTee::OnPlayerChat(int ClientID, int Team, const char *pText)
