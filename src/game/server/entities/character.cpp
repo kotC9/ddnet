@@ -468,11 +468,10 @@ void CCharacter::FireWeapon()
 				const bool Solid = GameServer()->Collision()->CheckPoint(BlockPos);
 				const bool Dmg = Solid && GameServer()->GetController() &&
 						 GameServer()->GetController()->TakeBlockDamage(BlockPos, GetPlayer()->GetCID(), WEAPON_HAMMER, 1);
+				// original: digging only adds its reload, it never swallows the
+				// character hit scan that follows (character.cpp:387-410)
 				if(Dmg)
-				{
 					m_ReloadTimer = Server()->TickSpeed() / 8;
-					return;
-				}
 			}
 		}
 
@@ -486,7 +485,10 @@ void CCharacter::FireWeapon()
 			auto *pTarget = static_cast<CCharacter *>(apEnts[i]);
 
 			// if ((pTarget == this) || Collision()->IntersectLine(ProjStartPos, pTarget->m_Pos, NULL, NULL))
-			if((pTarget == this || (pTarget->IsAlive() && !CanCollide(pTarget->GetPlayer()->GetCID()))))
+			// MineTee: keep the original's line-of-sight skip (walls block
+			// swings), on top of ddnet's team CanCollide gate
+			if((pTarget == this || (pTarget->IsAlive() && !CanCollide(pTarget->GetPlayer()->GetCID())) ||
+					Collision()->IntersectLine(ProjStartPos, pTarget->m_Pos, nullptr, nullptr)))
 				continue;
 
 			// set his velocity to fast upward (for now)
