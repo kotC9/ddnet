@@ -405,9 +405,12 @@ void CGameContext::CreateBot(int ClientID, int BotType)
 	m_apPlayers[ClientID]->SetBot(BotType);
 	Server()->InitClientBot(ClientID);
 
-	char aBuf[MAX_NAME_LENGTH];
-	str_format(aBuf, sizeof(aBuf), "cow %02d", ClientID);
-	Server()->SetClientName(ClientID, aBuf);
+	// MineTee ResetBotInfo(server.cpp:1945-1957): animals are unnamed, clan
+	// BOTijo + country 724 mark them as bots to the clients; only the dune
+	// boss carries a name ("DUNE BOSS", added when the boss phase lands)
+	Server()->SetClientName(ClientID, "");
+	Server()->SetClientClan(ClientID, "BOTijo");
+	Server()->SetClientCountry(ClientID, 724);
 	UpdateBotInfo(ClientID);
 }
 
