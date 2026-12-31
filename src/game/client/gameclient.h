@@ -19,6 +19,8 @@
 #include <game/client/prediction/gameworld.h>
 
 #include <cstdint>
+#include <set>
+#include <utility>
 
 // components
 #include "components/background.h"
@@ -192,7 +194,8 @@ private:
 	// MineTee: the ambient mt-light darkness from Sv_MtLight, -1 until the first
 	// message arrives on this connection
 	int m_MtLightLevel = -1;
-	bool m_MapLayersDirty = false;
+	EPaintMode m_PaintMode = EPaintMode::Normal;
+	std::set<std::pair<int, int>> m_MapLayersDirty;
 	int64_t m_LastMapLayersRebuild = 0;
 
 	void ProcessEvents();
@@ -215,6 +218,8 @@ private:
 
 	static void ConTeam(IConsole::IResult *pResult, void *pUserData);
 	static void ConKill(IConsole::IResult *pResult, void *pUserData);
+	static void ConBackgroundPaint(IConsole::IResult *pResult, void *pUserData);
+	static void ConForegroundPaint(IConsole::IResult *pResult, void *pUserData);
 
 	static void ConchainLanguageUpdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainSpecialInfoupdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
@@ -260,6 +265,7 @@ public:
 	// MineTee: ambient mt-light darkness 0..4 as sent by the server, -1 when the
 	// server has no lighting or has not sent Sv_MtLight yet
 	int MtLightLevel() const { return m_MtLightLevel; }
+	EPaintMode PaintMode() const { return m_PaintMode; }
 	class IEditor *Editor() { return m_pEditor; }
 	class IFriends *Friends() { return m_pFriends; }
 	class IFriends *Foes() { return m_pFoes; }

@@ -264,7 +264,8 @@ void CBinds::SetDefaults()
 	Bind(KEY_F4, "vote no");
 
 	Bind(KEY_K, "kill");
-	Bind(KEY_Q, "say /pause");
+	Bind(KEY_Q, "bgpaint");
+	Bind(KEY_R, "fgpaint");
 	Bind(KEY_P, "say /pause");
 
 	// DDRace

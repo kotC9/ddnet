@@ -1769,12 +1769,16 @@ void CHud::RenderMineTeeHotbar()
 		TextRender()->Text(m_Width / 2.0f - NameWidth / 2.0f, OutboxY - 8.0f, 4.0f, aName, -1.0f);
 	}
 
-	// outbox background and cell frames; the original rounded them and tinted the
-	// outbox with the owner's paint, DDNet MineTee has no painting yet
+	// outbox background and cell frames; tint the outbox with the active paint mode
 	Graphics()->TextureSet(IGraphics::CTextureHandle());
 	Graphics()->QuadsBegin();
 	{
-		Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.6f);
+		if(m_pClient->PaintMode() == EPaintMode::Background)
+			Graphics()->SetColor(1.0f, 0.5f, 0.25f, 0.6f);
+		else if(m_pClient->PaintMode() == EPaintMode::Foreground)
+			Graphics()->SetColor(0.25f, 0.5f, 1.0f, 0.6f);
+		else
+			Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.6f);
 		IGraphics::CQuadItem Outbox(OutboxX, OutboxY, OutboxSize - 10.0f, 30.0f);
 		Graphics()->QuadsDrawTL(&Outbox, 1);
 	}

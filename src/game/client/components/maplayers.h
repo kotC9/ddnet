@@ -102,6 +102,8 @@ class CMapLayers : public CComponent
 
 		unsigned int m_Width;
 		unsigned int m_Height;
+		int m_Group = -1;
+		int m_Layer = -1;
 		int m_BufferContainerIndex;
 		bool m_IsTextured;
 	};
@@ -122,6 +124,8 @@ class CMapLayers : public CComponent
 
 		int m_QuadNum;
 		SQuadVisual *m_pQuadsOfLayer;
+		int m_Group = -1;
+		int m_Layer = -1;
 
 		int m_BufferContainerIndex;
 		bool m_IsTextured;
@@ -131,9 +135,11 @@ class CMapLayers : public CComponent
 	virtual CCamera *GetCurCamera();
 
 	void LayersOfGroupCount(CMapItemGroup *pGroup, int &TileLayerCount, int &QuadLayerCount, bool &PassedGameLayer);
+	void EmitTorchFlames(const float *pScreen);
 
 protected:
 	virtual bool CanRenderMenuBackground() { return true; }
+	void Rebuild(bool ShowLoading, int Group, int Layer);
 
 public:
 	enum
@@ -151,6 +157,9 @@ public:
 	virtual void OnInit() override;
 	virtual void OnRender() override;
 	virtual void OnMapLoad() override;
+	void Rebuild(bool ShowLoading);
+	// Rebuild just one tile/quad layer while preserving all other GPU visuals.
+	void RebuildLayer(int Group, int Layer);
 
 	void RenderTileLayer(int LayerIndex, ColorRGBA &Color, CMapItemLayerTilemap *pTileLayer, CMapItemGroup *pGroup);
 	void RenderTileBorder(int LayerIndex, const ColorRGBA &Color, CMapItemLayerTilemap *pTileLayer, CMapItemGroup *pGroup, int BorderX0, int BorderY0, int BorderX1, int BorderY1);

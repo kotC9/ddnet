@@ -25,6 +25,7 @@
 #include <engine/shared/uuid_manager.h>
 #include <engine/storage.h>
 
+#include <game/gamecore.h>
 #include <game/mapitems.h>
 #include <game/server/cell_data.h>
 
@@ -94,6 +95,7 @@ static int g_MoveDirection = 0;
 static int g_Fire = 0;
 static bool g_JumpUntilLand = false; // walk uses it to climb steps, the wire field is a boolean
 static int g_WantedWeapon = 1;
+static int g_PlayerFlags = 0;
 static bool g_StartInfoSent = false;
 static bool g_EnterGameSent = false;
 static int g_NumSnaps = 0;
@@ -138,6 +140,7 @@ static void PrintHelp(const char *pName)
 	dbg_msg("minetee_client", "  movechest <from> <to> [n] move using the extended grid");
 	dbg_msg("minetee_client", "  drop <slot>         drop inventory slot (Cl_MtDropItem)");
 	dbg_msg("minetee_client", "  fire <ticks>        pulse the hammer/fire input for digging");
+	dbg_msg("minetee_client", "  paint <normal|bg|fg> toggle the MineTee background/foreground paint input flags");
 	dbg_msg("minetee_client", "  weapon <1..9>       select a MineTee hotbar cell through PlayerInput");
 }
 
@@ -286,7 +289,7 @@ static void SendPlayerInput()
 		Msg.AddInt(g_JumpUntilLand); // jump until land
 		Msg.AddInt(g_Fire); // fire
 		Msg.AddInt(0); // hook
-		Msg.AddInt(0); // player flags
+		Msg.AddInt(g_PlayerFlags);
 		Msg.AddInt(g_WantedWeapon);
 		Msg.AddInt(0); // next weapon
 		Msg.AddInt(0); // prev weapon
@@ -1233,7 +1236,7 @@ static void HandleMessage(const CNetChunk *pChunk)
 			const int Flags = Unpacker.GetInt();
 			if(!Unpacker.Error())
 			{
-				dbg_msg("mtcli", "<- Sv_TileModif x=%d y=%d index=%d flags=%d", X, Y, Index, Flags);
+				dbg_msg("mtcli", "<- Sv_TileModif x=%d y=%d group=%d layer=%d index=%d flags=%d", X, Y, Group, Layer, Index, Flags);
 				if(g_WantModif && X == g_WantModifX && Y == g_WantModifY)
 					g_ConfirmedModif = true;
 			}
@@ -1472,6 +1475,17 @@ static void RunScriptLine(const char *pCommand)
 				break;
 			dbg_msg("mtcli", "putat: (%d,%d) refused, aiming again", TileX, TileY);
 		}
+	}
+	else if(str_comp(aArgs[0], "paint") == 0 && NumArgs >= 2)
+	{
+		if(str_comp(aArgs[1], "bg") == 0)
+			g_PlayerFlags = MineTee::PLAYERFLAG_BGPAINT;
+		else if(str_comp(aArgs[1], "fg") == 0)
+			g_PlayerFlags = MineTee::PLAYERFLAG_FGPAINT;
+		else
+			g_PlayerFlags = 0;
+		dbg_msg("mtcli", "-> paint mode %s", aArgs[1]);
+		SendPlayerInput();
 	}
 	else if(str_comp(aArgs[0], "weapon") == 0 && NumArgs >= 2)
 	{

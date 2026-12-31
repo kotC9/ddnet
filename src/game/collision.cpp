@@ -1359,8 +1359,10 @@ bool CCollision::IsBlockNear(int BlockId, ivec2 MapPos, int Radius) const
 	return false;
 }
 
-bool CCollision::ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved, bool Limited, bool Regen)
+bool CCollision::ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved, bool Limited, bool Regen, bool *pChanged)
 {
+	if(pChanged)
+		*pChanged = false;
 	CMapItemGroup *pGroup = m_pLayers->GetGroup(Group);
 	if(!pGroup)
 		return false;
@@ -1369,9 +1371,9 @@ bool CCollision::ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags
 		return false;
 
 	CMapItemLayerTilemap *pTilemap = reinterpret_cast<CMapItemLayerTilemap *>(pLayer);
-	int TilePos = Pos.y * pTilemap->m_Width + Pos.x;
-	if(TilePos < 0 || TilePos >= pTilemap->m_Width * pTilemap->m_Height)
+	if(Pos.x < 0 || Pos.y < 0 || Pos.x >= pTilemap->m_Width || Pos.y >= pTilemap->m_Height)
 		return false;
+	int TilePos = Pos.y * pTilemap->m_Width + Pos.x;
 
 	if(pTilemap == m_pLayers->MineTeeLayer())
 	{
@@ -1383,12 +1385,15 @@ bool CCollision::ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags
 			return false;
 
 		CTile *pTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(pTilemap->m_Data));
+		const CTile OldMineTeeTile = pTiles[TilePos];
+		const CTile OldGameTile = m_pTiles[TilePos];
 		pTiles[TilePos].m_Flags = Flags;
 		pTiles[TilePos].m_Index = Index;
 		pTiles[TilePos].m_Reserved = Reserved;
 
+		bool SkipChanged = false;
 		if(Regen)
-			RegenerateSkip(pTiles, pTilemap->m_Width, pTilemap->m_Height, Pos, Index == 0);
+			SkipChanged = RegenerateSkip(pTiles, pTilemap->m_Width, pTilemap->m_Height, Pos, Index == 0);
 
 		// Keep the DDNet game layer in sync so DDNet collision checks (hooks, fast
 		// falling, DDNet tiles) see a block exactly where the MineTee block is.
@@ -1408,69 +1413,68 @@ bool CCollision::ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags
 			m_pTiles[TilePos].m_Index = m_pBlockManager->IsFluid(Index, &FluidType) ? 0 : TILE_SOLID;
 			m_pTiles[TilePos].m_Flags = 0;
 		}
+		if(pChanged)
+			*pChanged = SkipChanged || mem_comp(&OldMineTeeTile, &pTiles[TilePos], sizeof(CTile)) != 0 ||
+				mem_comp(&OldGameTile, &m_pTiles[TilePos], sizeof(CTile)) != 0;
 	}
 	else if(pTilemap != m_pLayers->GameLayer())
 	{
 		CTile *pTiles = static_cast<CTile *>(m_pLayers->Map()->GetData(pTilemap->m_Data));
+		const CTile OldTile = pTiles[TilePos];
 		pTiles[TilePos].m_Flags = Flags;
 		pTiles[TilePos].m_Index = Index;
 		pTiles[TilePos].m_Reserved = 1;
 
+		bool SkipChanged = false;
 		if(Regen)
-			RegenerateSkip(pTiles, pTilemap->m_Width, pTilemap->m_Height, Pos, Index == 0);
+			SkipChanged = RegenerateSkip(pTiles, pTilemap->m_Width, pTilemap->m_Height, Pos, Index == 0);
+		if(pChanged)
+			*pChanged = SkipChanged || mem_comp(&OldTile, &pTiles[TilePos], sizeof(CTile)) != 0;
 	}
 	else
 	{
 		// DDNet keeps raw TILE_ values in the game layer, no conversion needed.
+		const CTile OldTile = m_pTiles[TilePos];
 		m_pTiles[TilePos].m_Index = Index;
 		m_pTiles[TilePos].m_Flags = Flags;
 		m_pTiles[TilePos].m_Reserved = 1;
+		if(pChanged)
+			*pChanged = mem_comp(&OldTile, &m_pTiles[TilePos], sizeof(CTile)) != 0;
 	}
 
 	return true;
 }
 
-void CCollision::RegenerateSkip(CTile *pTiles, int Width, int Height, ivec2 Pos, bool Delete)
+bool CCollision::RegenerateSkip(CTile *pTiles, int Width, int Height, ivec2 Pos, bool Delete)
 {
 	if(!pTiles || Pos.x < 0 || Pos.x >= Width || Pos.y < 0 || Pos.y >= Height)
-		return;
+		return false;
 
-	int Index;
-	if(Delete)
+	// Recompute the complete row so repeated writes are idempotent. The old
+	// incremental delete path increased an air run again when the same tile was
+	// written twice, which caused unnecessary GPU rebuilds and stale skip runs.
+	(void)Delete;
+	bool Changed = false;
+	auto SetSkip = [&](int Index, int Skip) {
+		CTile &Tile = pTiles[Pos.y * Width + Index];
+		if(Tile.m_Skip != Skip)
+		{
+			Tile.m_Skip = Skip;
+			Changed = true;
+		}
+	};
+	for(int x = 1; x < Width;)
 	{
-		// Walk back to the last solid tile and extend its run of air by the removed tile.
-		for(Index = Pos.x - 1; Index >= 1; Index--)
+		int SkippedX;
+		for(SkippedX = 1; x + SkippedX < Width && SkippedX < 255; SkippedX++)
 		{
-			if(pTiles[Pos.y * Width + Index].m_Index)
+			if(pTiles[Pos.y * Width + x + SkippedX].m_Index)
 				break;
 		}
-		Index = maximum(1, Index);
-		pTiles[Pos.y * Width + Index].m_Skip += pTiles[Pos.y * Width + Pos.x].m_Skip + 1;
-		pTiles[Pos.y * Width + Pos.x].m_Skip = 0;
+		SetSkip(x, SkippedX - 1);
+		x += SkippedX;
 	}
-	else
-	{
-		int Skip = 0;
-		for(Index = Pos.x - 1; Index >= 1; Index--)
-		{
-			if(!pTiles[Pos.y * Width + Index].m_Index)
-				Skip++;
-			else
-				break;
-		}
-		Index = maximum(1, Index);
-		pTiles[Pos.y * Width + Index].m_Skip = Skip;
-
-		Skip = 0;
-		for(Index = Pos.x + 1; Index < Width; Index++)
-		{
-			if(!pTiles[Pos.y * Width + Index].m_Index)
-				Skip++;
-			else
-				break;
-		}
-		pTiles[Pos.y * Width + Pos.x].m_Skip = Skip;
-	}
+	return Changed;
 }
 
 // Ported from MineTee's CCollision::UpdateLayerLights (collision.cpp:441). The mod's own
@@ -1480,13 +1484,13 @@ void CCollision::RegenerateSkip(CTile *pTiles, int Width, int Height, ivec2 Pos,
 // up 0 = fully lit, exactly like MineTee. MineTee's CheckPoint(x, y, true) queried the mt
 // solidity; here the DDNet game layer carries the derived solid flags (see the ModifTile
 // mirror), so the plain CheckPoint is the same test.
-void CCollision::UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX1, float ScreenY1, int DarknessLevel)
+bool CCollision::UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX1, float ScreenY1, int DarknessLevel)
 {
 	CTile *pTiles = MineTeeTiles();
 	CTile *pLights = m_pLayers->MineTeeLightsTiles();
 	const CMapItemLayerTilemap *pLightMap = m_pLayers->MineTeeLightsLayer();
 	if(!pTiles || !pLights || !pLightMap || DarknessLevel < 0 || DarknessLevel > 4)
-		return;
+		return false;
 
 	const int w = pLightMap->m_Width;
 	const int h = pLightMap->m_Height;
@@ -1700,5 +1704,9 @@ void CCollision::UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX
 			}
 		}
 
-	mem_copy(pLights, pLightsTemp.get(), sizeof(CTile) * w * h);
+	const size_t LightDataSize = sizeof(CTile) * (size_t)w * h;
+	if(mem_comp(pLights, pLightsTemp.get(), LightDataSize) == 0)
+		return false;
+	mem_copy(pLights, pLightsTemp.get(), LightDataSize);
+	return true;
 }

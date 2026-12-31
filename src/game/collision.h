@@ -133,14 +133,18 @@ public:
 	bool IsBlockNear(int BlockId, ivec2 MapPos, int Radius) const;
 	// Write a tile, keeping the MineTee and DDNet game layers consistent and rebuilding the
 	// m_Skip runs. Index is a block id for the mt-break layer and a TILE_ value otherwise.
-	bool ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved, bool Limited = true, bool Regen = true);
-	void RegenerateSkip(class CTile *pTiles, int Width, int Height, ivec2 Pos, bool Delete);
+	// pChanged, when supplied, is false for an identical write and true only when tile data changed.
+	bool ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags, int Reserved, bool Limited = true, bool Regen = true, bool *pChanged = nullptr);
+	// Rebuild the affected skip run and report whether any skip value changed.
+	bool RegenerateSkip(class CTile *pTiles, int Width, int Height, ivec2 Pos, bool Delete);
 	// Rebuild the mt-light tile overlay over the given screen rect (world pixels), ported
 	// from MineTee's 6-phase lighting (base shadow, sun shadows, ground shadows, gloom,
 	// spot lights). DarknessLevel 0..4 is the ambient level from the day/night ramp. The
-	// client recomputes this every frame from the live mt-break tiles, the server only on
-	// demand for the animal spawn light check, so no light message is ever needed.
-	void UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX1, float ScreenY1, int DarknessLevel);
+	// client recomputes this every frame from the live mt-break tiles and the Sv_MtLight
+	// level; the server uses the same helper for animal spawn light checks.
+	// Returns whether the cached light tiles changed, so the client can rebuild only
+	// the light layer instead of uploading every map layer on each day/night tick.
+	bool UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX1, float ScreenY1, int DarknessLevel);
 
 private:
 	class CTeleTile *m_pTele;

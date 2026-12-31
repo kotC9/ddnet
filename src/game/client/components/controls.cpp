@@ -230,6 +230,11 @@ int CControls::SnapInput(int *pData)
 	else
 		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags = PLAYERFLAG_PLAYING;
 
+	if(m_pClient->PaintMode() == EPaintMode::Background)
+		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags |= MineTee::PLAYERFLAG_BGPAINT;
+	else if(m_pClient->PaintMode() == EPaintMode::Foreground)
+		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags |= MineTee::PLAYERFLAG_FGPAINT;
+
 	if(m_pClient->m_Scoreboard.Active())
 		m_aInputData[g_Config.m_ClDummy].m_PlayerFlags |= PLAYERFLAG_SCOREBOARD;
 

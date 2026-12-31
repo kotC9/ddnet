@@ -165,6 +165,8 @@ void CGameClient::OnConsoleInit()
 	// add the some console commands
 	Console()->Register("team", "i[team-id]", CFGFLAG_CLIENT, ConTeam, this, "Switch team");
 	Console()->Register("kill", "", CFGFLAG_CLIENT, ConKill, this, "Kill yourself to restart");
+	Console()->Register("bgpaint", "", CFGFLAG_CLIENT, ConBackgroundPaint, this, "Toggle background paint");
+	Console()->Register("fgpaint", "", CFGFLAG_CLIENT, ConForegroundPaint, this, "Toggle foreground paint");
 
 	// register server dummy commands for tab completion
 	Console()->Register("tune", "s[tuning] ?i[value]", CFGFLAG_SERVER, 0, 0, "Tune variable to value or show current value");
@@ -528,6 +530,9 @@ void CGameClient::OnConnected()
 		pComponent->OnMapLoad();
 		pComponent->OnReset();
 	}
+	m_PaintMode = EPaintMode::Normal;
+	m_MapLayersDirty.clear();
+	m_LastMapLayersRebuild = 0;
 
 	Client()->SetLoadingStateDetail(IClient::LOADING_STATE_DETAIL_GETTING_READY);
 	m_Menus.RenderLoading(pConnectCaption, Localize("Sending initial client info"), 0, false);
@@ -554,8 +559,9 @@ void CGameClient::OnConnected()
 
 void CGameClient::OnReset()
 {
-	m_MapLayersDirty = false;
+	m_MapLayersDirty.clear();
 	m_LastMapLayersRebuild = 0;
+	m_PaintMode = EPaintMode::Normal;
 	m_aLastNewPredictedTick[0] = -1;
 	m_aLastNewPredictedTick[1] = -1;
 
@@ -696,13 +702,18 @@ void CGameClient::OnRender()
 		}
 	}
 
-	if(m_MapLayersDirty && Client()->State() == IClient::STATE_ONLINE && m_Snap.m_pLocalCharacter &&
+	if(!m_MapLayersDirty.empty() && Client()->State() == IClient::STATE_ONLINE && m_Snap.m_pLocalCharacter &&
 		time_get() - m_LastMapLayersRebuild >= time_freq())
 	{
-		m_MapLayersBackground.OnMapLoad();
-		m_MapLayersForeground.OnMapLoad();
+		for(const auto &[Group, Layer] : m_MapLayersDirty)
+		{
+			if(Layers()->IsForegroundLayer(Group, Layer))
+				m_MapLayersForeground.RebuildLayer(Group, Layer);
+			else
+				m_MapLayersBackground.RebuildLayer(Group, Layer);
+		}
 		m_LastMapLayersRebuild = time_get();
-		m_MapLayersDirty = false;
+		m_MapLayersDirty.clear();
 	}
 
 	// render all systems
@@ -881,12 +892,15 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 	if(MsgId == NETMSGTYPE_SV_TILEMODIF)
 	{
 		CNetMsg_Sv_TileModif *pMsg = (CNetMsg_Sv_TileModif *)pRawMsg;
+		bool Changed = false;
 		Collision()->ModifTile(
-			ivec2(pMsg->m_X, pMsg->m_Y), pMsg->m_Group, pMsg->m_Layer, pMsg->m_Index, pMsg->m_Flags, pMsg->m_Reserved);
-		// Tile visuals and their index buffers are cached at map load. Rebuild
-		// them once per render after both art and collision mirrors have changed
-		// so destroyed blocks disappear and regenerated skip runs are rendered.
-		m_MapLayersDirty = true;
+			ivec2(pMsg->m_X, pMsg->m_Y), pMsg->m_Group, pMsg->m_Layer, pMsg->m_Index, pMsg->m_Flags, pMsg->m_Reserved, true, true, &Changed);
+		if(Changed)
+		{
+			// Rebuild only the edited tile layer. Routine environment ticks that
+			// write identical data leave the GPU caches untouched.
+			m_MapLayersDirty.emplace(pMsg->m_Group, pMsg->m_Layer);
+		}
 		return;
 	}
 
@@ -2383,6 +2397,18 @@ void CGameClient::ConTeam(IConsole::IResult *pResult, void *pUserData)
 void CGameClient::ConKill(IConsole::IResult *pResult, void *pUserData)
 {
 	((CGameClient *)pUserData)->SendKill(-1);
+}
+
+void CGameClient::ConBackgroundPaint(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameClient *pSelf = (CGameClient *)pUserData;
+	pSelf->m_PaintMode = pSelf->m_PaintMode == EPaintMode::Background ? EPaintMode::Normal : EPaintMode::Background;
+}
+
+void CGameClient::ConForegroundPaint(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameClient *pSelf = (CGameClient *)pUserData;
+	pSelf->m_PaintMode = pSelf->m_PaintMode == EPaintMode::Foreground ? EPaintMode::Normal : EPaintMode::Foreground;
 }
 
 void CGameClient::ConchainLanguageUpdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData)

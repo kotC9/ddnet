@@ -73,6 +73,7 @@ public:
 	void ResetHook();
 	void ResetInput();
 	void FireWeapon();
+	void Construct();
 
 	virtual void Die(int Killer, int Weapon, bool SendKillMsg = true);
 	// MineTee: virtual so bot subclasses (dune boss) can intercept incoming

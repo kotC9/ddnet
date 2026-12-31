@@ -15,6 +15,20 @@
 
 #include "prng.h"
 
+// MineTee paint modes use otherwise unused bits in the standard player input flags.
+namespace MineTee
+{
+inline constexpr int PLAYERFLAG_BGPAINT = 1 << 5;
+inline constexpr int PLAYERFLAG_FGPAINT = 1 << 6;
+}
+
+enum class EPaintMode
+{
+	Normal,
+	Background,
+	Foreground,
+};
+
 class CCollision;
 class CTeamsCore;
 

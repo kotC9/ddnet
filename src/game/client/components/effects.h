@@ -21,6 +21,7 @@ public:
 	void SkidTrail(vec2 Pos, vec2 Vel, float Alpha = 1.0f);
 	void Explosion(vec2 Pos, float Alpha = 1.0f);
 	void HammerHit(vec2 Pos, float Alpha = 1.0f);
+	void LightFlame(vec2 Pos);
 	void AirJump(vec2 Pos, float Alpha = 1.0f);
 	void DamageIndicator(vec2 Pos, vec2 Dir, float Alpha = 1.0f);
 	void ResetDamageIndicator();

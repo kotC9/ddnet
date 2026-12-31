@@ -175,6 +175,27 @@ void CLayers::Init(class IKernel *pKernel)
 	InitTilemapSkip();
 }
 
+bool CLayers::IsForegroundLayer(int Group, int Layer) const
+{
+	if(!m_pGameGroup)
+		return true;
+
+	int GameGroup = -1;
+	for(int g = 0; g < NumGroups(); g++)
+	{
+		if(GetGroup(g) == m_pGameGroup)
+		{
+			GameGroup = g;
+			break;
+		}
+	}
+	if(GameGroup < 0)
+		return true;
+	if(Group != GameGroup)
+		return Group > GameGroup;
+	return Layer > m_GameLayerIndex;
+}
+
 void CLayers::InitBackground(class IMap *pMap)
 {
 	m_pMap = pMap;

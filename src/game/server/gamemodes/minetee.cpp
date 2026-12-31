@@ -221,6 +221,13 @@ void CGameControllerMineTee::SyncInventoryCells()
 		// that explicitly refresh this mirror.
 		if(CCharacter *pChr = pPlayer->GetCharacter())
 			pChr->SyncMineTeeInventoryWeapon();
+		if(pPlayer->IsBot())
+		{
+			// Fake client slots have no network connection and may be above
+			// sv_max_clients; never send inventory messages to them.
+			m_aSentInventory[cid].m_Valid = false;
+			continue;
+		}
 
 		unsigned char aItemIds[NUM_MT_CELLS_INVENTORY], aAmounts[NUM_MT_CELLS_INVENTORY];
 		for(int i = 0; i < NUM_MT_CELLS_INVENTORY; i++)

@@ -513,6 +513,73 @@ void CCharacter::HandleWeaponSwitch()
 	DoWeaponSwitch();
 }
 
+void CCharacter::Construct()
+{
+	if(m_ReloadTimer != 0 || !m_pPlayer || m_ActiveInventoryItem < 0 || m_ActiveInventoryItem >= NUM_MT_CELLS_HOTBAR)
+		return;
+	CGameControllerMineTee *pController = dynamic_cast<CGameControllerMineTee *>(GameServer()->GetController());
+	if(!pController)
+		return;
+	DoInventoryItemSwitch();
+	if(!CountInput(m_LatestPrevInput.m_Fire, m_LatestInput.m_Fire).m_Presses)
+		return;
+
+	CCellData &Cell = m_pPlayer->m_aInventory[m_ActiveInventoryItem];
+	const int ActiveItem = Cell.m_ItemId;
+	const bool Hammer = ActiveItem == WEAPON_HAMMER + 1;
+	const int ActiveBlock = ActiveItem - NUM_WEAPONS;
+	if(!Hammer && (ActiveItem <= NUM_WEAPONS || ActiveBlock <= 0 || ActiveBlock >= CBlockManager::MAX_BLOCKS || Cell.m_Amount == 0))
+		return;
+	if(Hammer && Cell.m_Amount == 0)
+		return;
+
+	const bool Background = (m_LatestInput.m_PlayerFlags & MineTee::PLAYERFLAG_BGPAINT) != 0;
+	const bool Foreground = (m_LatestInput.m_PlayerFlags & MineTee::PLAYERFLAG_FGPAINT) != 0;
+	if(!Background && !Foreground)
+		return;
+
+	const int Group = Background ? GameServer()->Layers()->MineTeeBGGroupIndex() : GameServer()->Layers()->MineTeeFGGroupIndex();
+	const int Layer = Background ? GameServer()->Layers()->MineTeeBGLayerIndex() : GameServer()->Layers()->MineTeeFGLayerIndex();
+	CMapItemGroup *pGroup = GameServer()->Layers()->GetGroup(Group);
+	if(!pGroup || Layer < 0 || Layer >= pGroup->m_NumLayers)
+		return;
+	CMapItemLayer *pLayer = GameServer()->Layers()->GetLayer(pGroup->m_StartLayer + Layer);
+	if(!pLayer || pLayer->m_Type != LAYERTYPE_TILES)
+		return;
+	auto *pTilemap = reinterpret_cast<CMapItemLayerTilemap *>(pLayer);
+
+	const ivec2 TilePos((m_Pos.x + m_LatestInput.m_TargetX * 1.35f) / 32.0f, (m_Pos.y + m_LatestInput.m_TargetY * 1.35f) / 32.0f);
+	if(TilePos.x < 0 || TilePos.y < 0 || TilePos.x >= pTilemap->m_Width || TilePos.y >= pTilemap->m_Height ||
+		!pController->CheckBlockPosition(TilePos))
+		return;
+
+	const int Index = TilePos.y * pTilemap->m_Width + TilePos.x;
+	CTile *pTiles = static_cast<CTile *>(GameServer()->Layers()->Map()->GetData(pTilemap->m_Data));
+	if(!GameServer()->Layers()->MineTeeLayer())
+		return;
+	CTile *pMineTeeTiles = static_cast<CTile *>(GameServer()->Layers()->Map()->GetData(GameServer()->Layers()->MineTeeLayer()->m_Data));
+	if(!pTiles || !pMineTeeTiles || Index >= GameServer()->Layers()->MineTeeLayer()->m_Width * GameServer()->Layers()->MineTeeLayer()->m_Height)
+		return;
+	if(pMineTeeTiles[Index].m_Index != 0 || pTiles[Index].m_Index == (Hammer ? 0 : ActiveBlock))
+		return;
+	if(!Hammer && !GameServer()->BlockManager()->GetBlockInfo(ActiveBlock))
+		return;
+
+	const int NewIndex = Hammer ? 0 : ActiveBlock;
+	if(!GameServer()->Collision()->ModifTile(TilePos, Group, Layer, NewIndex, 0, 0))
+		return;
+	GameServer()->SendTileModif(-1, TilePos, Group, Layer, NewIndex, 0, 0);
+	GameServer()->CreateSound(m_Pos, SOUND_HAMMER_HIT, TeamMask());
+
+	if(--Cell.m_Amount <= 0)
+	{
+		Cell.m_ItemId = 0;
+		Cell.m_Amount = 0;
+	}
+	pController->SyncInventoryCells();
+	m_ReloadTimer = Server()->TickSpeed() / 8;
+}
+
 void CCharacter::FireWeapon()
 {
 	if(m_ReloadTimer != 0)
@@ -879,7 +946,15 @@ void CCharacter::OnDirectInput(CNetObj_PlayerInput *pNewInput)
 	if(m_NumInputs > 1 && m_pPlayer->GetTeam() != TEAM_SPECTATORS)
 	{
 		HandleWeaponSwitch();
-		FireWeapon();
+		DoInventoryItemSwitch();
+		const bool Paint = (m_LatestInput.m_PlayerFlags & (MineTee::PLAYERFLAG_BGPAINT | MineTee::PLAYERFLAG_FGPAINT)) != 0;
+		const bool ConstructItem = m_ActiveInventoryItem >= 0 && m_ActiveInventoryItem < NUM_MT_CELLS_HOTBAR &&
+			(m_pPlayer->m_aInventory[m_ActiveInventoryItem].m_ItemId == WEAPON_HAMMER + 1 ||
+				m_pPlayer->m_aInventory[m_ActiveInventoryItem].m_ItemId > NUM_WEAPONS);
+		if(Paint && ConstructItem)
+			Construct();
+		else
+			FireWeapon();
 	}
 
 	mem_copy(&m_LatestPrevPrevInput, &m_LatestPrevInput, sizeof(m_LatestInput));

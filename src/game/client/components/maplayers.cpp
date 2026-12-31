@@ -11,6 +11,7 @@
 #include <game/client/render.h>
 
 #include <game/layers.h>
+#include <game/block_manager.h>
 #include <game/mapitems.h>
 #include <game/mapitems_ex.h>
 
@@ -21,6 +22,7 @@
 #include "maplayers.h"
 
 #include <chrono>
+#include <utility>
 
 using namespace std::chrono_literals;
 
@@ -329,6 +331,16 @@ CMapLayers::~CMapLayers()
 
 void CMapLayers::OnMapLoad()
 {
+	Rebuild(true);
+}
+
+void CMapLayers::Rebuild(bool ShowLoading)
+{
+	Rebuild(ShowLoading, -1, -1);
+}
+
+void CMapLayers::Rebuild(bool ShowLoading, int Group, int Layer)
+{
 	if(!Graphics()->IsTileBufferingEnabled() && !Graphics()->IsQuadBufferingEnabled())
 		return;
 
@@ -337,6 +349,8 @@ void CMapLayers::OnMapLoad()
 
 	auto CurTime = time_get_nanoseconds();
 	auto &&RenderLoading = [&]() {
+		if(!ShowLoading)
+			return;
 		if(CanRenderMenuBackground())
 			GameClient()->m_Menus.RenderLoading(pConnectCaption, pLoadMapContent, 0, false);
 		else if(time_get_nanoseconds() - CurTime > 500ms)
@@ -434,6 +448,13 @@ void CMapLayers::OnMapLoad()
 			if(pLayer == (CMapItemLayer *)m_pLayers->TuneLayer())
 				IsEntityLayer = IsTuneLayer = true;
 
+			if(Group >= 0 && (Group != g || Layer != l))
+			{
+				if(m_Type <= TYPE_BACKGROUND_FORCE && PassedGameLayer)
+					return;
+				continue;
+			}
+
 			if(m_Type <= TYPE_BACKGROUND_FORCE)
 			{
 				if(PassedGameLayer)
@@ -503,6 +524,8 @@ void CMapLayers::OnMapLoad()
 					{
 						// We can later just count the tile layers to get the idx in the vector
 						m_vpTileLayerVisuals.push_back(new STileLayerVisuals());
+						m_vpTileLayerVisuals.back()->m_Group = g;
+						m_vpTileLayerVisuals.back()->m_Layer = l;
 						STileLayerVisuals &Visuals = *m_vpTileLayerVisuals.back();
 						if(!Visuals.Init(pTMap->m_Width, pTMap->m_Height))
 						{
@@ -799,6 +822,8 @@ void CMapLayers::OnMapLoad()
 				CMapItemLayerQuads *pQLayer = (CMapItemLayerQuads *)pLayer;
 
 				m_vpQuadLayerVisuals.push_back(new SQuadLayerVisuals());
+				m_vpQuadLayerVisuals.back()->m_Group = g;
+				m_vpQuadLayerVisuals.back()->m_Layer = l;
 				SQuadLayerVisuals *pQLayerVisuals = m_vpQuadLayerVisuals.back();
 
 				bool Textured = (pQLayer->m_Image != -1);
@@ -903,6 +928,83 @@ void CMapLayers::OnMapLoad()
 				}
 			}
 		}
+	}
+}
+
+void CMapLayers::RebuildLayer(int Group, int Layer)
+{
+	if(!Graphics()->IsTileBufferingEnabled() && !Graphics()->IsQuadBufferingEnabled())
+		return;
+
+	auto aOldTileVisuals = std::move(m_vpTileLayerVisuals);
+	auto aOldQuadVisuals = std::move(m_vpQuadLayerVisuals);
+	m_vpTileLayerVisuals.clear();
+	m_vpQuadLayerVisuals.clear();
+
+	std::vector<bool> aTileTarget;
+	for(auto *pVisual : aOldTileVisuals)
+	{
+		const bool Target = pVisual->m_Group == Group && pVisual->m_Layer == Layer;
+		aTileTarget.push_back(Target);
+		if(Target)
+			m_vpTileLayerVisuals.push_back(pVisual);
+	}
+	std::vector<bool> aQuadTarget;
+	for(auto *pVisual : aOldQuadVisuals)
+	{
+		const bool Target = pVisual->m_Group == Group && pVisual->m_Layer == Layer;
+		aQuadTarget.push_back(Target);
+		if(Target)
+			m_vpQuadLayerVisuals.push_back(pVisual);
+	}
+
+	// The filtered rebuild sees only the extracted visuals. All other layers stay
+	// alive in the saved vectors and are put back in their original order below.
+	Rebuild(false, Group, Layer);
+	auto aNewTileVisuals = std::move(m_vpTileLayerVisuals);
+	auto aNewQuadVisuals = std::move(m_vpQuadLayerVisuals);
+	m_vpTileLayerVisuals.clear();
+	m_vpQuadLayerVisuals.clear();
+
+	size_t TileCount = 0;
+	size_t QuadCount = 0;
+	for(bool Target : aTileTarget)
+		TileCount += Target;
+	for(bool Target : aQuadTarget)
+		QuadCount += Target;
+	if(aNewTileVisuals.size() != TileCount || aNewQuadVisuals.size() != QuadCount)
+	{
+		// A malformed/filtered layer can change the visual count. Fall back to a
+		// complete rebuild rather than leaving the render index arrays inconsistent.
+		for(auto *pVisual : aNewTileVisuals)
+			delete pVisual;
+		for(auto *pVisual : aNewQuadVisuals)
+			delete pVisual;
+		for(size_t i = 0; i < aOldTileVisuals.size(); ++i)
+			if(!aTileTarget[i])
+				m_vpTileLayerVisuals.push_back(aOldTileVisuals[i]);
+		for(size_t i = 0; i < aOldQuadVisuals.size(); ++i)
+			if(!aQuadTarget[i])
+				m_vpQuadLayerVisuals.push_back(aOldQuadVisuals[i]);
+		Rebuild(true);
+		return;
+	}
+
+	size_t NewTileIndex = 0;
+	for(size_t i = 0; i < aOldTileVisuals.size(); ++i)
+	{
+		if(aTileTarget[i])
+			m_vpTileLayerVisuals.push_back(aNewTileVisuals[NewTileIndex++]);
+		else
+			m_vpTileLayerVisuals.push_back(aOldTileVisuals[i]);
+	}
+	size_t NewQuadIndex = 0;
+	for(size_t i = 0; i < aOldQuadVisuals.size(); ++i)
+	{
+		if(aQuadTarget[i])
+			m_vpQuadLayerVisuals.push_back(aNewQuadVisuals[NewQuadIndex++]);
+		else
+			m_vpQuadLayerVisuals.push_back(aOldQuadVisuals[i]);
 	}
 }
 
@@ -1432,6 +1534,41 @@ void CMapLayers::LayersOfGroupCount(CMapItemGroup *pGroup, int &TileLayerCount, 
 	QuadLayerCount += QuadLayerCounter;
 }
 
+void CMapLayers::EmitTorchFlames(const float *pScreen)
+{
+	CTile *pTiles = m_pClient->Collision()->MineTeeTiles();
+	const CMapItemLayerTilemap *pMap = m_pLayers->MineTeeLayer();
+	if(!pTiles || !pMap)
+		return;
+
+	const int Width = pMap->m_Width;
+	const int Height = pMap->m_Height;
+	const int StartX = clamp((int)(pScreen[0] / 32.0f) - 1, 0, Width - 1);
+	const int StartY = clamp((int)(pScreen[1] / 32.0f) - 1, 0, Height - 1);
+	const int EndX = clamp((int)(pScreen[2] / 32.0f) + 1, 0, Width);
+	const int EndY = clamp((int)(pScreen[3] / 32.0f) + 1, 0, Height);
+	for(int y = StartY; y < EndY; y++)
+	{
+		for(int x = StartX; x < EndX; x++)
+		{
+			const int Index = x + y * Width;
+			if(pTiles[Index].m_Index != CBlockManager::TORCH)
+				continue;
+
+			vec2 FlamePos(x * 32.0f + 16.0f, y * 32.0f);
+			if(y > 0 && pTiles[Index - Width].m_Index)
+				FlamePos = vec2(x * 32.0f + 16.0f, y * 32.0f);
+			if(x > 0 && pTiles[Index - 1].m_Index)
+				FlamePos = vec2(x * 32.0f + 24.0f, y * 32.0f);
+			if(x + 1 < Width && pTiles[Index + 1].m_Index)
+				FlamePos = vec2(x * 32.0f + 8.0f, y * 32.0f);
+			if(y + 1 < Height && pTiles[Index + Width].m_Index)
+				FlamePos = vec2(x * 32.0f + 16.0f, y * 32.0f);
+			m_pClient->m_Effects.LightFlame(FlamePos);
+		}
+	}
+}
+
 void CMapLayers::OnRender()
 {
 	if(m_OnlineOnly && Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
@@ -1439,17 +1576,45 @@ void CMapLayers::OnRender()
 
 	CUIRect Screen;
 	Graphics()->GetScreen(&Screen.x, &Screen.y, &Screen.w, &Screen.h);
-
-	// MineTee: refresh the mt-light overlay for the visible rect before drawing it.
-	// The ambient day/night darkness arrives from the server as Sv_MtLight (-1 = no
-	// lighting, layer stays as saved). MineTee recomputed every render pass with a
-	// locally derived level; only this pass draws mt-light, so computing once here
-	// is cheaper and drops the mod's one frame lag.
-	if(m_Type == TYPE_FOREGROUND && m_pLayers->MineTeeLightsLayer() && m_pClient->MtLightLevel() >= 0)
-		m_pClient->Collision()->UpdateLayerLights(Screen.x, Screen.y, Screen.x + Screen.w, Screen.y + Screen.h,
-			m_pClient->MtLightLevel());
-
 	vec2 Center = GetCurCamera()->m_Center;
+
+	// MineTee: refresh mt-light in world coordinates. The UI screen rectangle is
+	// not the camera rectangle, so using it directly put torch spots in the wrong
+	// place. UpdateLayerLights reports actual changes; identical frames do not
+	// upload GPU data, while camera movement and day/night changes do.
+	float aLightScreen[4];
+	int LightGroup = -1;
+	int LightLayer = -1;
+	CMapItemGroup *pLightGroup = nullptr;
+	if(m_Type == TYPE_FOREGROUND && m_pLayers->MineTeeLightsLayer())
+	{
+		for(int g = 0; g < m_pLayers->NumGroups(); g++)
+		{
+			CMapItemGroup *pGroup = m_pLayers->GetGroup(g);
+			if(!pGroup)
+				continue;
+			for(int l = 0; l < pGroup->m_NumLayers; l++)
+			{
+				if(m_pLayers->GetLayer(pGroup->m_StartLayer + l) == (CMapItemLayer *)m_pLayers->MineTeeLightsLayer())
+				{
+					pLightGroup = pGroup;
+					LightGroup = g;
+					LightLayer = l;
+				}
+			}
+		}
+	}
+	CMapItemGroup *pCameraGroup = pLightGroup ? pLightGroup : m_pLayers->GameGroup();
+	if(m_Type == TYPE_FOREGROUND && pCameraGroup)
+		RenderTools()->MapScreenToGroup(Center.x, Center.y, pCameraGroup, GetCurCamera()->m_Zoom);
+	Graphics()->GetScreen(&aLightScreen[0], &aLightScreen[1], &aLightScreen[2], &aLightScreen[3]);
+	if(m_Type == TYPE_FOREGROUND && pLightGroup && m_pClient->MtLightLevel() >= 0)
+	{
+		if(m_pClient->Collision()->UpdateLayerLights(aLightScreen[0], aLightScreen[1], aLightScreen[2], aLightScreen[3], m_pClient->MtLightLevel()))
+			RebuildLayer(LightGroup, LightLayer);
+	}
+	if(m_Type == TYPE_FOREGROUND)
+		EmitTorchFlames(aLightScreen);
 
 	bool PassedGameLayer = false;
 	int TileLayerCounter = 0;
@@ -1663,6 +1828,8 @@ void CMapLayers::OnRender()
 							Color = ColorRGBA(pTMap->m_Color.r / 255.0f, pTMap->m_Color.g / 255.0f, pTMap->m_Color.b / 255.0f, pTMap->m_Color.a / 255.0f * EntityOverlayVal / 100.0f);
 						else if(!IsGameLayer && EntityOverlayVal && !(m_Type == TYPE_BACKGROUND_FORCE))
 							Color = ColorRGBA(pTMap->m_Color.r / 255.0f, pTMap->m_Color.g / 255.0f, pTMap->m_Color.b / 255.0f, pTMap->m_Color.a / 255.0f * (100 - EntityOverlayVal) / 100.0f);
+						if(pLayer == (CMapItemLayer *)m_pLayers->MineTeeBGLayer())
+							Color = ColorRGBA(0.35f, 0.35f, 0.35f, Color.a);
 						if(!Graphics()->IsTileBufferingEnabled())
 						{
 							Graphics()->BlendNone();

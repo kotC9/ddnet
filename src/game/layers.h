@@ -59,6 +59,8 @@ public:
 	int MineTeeFGLayerIndex() const { return m_MineTeeFGLayerIndex; }
 	// MineTee: index of the game layer within its group, -1 if the map has none
 	int GameLayerIndex() const { return m_GameLayerIndex; }
+	// Whether a tile belongs to the foreground side of the game layer.
+	bool IsForegroundLayer(int Group, int Layer) const;
 
 private:
 	CMapItemLayerTilemap *m_pTeleLayer;

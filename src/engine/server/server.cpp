@@ -905,6 +905,11 @@ int CServer::SendMsg(CMsgPacker *pMsg, int Flags, int ClientID)
 	}
 	else
 	{
+		// MineTee bot players occupy fake client slots above sv_max_clients.
+		// They have snapshots but no network connection, so their messages are
+		// intentionally dropped instead of indexing a nonexistent network slot.
+		if(ClientID >= MaxClients())
+			return 0;
 		CPacker Pack;
 		if(RepackMsg(pMsg, Pack, m_aClients[ClientID].m_Sixup))
 			return -1;
@@ -936,6 +941,8 @@ int CServer::SendMsg(CMsgPacker *pMsg, int Flags, int ClientID)
 
 void CServer::SendMsgRaw(int ClientID, const void *pData, int Size, int Flags)
 {
+	if(ClientID >= MaxClients())
+		return;
 	CNetChunk Packet;
 	mem_zero(&Packet, sizeof(CNetChunk));
 	Packet.m_ClientID = ClientID;

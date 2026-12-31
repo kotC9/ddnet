@@ -3,6 +3,8 @@
 
 #include <engine/demo.h>
 
+#include <cmath>
+
 #include <engine/shared/config.h>
 
 #include <game/generated/client_data.h>
@@ -292,6 +294,26 @@ void CEffects::HammerHit(vec2 Pos, float Alpha)
 	m_pClient->m_Particles.Add(CParticles::GROUP_EXPLOSIONS, &p);
 	if(g_Config.m_SndGame)
 		m_pClient->m_Sounds.PlayAt(CSounds::CHN_WORLD, SOUND_HAMMER_HIT, 1.0f, Pos);
+}
+
+void CEffects::LightFlame(vec2 Pos)
+{
+	if(!m_Add50hz)
+		return;
+
+	CParticle p;
+	p.SetDefault();
+	p.m_Spr = SPRITE_PART_SMOKE;
+	p.m_Pos = Pos;
+	p.m_LifeSpan = 0.3f;
+	p.m_StartSize = 20.0f;
+	p.m_EndSize = 0;
+	p.m_Gravity = random_float(-1.0f, 1.0f) * -10000.0f;
+	p.m_Rot = random_angle();
+	p.m_Collides = false;
+	p.m_Vel = random_direction() * (std::pow(random_float(), 3) * 200.0f);
+	p.m_Color = mix(vec4(1.0f, 0.8f, 64 / 255.0f, 1.0f), vec4(237 / 255.0f, 28 / 255.0f, 36 / 255.0f, 1.0f), random_float());
+	m_pClient->m_Particles.Add(CParticles::GROUP_GENERAL, &p);
 }
 
 void CEffects::OnRender()
