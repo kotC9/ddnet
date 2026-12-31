@@ -727,17 +727,17 @@ bool CMinetee::OnInput(const IInput::CEvent &Event)
 		return false;
 	}
 
-	if(Event.m_Key == KEY_MOUSE_2)
+	if(Event.m_Key == KEY_MOUSE_1)
 	{
-		// right-click places a block; mouse2 keeps its DDNet job (hook) while
-		// the fast bar has no block to spend
+		// A selected block consumes mouse1 for placement instead of firing the
+		// hammer. Weapon cells keep DDNet's ordinary click-to-swing behavior.
 		if((Event.m_Flags & IInput::FLAG_PRESS) && FirstBlockSlot() >= 0)
 		{
 			PlaceBlock();
 			return true;
 		}
-		return false;
 	}
 
+	// Mouse2 always remains DDNet's hook, including while a block is selected.
 	return false;
 }

@@ -198,6 +198,7 @@ public:
 		int m_Flags;
 		bool m_ShowIps;
 		bool m_DebugDummy;
+		bool m_FakeClient;
 
 		const IConsole::CCommandInfo *m_pRconCmdToSend;
 
@@ -225,7 +226,7 @@ public:
 
 		bool IncludedInServerInfo() const
 		{
-			return m_State != STATE_EMPTY && !m_DebugDummy;
+			return m_State != STATE_EMPTY && !m_DebugDummy && !m_FakeClient;
 		}
 	};
 

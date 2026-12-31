@@ -992,12 +992,10 @@ bool CGameControllerMineTee::CanSpawnBot(int Team, vec2 *pOutPos, int BotType, i
 			continue;
 		}
 
-		// no other tees (players or animals) on top of the spawn spot. MineTee used a
-		// 1200px exclusion, but its spawn area was the same 24 tiles widened by 10, so
-		// only the far corners of that box could ever clear it; with DDNet's maps that
-		// left animals effectively unable to spawn, so the port keeps a tighter radius
+		// Keep other tees out of the spawn tile without excluding the whole search
+		// area around the real player that drives this spawn search.
 		CEntity *apEnts[8];
-		if(GameServer()->m_World.FindEntities(P, 700.0f, apEnts, 8, CGameWorld::ENTTYPE_CHARACTER))
+		if(GameServer()->m_World.FindEntities(P, 64.0f, apEnts, 8, CGameWorld::ENTTYPE_CHARACTER))
 		{
 			Eval.m_Got = false;
 			continue;

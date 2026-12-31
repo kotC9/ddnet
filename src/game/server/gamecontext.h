@@ -250,6 +250,7 @@ public:
 	void CreateSoundGlobal(int Sound, int Target = -1);
 
 	// MineTee: fake client slots hosting the animal bots, see phase B1
+	int m_NextBotSpawnSearchTick = 0;
 	void InitBots();
 	void CreateBot(int ClientID, int BotType);
 	void UpdateBotInfo(int ClientID);

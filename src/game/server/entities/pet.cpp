@@ -113,7 +113,7 @@ void CPet::TickBotAI()
 			for(int i = 0; i < MAX_CLIENTS; ++i)
 			{
 				CPlayer *pPlayer = GameServer()->m_apPlayers[i];
-				if(!pPlayer || pPlayer == m_pPlayer || pPlayer == m_pOwner || !pPlayer->GetCharacter())
+				if(!pPlayer || pPlayer->IsBot() || pPlayer == m_pPlayer || pPlayer == m_pOwner || !pPlayer->GetCharacter())
 					continue;
 				const vec2 BotPos = pPlayer->GetCharacter()->m_Pos;
 				if(length(BotPos - m_Pos) < 300.0f && !Collision()->IntersectLine(m_Pos, BotPos, nullptr, nullptr))

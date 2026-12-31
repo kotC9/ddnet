@@ -18,6 +18,8 @@
 
 #include <game/client/prediction/gameworld.h>
 
+#include <cstdint>
+
 // components
 #include "components/background.h"
 #include "components/binds.h"
@@ -190,6 +192,8 @@ private:
 	// MineTee: the ambient mt-light darkness from Sv_MtLight, -1 until the first
 	// message arrives on this connection
 	int m_MtLightLevel = -1;
+	bool m_MapLayersDirty = false;
+	int64_t m_LastMapLayersRebuild = 0;
 
 	void ProcessEvents();
 	void UpdatePositions();

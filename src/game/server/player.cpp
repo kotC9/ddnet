@@ -378,38 +378,43 @@ void CPlayer::Snap(int SnappingClient)
 	if(SnappingClient != m_ClientID && g_Config.m_SvHideScore)
 		Score = -9999;
 
-	if(!Server()->IsSixup(SnappingClient))
+	// MineTee bots use ClientInfo + Character + DDNetPlayer snapshots. PlayerInfo
+	// would add them to scoreboards, nameplates and the real-player player list.
+	if(!m_Bot)
 	{
-		CNetObj_PlayerInfo *pPlayerInfo = Server()->SnapNewItem<CNetObj_PlayerInfo>(id);
-		if(!pPlayerInfo)
-			return;
-
-		pPlayerInfo->m_Latency = Latency;
-		pPlayerInfo->m_Score = Score;
-		pPlayerInfo->m_Local = (int)(m_ClientID == SnappingClient && (m_Paused != PAUSE_PAUSED || SnappingClientVersion >= VERSION_DDNET_OLD));
-		pPlayerInfo->m_ClientID = id;
-		pPlayerInfo->m_Team = m_Team;
-		if(SnappingClientVersion < VERSION_DDNET_INDEPENDENT_SPECTATORS_TEAM)
+		if(!Server()->IsSixup(SnappingClient))
 		{
-			// In older versions the SPECTATORS TEAM was also used if the own player is in PAUSE_PAUSED or if any player is in PAUSE_SPEC.
-			pPlayerInfo->m_Team = (m_Paused != PAUSE_PAUSED || m_ClientID != SnappingClient) && m_Paused < PAUSE_SPEC ? m_Team : TEAM_SPECTATORS;
+			CNetObj_PlayerInfo *pPlayerInfo = Server()->SnapNewItem<CNetObj_PlayerInfo>(id);
+			if(!pPlayerInfo)
+				return;
+
+			pPlayerInfo->m_Latency = Latency;
+			pPlayerInfo->m_Score = Score;
+			pPlayerInfo->m_Local = (int)(m_ClientID == SnappingClient && (m_Paused != PAUSE_PAUSED || SnappingClientVersion >= VERSION_DDNET_OLD));
+			pPlayerInfo->m_ClientID = id;
+			pPlayerInfo->m_Team = m_Team;
+			if(SnappingClientVersion < VERSION_DDNET_INDEPENDENT_SPECTATORS_TEAM)
+			{
+				// In older versions the SPECTATORS TEAM was also used if the own player is in PAUSE_PAUSED or if any player is in PAUSE_SPEC.
+				pPlayerInfo->m_Team = (m_Paused != PAUSE_PAUSED || m_ClientID != SnappingClient) && m_Paused < PAUSE_SPEC ? m_Team : TEAM_SPECTATORS;
+			}
 		}
-	}
-	else
-	{
-		protocol7::CNetObj_PlayerInfo *pPlayerInfo = Server()->SnapNewItem<protocol7::CNetObj_PlayerInfo>(id);
-		if(!pPlayerInfo)
-			return;
+		else
+		{
+			protocol7::CNetObj_PlayerInfo *pPlayerInfo = Server()->SnapNewItem<protocol7::CNetObj_PlayerInfo>(id);
+			if(!pPlayerInfo)
+				return;
 
-		pPlayerInfo->m_PlayerFlags = PlayerFlags_SixToSeven(m_PlayerFlags);
-		if(SnappingClientVersion >= VERSION_DDRACE && (m_PlayerFlags & PLAYERFLAG_AIM))
-			pPlayerInfo->m_PlayerFlags |= protocol7::PLAYERFLAG_AIM;
-		if(Server()->ClientAuthed(m_ClientID))
-			pPlayerInfo->m_PlayerFlags |= protocol7::PLAYERFLAG_ADMIN;
+			pPlayerInfo->m_PlayerFlags = PlayerFlags_SixToSeven(m_PlayerFlags);
+			if(SnappingClientVersion >= VERSION_DDRACE && (m_PlayerFlags & PLAYERFLAG_AIM))
+				pPlayerInfo->m_PlayerFlags |= protocol7::PLAYERFLAG_AIM;
+			if(Server()->ClientAuthed(m_ClientID))
+				pPlayerInfo->m_PlayerFlags |= protocol7::PLAYERFLAG_ADMIN;
 
-		// Times are in milliseconds for 0.7
-		pPlayerInfo->m_Score = Score == -9999 ? -1 : -Score * 1000;
-		pPlayerInfo->m_Latency = Latency;
+			// Times are in milliseconds for 0.7
+			pPlayerInfo->m_Score = Score == -9999 ? -1 : -Score * 1000;
+			pPlayerInfo->m_Latency = Latency;
+		}
 	}
 
 	if(m_ClientID == SnappingClient && (m_Team == TEAM_SPECTATORS || m_Paused))
@@ -723,6 +728,7 @@ bool CPlayer::SetTimerType(int TimerType)
 void CPlayer::SetBot(int BotType)
 {
 	m_Bot = true;
+	SetAfk(false);
 	m_Spawning = true;
 	m_BotType = BotType;
 	m_BotSubType = 0;
@@ -755,24 +761,39 @@ void CPlayer::TryRespawn()
 		// not respawn as ownerless characters after death.
 		if(m_BotType == BOT_PET)
 			return;
-		if(m_BotType == BOT_ANIMAL)
-			m_BotSubType = rand() % NUM_ANIMALS;
-		else if(m_BotType == BOT_MONSTER)
-			m_BotSubType = rand() % NUM_MONSTERS;
-		GameServer()->UpdateBotInfo(m_ClientID);
-		if(!GameServer()->m_pController->CanSpawnBot(m_Team, &SpawnPos, m_BotType, m_BotSubType))
+		// Share one expensive light/spawn search per tick. Bots whose search is
+		// deferred stay due, so the next bot gets its turn on the following tick.
+		if(Server()->Tick() < GameServer()->m_NextBotSpawnSearchTick)
 			return;
+		GameServer()->m_NextBotSpawnSearchTick = Server()->Tick() + 1;
+		int BotSubType = m_BotSubType;
+		if(m_BotType == BOT_ANIMAL)
+			BotSubType = rand() % NUM_ANIMALS;
+		else if(m_BotType == BOT_MONSTER)
+			BotSubType = rand() % NUM_MONSTERS;
+		if(!GameServer()->m_pController->CanSpawnBot(m_Team, &SpawnPos, m_BotType, BotSubType))
+		{
+			// Light evaluation is expensive; do not retry every unsuccessful bot
+			// spawn on every server tick while no real player is nearby. Leaving
+			// m_Spawning set would make this bot retry every tick and starve the
+			// remaining bots behind the shared search throttle.
+			m_Spawning = false;
+			m_DieTick = Server()->Tick() + 5 * Server()->TickSpeed();
+			return;
+		}
+		m_BotSubType = BotSubType;
+		GameServer()->UpdateBotInfo(m_ClientID);
 	}
 	else if(!GotSpawn && !GameServer()->m_pController->CanSpawn(m_Team, &SpawnPos, GameServer()->GetDDRaceTeam(m_ClientID)))
 		return;
 
 	m_WeakHookSpawn = false;
 	m_Spawning = false;
-	if(m_BotType == BOT_ANIMAL)
+	if(m_Bot && m_BotType == BOT_ANIMAL)
 		m_pCharacter = new(m_ClientID) CAnimal(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
-	else if(m_BotType == BOT_MONSTER)
+	else if(m_Bot && m_BotType == BOT_MONSTER)
 		m_pCharacter = new(m_ClientID) CMonster(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
-	else if(m_BotType == BOT_BOSS)
+	else if(m_Bot && m_BotType == BOT_BOSS)
 		m_pCharacter = new(m_ClientID) CBossDune(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
 	else
 		m_pCharacter = new(m_ClientID) CCharacter(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));

@@ -554,6 +554,8 @@ void CGameClient::OnConnected()
 
 void CGameClient::OnReset()
 {
+	m_MapLayersDirty = false;
+	m_LastMapLayersRebuild = 0;
 	m_aLastNewPredictedTick[0] = -1;
 	m_aLastNewPredictedTick[1] = -1;
 
@@ -692,6 +694,15 @@ void CGameClient::OnRender()
 			m_Menus.PopupWarning(pWarning->m_aWarningTitle[0] == '\0' ? Localize("Warning") : pWarning->m_aWarningTitle, pWarning->m_aWarningMsg, "Ok", pWarning->m_AutoHide ? 10s : 0s);
 			pWarning->m_WasShown = true;
 		}
+	}
+
+	if(m_MapLayersDirty && Client()->State() == IClient::STATE_ONLINE && m_Snap.m_pLocalCharacter &&
+		time_get() - m_LastMapLayersRebuild >= time_freq())
+	{
+		m_MapLayersBackground.OnMapLoad();
+		m_MapLayersForeground.OnMapLoad();
+		m_LastMapLayersRebuild = time_get();
+		m_MapLayersDirty = false;
 	}
 
 	// render all systems
@@ -872,6 +883,10 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 		CNetMsg_Sv_TileModif *pMsg = (CNetMsg_Sv_TileModif *)pRawMsg;
 		Collision()->ModifTile(
 			ivec2(pMsg->m_X, pMsg->m_Y), pMsg->m_Group, pMsg->m_Layer, pMsg->m_Index, pMsg->m_Flags, pMsg->m_Reserved);
+		// Tile visuals and their index buffers are cached at map load. Rebuild
+		// them once per render after both art and collision mirrors have changed
+		// so destroyed blocks disappear and regenerated skip runs are rendered.
+		m_MapLayersDirty = true;
 		return;
 	}
 

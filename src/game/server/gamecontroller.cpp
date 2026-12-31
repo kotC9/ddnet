@@ -688,7 +688,7 @@ void IGameController::Snap(int SnappingClient)
 	// MineTee: the original MineTee HUD is hearts + armor + weapon ammo only,
 	// no DDRace jump/capability state (the blue jump stars) next to it
 	if(!str_comp(g_Config.m_SvGametype, "minetee"))
-		pGameInfoEx->m_Flags2 = GAMEINFOFLAG2_HUD_HEALTH_ARMOR | GAMEINFOFLAG2_HUD_AMMO;
+		pGameInfoEx->m_Flags2 = GAMEINFOFLAG2_HUD_HEALTH_ARMOR | GAMEINFOFLAG2_HUD_AMMO | GAMEINFOFLAG2_ALLOW_X_SKINS;
 	if(g_Config.m_SvNoWeakHook)
 		pGameInfoEx->m_Flags2 |= GAMEINFOFLAG2_NO_WEAK_HOOK;
 	pGameInfoEx->m_Version = GAMEINFO_CURVERSION;

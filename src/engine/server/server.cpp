@@ -310,6 +310,7 @@ void CServer::CClient::Reset()
 	m_Flags = 0;
 	m_ClientCapabilities = 0;
 	m_RedirectDropTime = 0;
+	m_FakeClient = false;
 }
 
 CServer::CServer()
@@ -434,6 +435,16 @@ bool CServer::SetClientNameImpl(int ClientID, const char *pNameRequest, bool Set
 
 	char aNameTry[MAX_NAME_LENGTH];
 	str_copy(aNameTry, aTrimmedName);
+
+	// MineTee fake clients intentionally share an empty name. Real clients keep
+	// DDNet's automatic "(n)name" fallback for empty or duplicate requests.
+	if(m_aClients[ClientID].m_FakeClient && !aTrimmedName[0])
+	{
+		const bool Changed = str_comp(m_aClients[ClientID].m_aName, aNameTry) != 0;
+		if(Set)
+			m_aClients[ClientID].m_aName[0] = '\0';
+		return Changed;
+	}
 
 	if(!IsClientNameAvailable(ClientID, aNameTry))
 	{
@@ -577,6 +588,7 @@ int CServer::Init()
 		Client.m_TrafficSince = 0;
 		Client.m_ShowIps = false;
 		Client.m_DebugDummy = false;
+		Client.m_FakeClient = false;
 		Client.m_AuthKey = -1;
 		Client.m_Latency = 0;
 		Client.m_Sixup = false;
@@ -671,6 +683,8 @@ void CServer::InitClientBot(int ClientID)
 	m_aClients[ClientID].m_State = CClient::STATE_INGAME;
 	m_aClients[ClientID].m_DDNetVersion = DDNET_VERSION_NUMBER;
 	m_aClients[ClientID].m_DDNetVersionSettled = true;
+	m_aClients[ClientID].m_FakeClient = true;
+	ExpireServerInfo();
 }
 
 void CServer::GetClientAddr(int ClientID, char *pAddrStr, int Size) const
@@ -734,7 +748,7 @@ int CServer::ClientCount() const
 	int ClientCount = 0;
 	for(const auto &Client : m_aClients)
 	{
-		if(Client.m_State != CClient::STATE_EMPTY)
+		if(Client.m_State != CClient::STATE_EMPTY && !Client.m_FakeClient)
 		{
 			ClientCount++;
 		}
@@ -748,7 +762,7 @@ int CServer::DistinctClientCount() const
 	NETADDR aAddresses[MAX_CLIENTS];
 	for(int i = 0; i < MAX_CLIENTS; i++)
 	{
-		if(m_aClients[i].m_State != CClient::STATE_EMPTY)
+		if(m_aClients[i].m_State != CClient::STATE_EMPTY && !m_aClients[i].m_FakeClient)
 		{
 			GetClientAddr(i, &aAddresses[i]);
 		}
@@ -758,12 +772,13 @@ int CServer::DistinctClientCount() const
 	for(int i = 0; i < MAX_CLIENTS; i++)
 	{
 		// connecting clients with spoofed ips can clog slots without being ingame
-		if(ClientIngame(i))
+		if(ClientIngame(i) && !m_aClients[i].m_FakeClient)
 		{
 			ClientCount++;
 			for(int j = 0; j < i; j++)
 			{
-				if(!net_addr_comp_noport(&aAddresses[i], &aAddresses[j]))
+				if(ClientIngame(j) && !m_aClients[j].m_FakeClient &&
+					!net_addr_comp_noport(&aAddresses[i], &aAddresses[j]))
 				{
 					ClientCount--;
 					break;
@@ -1226,6 +1241,7 @@ int CServer::DelClientCallback(int ClientID, const char *pReason, void *pUser)
 	pThis->m_aClients[ClientID].m_TrafficSince = 0;
 	pThis->m_aClients[ClientID].m_ShowIps = false;
 	pThis->m_aClients[ClientID].m_DebugDummy = false;
+	pThis->m_aClients[ClientID].m_FakeClient = false;
 	pThis->m_aPrevStates[ClientID] = CClient::STATE_EMPTY;
 	pThis->m_aClients[ClientID].m_Snapshots.PurgeAll();
 	pThis->m_aClients[ClientID].m_Sixup = false;
@@ -3216,7 +3232,7 @@ void CServer::ConStatus(IConsole::IResult *pResult, void *pUser)
 
 	for(int i = 0; i < MAX_CLIENTS; i++)
 	{
-		if(pThis->m_aClients[i].m_State == CClient::STATE_EMPTY)
+		if(pThis->m_aClients[i].m_State == CClient::STATE_EMPTY || pThis->m_aClients[i].m_FakeClient)
 			continue;
 
 		if(!str_utf8_find_nocase(pThis->m_aClients[i].m_aName, pName))
