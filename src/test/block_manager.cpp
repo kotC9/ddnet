@@ -54,6 +54,108 @@ TEST(BlockManagerTest, ParseBlocks)
 	EXPECT_EQ(Type, 0);
 }
 
+TEST(BlockManagerTest, CookOutputValidation)
+{
+	CBlockManager::CBlockInfo Info;
+	Info.Reset();
+	EXPECT_FALSE(Info.HasValidCookOutput());
+
+	// Empty, zero-amount, and out-of-range outputs are not cookable. A mixed
+	// recipe must also be rejected as a whole: accepting its valid entries while
+	// skipping the others would consume the input without all configured drops.
+	Info.m_vOnCook[0] = 1;
+	Info.m_vOnCook[1] = 0;
+	Info.m_vOnCook[CBlockManager::MAX_BLOCKS] = 1;
+	EXPECT_FALSE(Info.HasValidCookOutput());
+
+	Info.m_vOnCook[2] = 1;
+	EXPECT_FALSE(Info.HasValidCookOutput());
+
+	Info.m_vOnCook.erase(0);
+	Info.m_vOnCook.erase(1);
+	Info.m_vOnCook.erase(CBlockManager::MAX_BLOCKS);
+	EXPECT_TRUE(Info.HasValidCookOutput());
+}
+
+TEST(BlockManagerTest, RecipeAmountsDoNotWrap)
+{
+	char aJson[] =
+		"["
+		"{\"name\":\"AIR\"},"
+		"{\"name\":\"COOK\",\"onCook\":{\"2\":256}},"
+		"{\"name\":\"BREAK\",\"onBreak\":{\"2\":256}},"
+		"{\"name\":\"CRAFT\",\"craftNum\":256,\"craft\":["
+		"{\"2\":256},{\"0\":0},{\"0\":0},{\"0\":0},{\"0\":0},{\"0\":0},{\"0\":0},{\"0\":0},{\"0\":0}]}"
+		"]";
+	CBlockManager Manager;
+	ASSERT_TRUE(Manager.Init(aJson, str_length(aJson)));
+
+	// Keep the parsed value wide so validation, rather than a cast, rejects it.
+	EXPECT_EQ(Manager.GetBlockInfo(1)->m_vOnCook[2], 256);
+	EXPECT_FALSE(Manager.GetBlockInfo(1)->HasValidCookOutput());
+	EXPECT_EQ(Manager.GetBlockInfo(2)->m_vOnBreak[2], 256);
+	EXPECT_FALSE(Manager.GetBlockInfo(2)->HasValidBreakOutput());
+	EXPECT_EQ(Manager.GetBlockInfo(3)->m_vCraft[0][2], 256);
+	EXPECT_EQ(Manager.GetBlockInfo(3)->m_CraftNum, 256);
+	EXPECT_FALSE(Manager.GetBlockInfo(3)->HasValidCraftOutput());
+}
+
+TEST(BlockManagerTest, RejectMalformedRecipeNumbers)
+{
+	char aTooLarge[] = "[{\"name\":\"A\",\"onCook\":{\"2\":2147483648}}]";
+	char aFraction[] = "[{\"name\":\"A\",\"onCook\":{\"2\":1.5}}]";
+	char aBadKey[] = "[{\"name\":\"A\",\"onCook\":{\"2junk\":1}}]";
+	CBlockManager Manager;
+	EXPECT_FALSE(Manager.Init(aTooLarge, str_length(aTooLarge)));
+	EXPECT_FALSE(Manager.Init(aFraction, str_length(aFraction)));
+	EXPECT_FALSE(Manager.Init(aBadKey, str_length(aBadKey)));
+}
+
+TEST(BlockManagerTest, ValidateBreakProbabilitiesAndPlaceholders)
+{
+	char aValid[] =
+		"["
+		"{\"name\":\"AIR\"},"
+		"{\"name\":\"LEAF\",\"onBreak\":{\"2\":1,\"3\":1},\"probabilityOnBreak\":{\"2\":20,\"3\":50}},"
+		"{\"name\":\"EMPTY\",\"onBreak\":{\"0\":0}},"
+		"{\"name\":\"MIXED\",\"onBreak\":{\"0\":0,\"2\":1}}"
+		"]";
+	CBlockManager Manager;
+	ASSERT_TRUE(Manager.Init(aValid, str_length(aValid)));
+	EXPECT_TRUE(Manager.GetBlockInfo(1)->HasValidBreakOutput());
+	EXPECT_EQ(Manager.GetBlockInfo(1)->m_vProbabilityOnBreak[2], 20U);
+	EXPECT_EQ(Manager.GetBlockInfo(1)->m_vProbabilityOnBreak[3], 50U);
+	EXPECT_TRUE(Manager.GetBlockInfo(2)->HasValidBreakOutput());
+	EXPECT_TRUE(Manager.GetBlockInfo(3)->HasValidBreakOutput());
+
+	// Every probability must have a positive denominator and a matching output.
+	// These are configuration errors, not entries to skip during destruction.
+	char aZero[] = "[{\"name\":\"AIR\"},{\"name\":\"BAD\",\"onBreak\":{\"2\":1},\"probabilityOnBreak\":{\"2\":0}}]";
+	char aUnmatched[] = "[{\"name\":\"AIR\"},{\"name\":\"BAD\",\"onBreak\":{\"2\":1},\"probabilityOnBreak\":{\"3\":50}}]";
+	char aBadKey[] = "[{\"name\":\"AIR\"},{\"name\":\"BAD\",\"onBreak\":{\"2\":1},\"probabilityOnBreak\":{\"2junk\":20}}]";
+	char aFraction[] = "[{\"name\":\"AIR\"},{\"name\":\"BAD\",\"onBreak\":{\"2\":1},\"probabilityOnBreak\":{\"2\":1.5}}]";
+	EXPECT_FALSE(Manager.Init(aZero, str_length(aZero)));
+	EXPECT_FALSE(Manager.Init(aUnmatched, str_length(aUnmatched)));
+	EXPECT_FALSE(Manager.Init(aBadKey, str_length(aBadKey)));
+	EXPECT_FALSE(Manager.Init(aFraction, str_length(aFraction)));
+
+	// Keep the runtime validation defensive even if a block table is built by
+	// code rather than parsed from JSON.
+	CBlockManager::CBlockInfo Info;
+	Info.Reset();
+	Info.m_vOnBreak[2] = 1;
+	Info.m_vProbabilityOnBreak[2] = 0;
+	EXPECT_FALSE(Info.HasValidBreakOutput());
+	Info.m_vProbabilityOnBreak[2] = 1;
+	Info.m_vProbabilityOnBreak[3] = 1;
+	EXPECT_FALSE(Info.HasValidBreakOutput());
+
+	CBlockManager::CBlockInfo InvalidPlaceholder;
+	InvalidPlaceholder.Reset();
+	InvalidPlaceholder.m_vOnBreak[0] = 1;
+	EXPECT_FALSE(InvalidPlaceholder.HasValidBreakOutput());
+}
+
 TEST(BlockManagerTest, RejectInvalidInput)
 {
 	char aNotArray[] = "{\"name\": \"STONE\"}";

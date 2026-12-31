@@ -221,6 +221,7 @@ public:
 		std::shared_ptr<CHostLookup> m_pDnsblLookup;
 
 		bool m_Sixup;
+		int m_ClientCapabilities = 0;
 
 		bool IncludedInServerInfo() const
 		{
@@ -337,6 +338,7 @@ public:
 	int DistinctClientCount() const override;
 
 	int GetClientVersion(int ClientID) const override;
+	bool ClientHasCapability(int ClientID, int Capability) const override;
 	int SendMsg(CMsgPacker *pMsg, int Flags, int ClientID) override;
 
 	void DoSnapshot();

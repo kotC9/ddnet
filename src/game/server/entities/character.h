@@ -3,8 +3,11 @@
 #ifndef GAME_SERVER_ENTITIES_CHARACTER_H
 #define GAME_SERVER_ENTITIES_CHARACTER_H
 
+#include <base/math.h>
+
 #include <game/server/entity.h>
 #include <game/server/save.h>
+#include <game/server/cell_data.h>
 
 class CGameTeams;
 class CGameWorld;
@@ -46,6 +49,13 @@ public:
 	bool IsGrounded();
 
 	void SetWeapon(int W);
+	// MineTee P2: the first nine inventory cells are the hotbar. These methods
+	// mirror the original inventory selection while retaining DDNet's input
+	// wire format (wanted weapon 1..9, next/previous weapon counters).
+	void SetInventoryItem(int Index);
+	void HandleInventoryItemSwitch();
+	void DoInventoryItemSwitch();
+	void SyncMineTeeInventoryWeapon();
 	void SetJetpack(bool Active);
 	void SetSolo(bool Solo);
 	void SetSuper(bool Super);
@@ -64,7 +74,7 @@ public:
 	void ResetInput();
 	void FireWeapon();
 
-	void Die(int Killer, int Weapon, bool SendKillMsg = true);
+	virtual void Die(int Killer, int Weapon, bool SendKillMsg = true);
 	// MineTee: virtual so bot subclasses (dune boss) can intercept incoming
 	// damage, the original overrode it the same way
 	virtual bool TakeDamage(vec2 Force, int Dmg, int From, int Weapon);
@@ -79,7 +89,13 @@ public:
 	bool Remove();
 
 	bool IncreaseHealth(int Amount);
+	// MineTee monsters and the dune boss use health above the player HUD's
+	// ten-heart cap. The setter keeps the original 0..999 authority range.
+	void SetHealth(int Health) { m_Health = clamp(Health, 0, 999); }
 	bool IncreaseArmor(int Amount);
+	// Apply both food rewards or neither. Each value still clamps at 10; if
+	// either pool is already full, the complete pickup is rejected.
+	bool IncreaseHealthAndArmor(int HealthAmount, int ArmorAmount);
 
 	void GiveWeapon(int Weapon, bool Remove = false);
 	void GiveNinja();
@@ -112,6 +128,12 @@ protected:
 
 	int m_LastWeapon;
 	int m_QueuedWeapon;
+
+	// MineTee hotbar selection. The inventory itself belongs to CPlayer and
+	// persists for the session; these indices only describe the active view.
+	int m_ActiveInventoryItem;
+	int m_LastInventoryItem;
+	int m_QueuedInventoryItem;
 
 	int m_ReloadTimer;
 	int m_AttackTick;
@@ -234,6 +256,7 @@ public:
 	int GetLastWeapon() { return m_LastWeapon; }
 	void SetLastWeapon(int LastWeap) { m_LastWeapon = LastWeap; }
 	int GetActiveWeapon() { return m_Core.m_ActiveWeapon; }
+	int ActiveInventoryItem() const { return m_ActiveInventoryItem; }
 	void SetActiveWeapon(int ActiveWeap) { m_Core.m_ActiveWeapon = ActiveWeap; }
 	void SetLastAction(int LastAction) { m_LastAction = LastAction; }
 	int GetArmor() { return m_Armor; }

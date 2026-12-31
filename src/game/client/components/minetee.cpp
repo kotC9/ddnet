@@ -4,6 +4,7 @@
 #include <engine/graphics.h>
 #include <engine/keys.h>
 #include <engine/shared/config.h>
+#include <engine/shared/protocol_ex.h>
 #include <engine/textrender.h>
 
 #include <game/block_manager.h>
@@ -51,6 +52,8 @@ void CMinetee::OnReset()
 	m_CellsValid = false;
 	mem_zero(m_aCellItems, sizeof(m_aCellItems));
 	mem_zero(m_aCellAmounts, sizeof(m_aCellAmounts));
+	m_NumChestCells = NUM_MT_CELLS_CHEST;
+	m_ExtendedCells = false;
 	m_WindowType = CELLS_MT_NONE;
 	m_SelectorMouse = vec2(0.0f, 0.0f);
 	m_MousePressed = false;
@@ -61,13 +64,33 @@ void CMinetee::OnReset()
 
 void CMinetee::OnMessage(int MsgType, void *pRawMsg)
 {
+	if(MsgType == NETMSGTYPE_SV_MTCHESTCELLS)
+	{
+		if(!Client()->ServerHasCapability(SERVERCAPFLAG_MINETEEEXTENDEDCELLS))
+			return;
+		CNetMsg_Sv_MtChestCells *pMsg = (CNetMsg_Sv_MtChestCells *)pRawMsg;
+		const int NumItems = clamp(pMsg->m_NumItems, 0, (int)NUM_MT_CELLS_CHEST_MAX);
+		for(int i = 0; i < NUM_MT_CELLS_CHEST_MAX; i++)
+		{
+			const int Index = MT_CELLS_CHEST_BASE + i;
+			m_aCellItems[Index] = i < NumItems ? (unsigned char)pMsg->m_aItemId[i] : 0;
+			m_aCellAmounts[Index] = i < NumItems ? (unsigned char)pMsg->m_aAmount[i] : 0;
+		}
+		m_NumChestCells = NumItems;
+		// This message is sent after the legacy open-chest message. Its arrival
+		// also proves that the server accepted our capability response.
+		m_ExtendedCells = true;
+		return;
+	}
+
 	if(MsgType != NETMSGTYPE_SV_MTCELLS)
 		return;
 
 	CNetMsg_Sv_MtCells *pMsg = (CNetMsg_Sv_MtCells *)pRawMsg;
 
-	// the view types address zones of the global grid, an inventory view is
-	// also the data-only feed keeping those rows fresh under other windows
+	// The view types address zones of the global grid, an inventory view is
+	// also the data-only feed keeping those rows fresh under other windows.
+	// Craft cells use the extended internal base even on the legacy wire.
 	int Base = -1;
 	int ZoneCells = 0;
 	switch(pMsg->m_CellType)
@@ -81,7 +104,7 @@ void CMinetee::OnMessage(int MsgType, void *pRawMsg)
 		ZoneCells = NUM_MT_CELLS_CHEST;
 		break;
 	case CELLS_MT_CRAFT_TABLE:
-		Base = MT_CELLS_CRAFT_BASE;
+		Base = MT_CELLS_CRAFT_BASE_EXTENDED;
 		ZoneCells = NUM_MT_CELLS_CRAFT;
 		break;
 	default:
@@ -96,18 +119,34 @@ void CMinetee::OnMessage(int MsgType, void *pRawMsg)
 	}
 
 	const int NumItems = clamp(pMsg->m_NumItems, 0, ZoneCells);
-	for(int i = 0; i < ZoneCells; i++)
+	if(pMsg->m_CellType == CELLS_MT_CHEST)
 	{
-		const int Index = Base + i;
-		if(i < NumItems)
+		// A legacy chest push is authoritative for the old nine-cell view and
+		// clears any stale extended cells left by a previous window.
+		for(int i = 0; i < NUM_MT_CELLS_CHEST_MAX; i++)
 		{
-			m_aCellItems[Index] = (unsigned char)pMsg->m_aItemId[i];
-			m_aCellAmounts[Index] = (unsigned char)pMsg->m_aAmount[i];
+			const int Index = MT_CELLS_CHEST_BASE + i;
+			m_aCellItems[Index] = i < NumItems ? (unsigned char)pMsg->m_aItemId[i] : 0;
+			m_aCellAmounts[Index] = i < NumItems ? (unsigned char)pMsg->m_aAmount[i] : 0;
 		}
-		else
+		m_NumChestCells = NUM_MT_CELLS_CHEST;
+		m_ExtendedCells = false;
+	}
+	else
+	{
+		for(int i = 0; i < ZoneCells; i++)
 		{
-			m_aCellItems[Index] = 0;
-			m_aCellAmounts[Index] = 0;
+			const int Index = Base + i;
+			if(i < NumItems)
+			{
+				m_aCellItems[Index] = (unsigned char)pMsg->m_aItemId[i];
+				m_aCellAmounts[Index] = (unsigned char)pMsg->m_aAmount[i];
+			}
+			else
+			{
+				m_aCellItems[Index] = 0;
+				m_aCellAmounts[Index] = 0;
+			}
 		}
 	}
 	if(pMsg->m_CellType == CELLS_MT_INVENTORY)
@@ -121,12 +160,16 @@ void CMinetee::OnMessage(int MsgType, void *pRawMsg)
 		if(m_WindowType == CELLS_MT_NONE)
 			m_SelectorMouse = vec2(0.0f, 0.0f);
 		m_WindowType = pMsg->m_CellType;
+		if(pMsg->m_CellType != CELLS_MT_CHEST)
+			m_ExtendedCells = false;
 	}
 }
 
 void CMinetee::CloseWindow()
 {
 	m_WindowType = CELLS_MT_NONE;
+	m_NumChestCells = NUM_MT_CELLS_CHEST;
+	m_ExtendedCells = false;
 	m_SelectedCell = -1;
 	m_SelectedQty = 0;
 	m_MousePressed = false;
@@ -137,15 +180,20 @@ int CMinetee::FirstBlockSlot() const
 	if(!m_CellsValid)
 		return -1;
 
-	// the two fast-bar placement slots, mirrors NUM_ACTIVE_BLOCKS on the
-	// server and the 0..2 range of Cl_MtInput on the wire; cell item ids
-	// 1..NUM_WEAPONS are weapon items (original protocol numbering, id 0 is
-	// the empty cell), only blocks can be placed
-	enum
+	// Prefer the cell selected by the 1..9 hotbar keys. The fallback keeps the
+	// original two-slot clients useful: their input has no MineTee selection,
+	// so the first placeable block is used just as it was before P2.
+	const int Wanted = m_pClient->m_Controls.m_aInputData[g_Config.m_ClDummy].m_WantedWeapon;
+	if(Wanted >= 1 && Wanted <= NUM_MT_CELLS_HOTBAR)
 	{
-		NUM_MT_ACTIVE_BLOCKS = 2
-	};
-	for(int i = 0; i < NUM_MT_ACTIVE_BLOCKS && i < NUM_MT_CELLS_HOTBAR; i++)
+		const int Slot = Wanted - 1;
+		if(m_aCellAmounts[Slot] > 0 && m_aCellItems[Slot] > NUM_WEAPONS)
+			return Slot;
+		// A valid hotbar key selects that cell exactly. In particular, selecting
+		// a weapon must not unexpectedly place a block from another cell.
+		return -1;
+	}
+	for(int i = 0; i < NUM_MT_CELLS_HOTBAR; i++)
 	{
 		if(m_aCellAmounts[i] > 0 && m_aCellItems[i] > NUM_WEAPONS)
 			return i;
@@ -168,69 +216,82 @@ void CMinetee::SendInput(int PutBlock, int WantedX, int WantedY, int UseBlock, i
 	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH);
 }
 
-void CMinetee::SendMoveCell(int From, int To, int Qty)
+bool CMinetee::SendMoveCell(int From, int To, int Qty)
 {
-	if(Client()->State() != IClient::STATE_ONLINE)
-		return;
+	if(Client()->State() != IClient::STATE_ONLINE || From < 0 || From >= MT_CELLS_TOTAL_EXTENDED ||
+		To < -1 || To >= MT_CELLS_TOTAL_EXTENDED || From == To || Qty <= 0 || Qty > 255)
+		return false;
+
+	if(m_ExtendedCells)
+	{
+		CNetMsg_Cl_MtMoveChestCell Msg;
+		Msg.m_From = From;
+		Msg.m_To = To;
+		Msg.m_Qty = Qty;
+		Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH);
+		return true;
+	}
+
+	const int LegacyFrom = MtCellIndexToLegacy(From);
+	const int LegacyTo = To == -1 ? -1 : MtCellIndexToLegacy(To);
+	if(LegacyFrom < 0 || (To != -1 && LegacyTo < 0))
+		return false;
 
 	CNetMsg_Cl_MtMoveCell Msg;
-	Msg.m_From = From;
-	Msg.m_To = To;
-	Msg.m_Qty = clamp(Qty, 1, 255);
+	Msg.m_From = LegacyFrom;
+	Msg.m_To = LegacyTo;
+	Msg.m_Qty = Qty;
 	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH);
+	return true;
 }
 
 void CMinetee::DoMoveCell(int From, int To, int Qty)
 {
-	if(From < 0 || From >= MT_CELLS_TOTAL || Qty <= 0 || To == From)
+	if(From < 0 || From >= MT_CELLS_TOTAL_EXTENDED || To < -1 || To >= MT_CELLS_TOTAL_EXTENDED ||
+		From == To || Qty <= 0 || Qty > 255)
 		return;
 
-	SendMoveCell(From, To, Qty);
-
-	// optimistic mirror of the server move so the window does not flicker
-	// until the server echoes the view back
-	const int Amount = clamp(Qty, 1, (int)m_aCellAmounts[From]);
-	if(To < 0 || To >= MT_CELLS_TOTAL || To == From)
-	{
-		// drag outside the window throws the stack to the ground
-		m_aCellAmounts[From] = (unsigned char)(m_aCellAmounts[From] - Amount);
-		if(m_aCellAmounts[From] == 0)
-			m_aCellItems[From] = 0;
+	const int CraftResult = MT_CELLS_CRAFT_BASE_EXTENDED + NUM_MT_CELLS_CRAFT - 1;
+	if(To == CraftResult)
 		return;
+
+	CCellData FromCell = {m_aCellItems[From], m_aCellAmounts[From]};
+	if(FromCell.m_ItemId == 0 || FromCell.m_Amount == 0 || Qty > FromCell.m_Amount)
+		return;
+
+	CCellData ToCell = {};
+	CCellData *pToCell = nullptr;
+	if(To != -1)
+	{
+		ToCell = {m_aCellItems[To], m_aCellAmounts[To]};
+		pToCell = &ToCell;
 	}
 
-	const int FromItem = m_aCellItems[From];
-	if(m_aCellItems[To] == 0)
+	if(From == CraftResult)
 	{
-		m_aCellItems[To] = (unsigned char)FromItem;
-		m_aCellAmounts[To] = (unsigned char)Amount;
-	}
-	else if(m_aCellItems[To] == FromItem)
-	{
-		const int Moved = std::min(Amount, 255 - (int)m_aCellAmounts[To]);
-		if(Moved <= 0)
+		// Craft results are server transactions: the server either inserts the
+		// whole result and consumes the recipe or creates one complete drop.
+		if(Qty != FromCell.m_Amount ||
+			(To != -1 && (To < MT_CELLS_INVENTORY_BASE || To >= MT_CELLS_CHEST_BASE)))
 			return;
-		m_aCellAmounts[To] = (unsigned char)(m_aCellAmounts[To] + Moved);
-		m_aCellAmounts[From] = (unsigned char)(m_aCellAmounts[From] - Moved);
-		if(m_aCellAmounts[From] == 0)
-			m_aCellItems[From] = 0;
-		return;
-	}
-	else
-	{
-		// MineTee swapped the two cells whole when the ids differ
-		const unsigned char TempItem = m_aCellItems[From];
-		const unsigned char TempAmount = m_aCellAmounts[From];
-		m_aCellItems[From] = m_aCellItems[To];
-		m_aCellAmounts[From] = m_aCellAmounts[To];
-		m_aCellItems[To] = TempItem;
-		m_aCellAmounts[To] = TempAmount;
+		SendMoveCell(From, To, Qty);
 		return;
 	}
 
-	m_aCellAmounts[From] = (unsigned char)(m_aCellAmounts[From] - Amount);
-	if(m_aCellAmounts[From] == 0)
-		m_aCellItems[From] = 0;
+	// Simulate the complete ordinary move before sending or changing the mirror.
+	// A rejected move therefore cannot look successful until the next refresh.
+	CCellData NewFrom = FromCell;
+	CCellData NewTo = ToCell;
+	if(!MoveCellData(&NewFrom, pToCell ? &NewTo : nullptr, Qty) || !SendMoveCell(From, To, Qty))
+		return;
+
+	m_aCellItems[From] = NewFrom.m_ItemId;
+	m_aCellAmounts[From] = NewFrom.m_Amount;
+	if(pToCell)
+	{
+		m_aCellItems[To] = NewTo.m_ItemId;
+		m_aCellAmounts[To] = NewTo.m_Amount;
+	}
 }
 
 void CMinetee::PlaceBlock()
@@ -504,7 +565,11 @@ void CMinetee::RenderBackground(const CUIRect &Screen, CUIRect *pBody, CUIRect *
 	// the same on ddnet's 1920x1080 ui units
 	int Rows = 3;
 	if(m_WindowType == CELLS_MT_CHEST)
-		Rows = 4; // chest row + inventory rows
+	{
+		const int ChestRows = clamp((m_NumChestCells + MT_WINDOW_COLS - 1) / MT_WINDOW_COLS,
+			0, NUM_MT_CELLS_CHEST_MAX / MT_WINDOW_COLS);
+		Rows = ChestRows + 3; // chest rows + inventory rows
+	}
 	else if(m_WindowType == CELLS_MT_CRAFT_TABLE)
 		Rows = 6; // 3x3 craft grid rows + inventory rows, the result floats
 			  // in the column right of the grid
@@ -559,23 +624,30 @@ void CMinetee::OnRender()
 		RenderCellZone(Body, MT_CELLS_INVENTORY_BASE, 3, MT_WINDOW_COLS, Mouse);
 	else if(m_WindowType == CELLS_MT_CHEST)
 	{
-		RenderCellZone(Body, MT_CELLS_CHEST_BASE, 1, MT_WINDOW_COLS, Mouse);
-		CUIRect Zone = Body;
-		Zone.HSplitTop(MT_WINDOW_CELL, nullptr, &Zone);
-		RenderCellZone(Zone, MT_CELLS_INVENTORY_BASE, 3, MT_WINDOW_COLS, Mouse);
+		const int ChestRows = clamp((m_NumChestCells + MT_WINDOW_COLS - 1) / MT_WINDOW_COLS,
+			0, NUM_MT_CELLS_CHEST_MAX / MT_WINDOW_COLS);
+		if(ChestRows > 0)
+		{
+			RenderCellZone(Body, MT_CELLS_CHEST_BASE, ChestRows, MT_WINDOW_COLS, Mouse);
+			CUIRect Zone = Body;
+			Zone.HSplitTop(ChestRows * MT_WINDOW_CELL, nullptr, &Zone);
+			RenderCellZone(Zone, MT_CELLS_INVENTORY_BASE, 3, MT_WINDOW_COLS, Mouse);
+		}
+		else
+			RenderCellZone(Body, MT_CELLS_INVENTORY_BASE, 3, MT_WINDOW_COLS, Mouse);
 	}
 	else if(m_WindowType == CELLS_MT_CRAFT_TABLE)
 	{
 		CUIRect Grid, Results, Zone = Body;
 		Zone.HSplitTop(3 * MT_WINDOW_CELL, &Grid, &Zone);
 		Grid.VSplitLeft(3.0f * MT_WINDOW_CELL, &Grid, &Results);
-		RenderCellZone(Grid, MT_CELLS_CRAFT_BASE, 3, 3, Mouse);
+		RenderCellZone(Grid, MT_CELLS_CRAFT_BASE_EXTENDED, 3, 3, Mouse);
 
 		CUIRect ResultCell = Results;
 		ResultCell.Margin((ResultCell.w - MT_WINDOW_CELL) / 2.0f, &ResultCell);
 		ResultCell.y += (ResultCell.h - MT_WINDOW_CELL) / 2.0f;
 		ResultCell.h = MT_WINDOW_CELL;
-		RenderCellButton(ResultCell, MT_CELLS_CRAFT_BASE + NUM_MT_CELLS_CRAFT - 1, Mouse);
+		RenderCellButton(ResultCell, MT_CELLS_CRAFT_BASE_EXTENDED + NUM_MT_CELLS_CRAFT - 1, Mouse);
 
 		RenderCellZone(Zone, MT_CELLS_INVENTORY_BASE, 3, MT_WINDOW_COLS, Mouse);
 	}

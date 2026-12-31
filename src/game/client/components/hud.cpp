@@ -1715,8 +1715,9 @@ void CHud::RenderMineTeeHotbar()
 {
 	// port of the original MineTee CHud::RenderInventoryHud: same 250-unit outbox
 	// at the screen bottom with 9 cells fed by the Sv_MtCells inventory view. The
-	// DDNet port has no fast-bar selection on the wire, so the first non-empty
-	// cell takes the place of the original selected one.
+	// The standard PlayerInput wanted-weapon field carries MineTee's 1..9
+	// selection. Older clients leave it at the default hammer value, so retain
+	// the first-non-empty fallback for those peers.
 	static const char *s_apWeaponNames[] = {"HAMMER", "GUN", "SHOTGUN", "GRENADE", "LASER", "NINJA"};
 
 	const float OutboxSize = 250.0f;
@@ -1728,12 +1729,18 @@ void CHud::RenderMineTeeHotbar()
 	const float CellH = 18.0f;
 
 	int Selected = 0;
-	for(int i = 0; i < NUM_MT_CELLS_HOTBAR; i++)
+	const int Wanted = m_pClient->m_Controls.m_aInputData[g_Config.m_ClDummy].m_WantedWeapon;
+	if(Wanted >= 1 && Wanted <= NUM_MT_CELLS_HOTBAR && m_aMtHotbarItems[Wanted - 1] != 0)
+		Selected = Wanted - 1;
+	else
 	{
-		if(m_aMtHotbarItems[i] != 0)
+		for(int i = 0; i < NUM_MT_CELLS_HOTBAR; i++)
 		{
-			Selected = i;
-			break;
+			if(m_aMtHotbarItems[i] != 0)
+			{
+				Selected = i;
+				break;
+			}
 		}
 	}
 

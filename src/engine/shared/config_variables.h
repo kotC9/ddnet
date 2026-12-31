@@ -156,6 +156,7 @@ MACRO_CONFIG_INT(SvMapGenerate, sv_map_generate, 0, 0, 1, CFGFLAG_SERVER, "Gener
 MACRO_CONFIG_INT(SvMapSize, sv_map_size, 0, 0, 3, CFGFLAG_SERVER, "Generated MineTee map size, 0=small(300x100), 1=medium(1500x200), 2=large(3000x400), 3=nomemory(10000x800)")
 // MineTee: wandering farm animals hosted by fake client slots (phase B1)
 MACRO_CONFIG_INT(SvAnimals, sv_animals, 1, 0, 1, CFGFLAG_SERVER, "Enable MineTee animals (cows, pigs and sheep)")
+MACRO_CONFIG_INT(SvMonsters, sv_monsters, 1, 0, 1, CFGFLAG_SERVER, "Enable MineTee hostile monster bots")
 MACRO_CONFIG_INT(SvMaxClients, sv_max_clients, MAX_CLIENTS, 1, MAX_CLIENTS, CFGFLAG_SERVER, "Maximum number of clients that are allowed on a server")
 MACRO_CONFIG_INT(SvMaxClientsPerIP, sv_max_clients_per_ip, 4, 1, MAX_CLIENTS, CFGFLAG_SERVER, "Maximum number of clients with the same IP that can connect to the server")
 MACRO_CONFIG_INT(SvHighBandwidth, sv_high_bandwidth, 0, 0, 1, CFGFLAG_SERVER, "Use high bandwidth mode. Doubles the bandwidth required for the server. LAN use only")

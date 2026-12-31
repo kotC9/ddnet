@@ -222,6 +222,7 @@ MACRO_CONFIG_INT(ClVideoX264Preset, cl_video_preset, 5, 0, 9, CFGFLAG_CLIENT | C
 
 // MineTee
 MACRO_CONFIG_INT(SvMapGenerationSeed, sv_map_generation_seed, 0, 0, 2147483647, CFGFLAG_SERVER, "Set seed of the world generation")
+MACRO_CONFIG_INT(SvMapAutoSave, sv_map_auto_save, 300, 0, 2147483647, CFGFLAG_SERVER, "Seconds between saves (0: Disable)")
 
 // debug
 #ifdef CONF_DEBUG

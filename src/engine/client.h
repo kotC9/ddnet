@@ -228,6 +228,7 @@ public:
 
 	virtual int SendMsg(int Conn, CMsgPacker *pMsg, int Flags) = 0;
 	virtual int SendMsgActive(CMsgPacker *pMsg, int Flags) = 0;
+	virtual bool ServerHasCapability(int Capability) const = 0;
 
 	template<class T>
 	int SendPackMsgActive(T *pMsg, int Flags)

@@ -171,6 +171,68 @@ public:
 
 	struct CBlockInfo
 	{
+		// Whether every configured output can be represented by a dropped block.
+		// An empty recipe, or one with any invalid entry, must not consume its input:
+		// cooking is all-or-nothing rather than a partial output recipe.
+		bool HasValidCookOutput() const
+		{
+			if(m_vOnCook.empty())
+				return false;
+			for(const auto &Cook : m_vOnCook)
+			{
+				if(Cook.first <= 0 || Cook.first >= MAX_BLOCKS || Cook.second <= 0 || Cook.second > 255)
+					return false;
+			}
+			return true;
+		}
+
+		// An empty onBreak table means the usual one-block drop. The explicit
+		// {0: 0} entry is MineTee's "drop nothing" placeholder and remains valid.
+		// Any other malformed entry invalidates the complete table so callers never
+		// destroy the source after emitting only a subset of its outputs.
+		bool HasValidBreakOutput() const
+		{
+			for(const auto &Break : m_vOnBreak)
+			{
+				if(Break.first == 0 && Break.second == 0)
+					continue;
+				if(Break.first <= 0 || Break.first >= MAX_BLOCKS || Break.second <= 0 || Break.second > 255)
+					return false;
+			}
+			// A probability is a denominator used by rand() % probability. Reject
+			// zero and unmatched entries before any drop or tile mutation occurs.
+			for(const auto &Probability : m_vProbabilityOnBreak)
+			{
+				if(Probability.second == 0 || m_vOnBreak.find(Probability.first) == m_vOnBreak.end())
+					return false;
+			}
+			return true;
+		}
+
+		// Validate the complete 3x3 recipe before matching or consuming it. Empty
+		// cells are allowed only through the explicit {0: 0} placeholder, and at
+		// least one real ingredient is required to prevent free craft results.
+		bool HasValidCraftOutput() const
+		{
+			if(m_CraftNum <= 0 || m_CraftNum > 255)
+				return false;
+			bool HasIngredient = false;
+			for(int Cell = 0; Cell < 9; ++Cell)
+			{
+				if(m_vCraft[Cell].empty())
+					return false;
+				for(const auto &Craft : m_vCraft[Cell])
+				{
+					if(Craft.first == 0 && Craft.second == 0)
+						continue;
+					if(Craft.first <= 0 || Craft.first >= MAX_BLOCKS || Craft.second <= 0 || Craft.second > 255)
+						return false;
+					HasIngredient = true;
+				}
+			}
+			return HasIngredient;
+		}
+
 		void Reset()
 		{
 			m_aName[0] = '\0';
@@ -233,10 +295,12 @@ public:
 		int m_OnSun;
 		float m_Aspect[4];
 		float m_PlayerVel;
-		std::map<int, unsigned char> m_vOnBreak;
+		// Recipe amounts stay wide until the complete table has been validated.
+		// Cell drops are still unsigned-char on the wire and in CCellData.
+		std::map<int, int> m_vOnBreak;
 		std::map<int, unsigned int> m_vProbabilityOnBreak;
-		std::map<int, unsigned char> m_vOnCook;
-		std::map<int, unsigned char> m_vCraft[9];
+		std::map<int, int> m_vOnCook;
+		std::map<int, int> m_vCraft[9];
 		std::vector<std::vector<int>> m_vPlace;
 		std::vector<std::vector<int>> m_vMutations;
 

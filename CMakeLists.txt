@@ -1013,6 +1013,9 @@ set(EXPECTED_DATA
   audio/hook_noattach-01.wv
   audio/hook_noattach-02.wv
   audio/hook_noattach-03.wv
+  audio/minetee/skeletee/sfx_skeletee-01.wv
+  audio/minetee/skeletee/sfx_skeletee-02.wv
+  audio/minetee/skeletee/sfx_skeletee-03.wv
   audio/minetee/teecow/sfx_teecow-01.wv
   audio/minetee/teecow/sfx_teecow-02.wv
   audio/minetee/teecow/sfx_teecow-03.wv
@@ -1023,6 +1026,9 @@ set(EXPECTED_DATA
   audio/minetee/teesheep/sfx_teesheep-01.wv
   audio/minetee/teesheep/sfx_teesheep-02.wv
   audio/minetee/teesheep/sfx_teesheep-03.wv
+  audio/minetee/zombitee/sfx_zombitee-01.wv
+  audio/minetee/zombitee/sfx_zombitee-02.wv
+  audio/minetee/zombitee/sfx_zombitee-03.wv
   audio/music_menu.wv
   audio/sfx_ctf_cap_pl.wv
   audio/sfx_ctf_drop.wv
@@ -1686,7 +1692,23 @@ set(EXPECTED_DATA
   skins/warpaint.png
   skins/wartee.png
   skins/whis.png
+  skins/x_animal_teecow.png
+  skins/x_animal_teepig.png
+  skins/x_animal_teesheep.png
+  skins/x_boss_dune.png
+  skins/x_monster_eye.png
+  skins/x_monster_skeletee.png
+  skins/x_monster_teeper.png
+  skins/x_monster_zombitee.png
   skins/x_ninja.png
+  skins/x_pet_default.png
+  skins/x_pet_fire.png
+  skins/x_pet_ghost.png
+  skins/x_pet_griffin.png
+  skins/x_pet_ice.png
+  skins/x_pet_nosey.png
+  skins/x_pet_onion.png
+  skins/x_pet_pig.png
   skins/x_spec.png
   strong_weak.png
   themes/auto.png
@@ -2542,12 +2564,17 @@ if(SERVER)
     entities/dragger_beam.h
     entities/gun.cpp
     entities/gun.h
+    entities/health.h
     entities/laser.cpp
     entities/laser.h
     entities/light.cpp
     entities/light.h
     entities/minetee_item.cpp
     entities/minetee_item.h
+    entities/monster.cpp
+    entities/monster.h
+    entities/pet.cpp
+    entities/pet.h
     entities/pickup.cpp
     entities/pickup.h
     entities/plasma.cpp
@@ -2575,6 +2602,8 @@ if(SERVER)
     mapgen.cpp
     mapgen.h
     mapstructures.h
+    minetee_persistence.cpp
+    minetee_persistence.h
     noise.cpp
     noise.h
     player.cpp
@@ -2793,6 +2822,7 @@ if(GTEST_FOUND OR DOWNLOAD_GTEST)
     mapgen.cpp
     math.cpp
     memory.cpp
+    minetee_persistence.cpp
     name_ban.cpp
     net.cpp
     netaddr.cpp
@@ -2831,6 +2861,8 @@ if(GTEST_FOUND OR DOWNLOAD_GTEST)
     src/engine/server/name_ban.h
     src/engine/server/sql_string_helpers.cpp
     src/engine/server/sql_string_helpers.h
+    src/game/server/minetee_persistence.cpp
+    src/game/server/minetee_persistence.h
     src/game/server/teehistorian.cpp
     src/game/server/teehistorian.h
     src/game/server/scoreworker.cpp

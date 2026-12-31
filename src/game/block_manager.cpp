@@ -5,19 +5,73 @@
 
 #include <engine/external/json-parser/json.h>
 
+#include <cerrno>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <limits>
 #include <utility>
 
 #include <game/block_manager.h>
 
 namespace {
+bool JsonIntValue(const json_value &Value, int *pResult)
+{
+	if(!pResult)
+		return false;
+
+	json_int_t Integer;
+	if(Value.type == json_integer)
+	{
+		Integer = Value.u.integer;
+	}
+	else if(Value.type == json_double)
+	{
+		if(!std::isfinite(Value.u.dbl) || std::trunc(Value.u.dbl) != Value.u.dbl ||
+			Value.u.dbl < (double)std::numeric_limits<int>::min() ||
+			Value.u.dbl > (double)std::numeric_limits<int>::max())
+			return false;
+		Integer = (json_int_t)Value.u.dbl;
+	}
+	else
+	{
+		return false;
+	}
+
+	if(Integer < std::numeric_limits<int>::min() || Integer > std::numeric_limits<int>::max())
+		return false;
+	*pResult = (int)Integer;
+	return true;
+}
+
 int JsonInt(const json_value &Value, int Default)
 {
-	if(Value.type == json_integer)
-		return (int)Value.u.integer;
-	if(Value.type == json_double)
-		return (int)Value.u.dbl;
-	return Default;
+	int Result;
+	return JsonIntValue(Value, &Result) ? Result : Default;
+}
+
+bool JsonObjectKeyInt(const json_value &Object, unsigned Index, int *pResult)
+{
+	if(!pResult || Object.type != json_object || Index >= Object.u.object.length)
+		return false;
+	const auto &Entry = Object.u.object.values[Index];
+	if(!Entry.name || Entry.name[0] == '\0')
+		return false;
+
+	errno = 0;
+	char *pEnd = nullptr;
+	const long long Value = strtoll(Entry.name, &pEnd, 10);
+	if(errno == ERANGE || pEnd == Entry.name || !pEnd || *pEnd != '\0' ||
+		Value < std::numeric_limits<int>::min() || Value > std::numeric_limits<int>::max())
+		return false;
+	*pResult = (int)Value;
+	return true;
+}
+
+bool JsonRecipeEntry(const json_value &Object, unsigned Index, int *pBlockId, int *pAmount)
+{
+	return JsonObjectKeyInt(Object, Index, pBlockId) &&
+		       JsonIntValue(*Object.u.object.values[Index].value, pAmount);
 }
 
 float JsonFloat(const json_value &Value, float Default)
@@ -65,6 +119,11 @@ bool CBlockManager::Init(const char *pBlocksData, int BlocksDataSize)
 		json_value_free(const_cast<json_value *>(pJsonData));
 		return false;
 	}
+	auto ParseFailure = [&pJsonData](const char *pMessage) {
+		dbg_msg("blockmanager", "error: %s", pMessage);
+		json_value_free(const_cast<json_value *>(pJsonData));
+		return false;
+	};
 
 	for(size_t k = 0; k < pJsonData->u.array.length && k < MAX_BLOCKS; k++)
 	{
@@ -90,7 +149,11 @@ bool CBlockManager::Init(const char *pBlocksData, int BlocksDataSize)
 
 		pBlockInfo->m_Health = JsonInt((*pJsonObject)["health"], 1);
 		pBlockInfo->m_LightSize = JsonInt((*pJsonObject)["lightSize"], 0);
-		pBlockInfo->m_CraftNum = JsonInt((*pJsonObject)["craftNum"], 1);
+		const json_value &JsonCraftNum = (*pJsonObject)["craftNum"];
+		if(JsonCraftNum.type != json_none && !JsonIntValue(JsonCraftNum, &pBlockInfo->m_CraftNum))
+			return ParseFailure("craftNum must be a representable integer");
+		if(JsonCraftNum.type == json_none)
+			pBlockInfo->m_CraftNum = 1;
 		pBlockInfo->m_Gravity = JsonBool((*pJsonObject)["gravity"], false);
 		pBlockInfo->m_PlayerCollide = JsonBool((*pJsonObject)["playerCollide"], true);
 		pBlockInfo->m_RandomActions = JsonInt((*pJsonObject)["randomActions"], 1);
@@ -137,13 +200,15 @@ bool CBlockManager::Init(const char *pBlocksData, int BlocksDataSize)
 		}
 
 		const json_value &JsonOnCook = (*pJsonObject)["onCook"];
+		if(JsonOnCook.type != json_none && JsonOnCook.type != json_object)
+			return ParseFailure("onCook must be an object");
 		for(int i = 0; i < JsonObjectLength(JsonOnCook); i++)
 		{
-			int CookBlockId = -1;
-			const int CookBlockAmount = (int)JsonOnCook.u.object.values[i].value->u.integer;
-			sscanf((const char *)JsonOnCook.u.object.values[i].name, "%d", &CookBlockId);
-
-			pBlockInfo->m_vOnCook.insert(std::make_pair(CookBlockId, (unsigned char)CookBlockAmount));
+			int CookBlockId;
+			int CookBlockAmount;
+			if(!JsonRecipeEntry(JsonOnCook, i, &CookBlockId, &CookBlockAmount))
+				return ParseFailure("onCook contains an invalid block id or amount");
+			pBlockInfo->m_vOnCook.insert(std::make_pair(CookBlockId, CookBlockAmount));
 		}
 
 		const json_value &JsonLightColor = (*pJsonObject)["lightColor"];
@@ -188,46 +253,66 @@ bool CBlockManager::Init(const char *pBlocksData, int BlocksDataSize)
 		}
 
 		const json_value &JsonCraft = (*pJsonObject)["craft"];
-		if(JsonArrayLength(JsonCraft) == 9)
+		if(JsonCraft.type != json_none && (JsonCraft.type != json_array || JsonCraft.u.array.length != 9))
+			return ParseFailure("craft must contain exactly nine cells");
+		if(JsonCraft.type == json_array)
 		{
 			for(int i = 0; i < 9; i++)
 			{
 				const json_value &JsonCraftTable = JsonCraft[i];
+				if(JsonCraftTable.type != json_object)
+					return ParseFailure("craft cell must be an object");
 				for(int q = 0; q < JsonObjectLength(JsonCraftTable); q++)
 				{
-					int CraftBlockId = -1;
-					const int CraftBlockAmount = (int)JsonCraftTable.u.object.values[q].value->u.integer;
-					sscanf((const char *)JsonCraftTable.u.object.values[q].name, "%d", &CraftBlockId);
-
-					pBlockInfo->m_vCraft[i].insert(std::make_pair(CraftBlockId, (unsigned char)CraftBlockAmount));
+					int CraftBlockId;
+					int CraftBlockAmount;
+					if(!JsonRecipeEntry(JsonCraftTable, q, &CraftBlockId, &CraftBlockAmount))
+						return ParseFailure("craft contains an invalid block id or amount");
+					pBlockInfo->m_vCraft[i].insert(std::make_pair(CraftBlockId, CraftBlockAmount));
 				}
 			}
 		}
 
 		const json_value &JsonOnBreak = (*pJsonObject)["onBreak"];
 		const json_value &JsonProbability = (*pJsonObject)["probabilityOnBreak"];
-		const int ItemsProbability = JsonObjectLength(JsonProbability);
+		if(JsonOnBreak.type != json_none && JsonOnBreak.type != json_object)
+			return ParseFailure("onBreak must be an object");
+		if(JsonProbability.type != json_none && JsonProbability.type != json_object)
+			return ParseFailure("probabilityOnBreak must be an object");
+
 		for(int i = 0; i < JsonObjectLength(JsonOnBreak); i++)
 		{
-			int BreakBlockId = -1;
-			const int BreakBlockAmount = (int)JsonOnBreak.u.object.values[i].value->u.integer;
-			sscanf((const char *)JsonOnBreak.u.object.values[i].name, "%d", &BreakBlockId);
-			pBlockInfo->m_vOnBreak.insert(std::make_pair(BreakBlockId, (unsigned char)BreakBlockAmount));
+			int BreakBlockId;
+			int BreakBlockAmount;
+			if(!JsonRecipeEntry(JsonOnBreak, i, &BreakBlockId, &BreakBlockAmount))
+				return ParseFailure("onBreak contains an invalid block id or amount");
+			pBlockInfo->m_vOnBreak.insert(std::make_pair(BreakBlockId, BreakBlockAmount));
+		}
 
-			unsigned int BreakBlockProbability = 1;
-			if(i < ItemsProbability)
-			{
-				BreakBlockProbability = (unsigned int)JsonProbability.u.object.values[i].value->u.integer;
-				sscanf((const char *)JsonProbability.u.object.values[i].name, "%d", &BreakBlockId);
-			}
-			BreakBlockProbability = maximum((unsigned int)1, BreakBlockProbability);
-			pBlockInfo->m_vProbabilityOnBreak.insert(std::make_pair(BreakBlockId, BreakBlockProbability));
+		// Probabilities belong to a concrete onBreak output. Silently dropping an
+		// unmatched entry (or turning a zero probability into one) would make a
+		// malformed mixed recipe look valid and could later divide by zero.
+		std::map<int, unsigned int> Probabilities;
+		for(int i = 0; i < JsonObjectLength(JsonProbability); i++)
+		{
+			int ProbabilityId;
+			int Probability;
+			if(!JsonObjectKeyInt(JsonProbability, i, &ProbabilityId) ||
+				!JsonIntValue(*JsonProbability.u.object.values[i].value, &Probability) ||
+				ProbabilityId < 0 || ProbabilityId >= MAX_BLOCKS || Probability <= 0 ||
+				pBlockInfo->m_vOnBreak.find(ProbabilityId) == pBlockInfo->m_vOnBreak.end())
+				return ParseFailure("probabilityOnBreak contains an invalid block id or probability");
+			Probabilities[ProbabilityId] = (unsigned int)Probability;
+		}
+		for(const auto &Break : pBlockInfo->m_vOnBreak)
+		{
+			const auto Probability = Probabilities.find(Break.first);
+			const unsigned int BreakBlockProbability = Probability != Probabilities.end() ? Probability->second : 1;
+			pBlockInfo->m_vProbabilityOnBreak.insert(std::make_pair(Break.first, BreakBlockProbability));
 		}
 
 		if(pBlockInfo->m_LightSize < 0)
 			pBlockInfo->m_LightSize = 0;
-		if(pBlockInfo->m_CraftNum < 0)
-			pBlockInfo->m_CraftNum = 0;
 	}
 
 	json_value_free(const_cast<json_value *>(pJsonData));

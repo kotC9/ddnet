@@ -265,6 +265,23 @@ void CClient::SendReady(int Conn)
 	SendMsg(Conn, &Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH);
 }
 
+void CClient::SendClientCapabilities()
+{
+	if(!m_ServerSentCapabilities)
+		return;
+
+	// Answer only the capabilities the server actually advertised. In
+	// particular, a non-MineTee server must never receive an extended-cell
+	// capability response from this client.
+	const int Flags = ServerHasCapability(SERVERCAPFLAG_MINETEEEXTENDEDCELLS) ?
+						  CLIENTCAPFLAG_MINETEEEXTENDEDCELLS :
+						  0;
+	CMsgPacker Msg(NETMSG_CAPABILITIES, true);
+	Msg.AddInt(CLIENTCAP_CURVERSION);
+	Msg.AddInt(Flags);
+	SendMsg(CONN_MAIN, &Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH);
+}
+
 void CClient::SendMapRequest()
 {
 	if(m_MapdownloadFileTemp)
@@ -1380,6 +1397,18 @@ static CServerCapabilities GetServerCapabilities(int Version, int Flags)
 	{
 		Result.m_SyncWeaponInput = Flags & SERVERCAPFLAG_SYNCWEAPONINPUT;
 	}
+	if(Version >= 1)
+		Result.m_Flags |= Flags & (SERVERCAPFLAG_DDNET | SERVERCAPFLAG_CHATTIMEOUTCODE);
+	if(Version >= 2)
+		Result.m_Flags |= Flags & SERVERCAPFLAG_ANYPLAYERFLAG;
+	if(Version >= 3)
+		Result.m_Flags |= Flags & SERVERCAPFLAG_PINGEX;
+	if(Version >= 4)
+		Result.m_Flags |= Flags & SERVERCAPFLAG_ALLOWDUMMY;
+	if(Version >= 5)
+		Result.m_Flags |= Flags & SERVERCAPFLAG_SYNCWEAPONINPUT;
+	if(Version >= 6)
+		Result.m_Flags |= Flags & SERVERCAPFLAG_MINETEEEXTENDEDCELLS;
 	return Result;
 }
 
@@ -1434,7 +1463,10 @@ void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy)
 		}
 		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_CAPABILITIES)
 		{
-			if(!m_CanReceiveServerCapabilities)
+			// A map reload sends a fresh advertisement before the new map. Once
+			// this connection has completed one exchange, accept that update so
+			// the client can answer before it sends READY for the new map.
+			if(!m_CanReceiveServerCapabilities && !m_ServerSentCapabilities)
 			{
 				return;
 			}
@@ -1447,6 +1479,7 @@ void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy)
 			m_ServerCapabilities = GetServerCapabilities(Version, Flags);
 			m_CanReceiveServerCapabilities = false;
 			m_ServerSentCapabilities = true;
+			SendClientCapabilities();
 		}
 		else if(Conn == CONN_MAIN && (pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && Msg == NETMSG_MAP_CHANGE)
 		{

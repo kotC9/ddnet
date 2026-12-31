@@ -48,6 +48,7 @@ class IUpdater;
 class CServerCapabilities
 {
 public:
+	int m_Flags = 0;
 	bool m_ChatTimeoutCode;
 	bool m_AnyPlayerFlag;
 	bool m_PingEx;
@@ -269,10 +270,12 @@ public:
 	int SendMsg(int Conn, CMsgPacker *pMsg, int Flags) override;
 	// Send via the currently active client (main/dummy)
 	int SendMsgActive(CMsgPacker *pMsg, int Flags) override;
+	bool ServerHasCapability(int Capability) const override { return (m_ServerCapabilities.m_Flags & Capability) != 0; }
 
 	void SendInfo(int Conn);
 	void SendEnterGame(int Conn);
 	void SendReady(int Conn);
+	void SendClientCapabilities();
 	void SendMapRequest();
 
 	bool RconAuthed() const override { return m_aRconAuthed[g_Config.m_ClDummy] != 0; }

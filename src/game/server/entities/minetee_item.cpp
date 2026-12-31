@@ -126,7 +126,7 @@ void CMineteeItem::Tick()
 	case MTITEM_FOOD:
 		// MineTee: cow meat heals 2 and adds armor, pork heals 1
 		if(m_Subtype == MTFOOD_COW)
-			Picked = pPickuper->IncreaseHealth(2) || pPickuper->IncreaseArmor(1);
+			Picked = pPickuper->IncreaseHealthAndArmor(2, 1);
 		else
 			Picked = pPickuper->IncreaseHealth(1);
 		break;

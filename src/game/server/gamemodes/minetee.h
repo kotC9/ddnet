@@ -8,51 +8,18 @@
 #include <game/block_manager.h>
 #include <game/layers.h>
 #include <game/mapitems.h>
-#include <game/server/cell_data.h>
 #include <game/server/gamecontroller.h>
+#include <game/server/minetee_persistence.h>
 #include <game/server/noise.h>
 
 #include <map>
 #include <vector>
 
-// Chunk types inside worlds/<map>/minetee.dat, see SaveData / LoadData. Version 2
-// replaced the MineTee 0.7 RSA client key ownership (MINETEE_USER_KEY_SIZE bytes)
-// with the 64 byte auth / address identity string, so old saves are rejected.
-enum
-{
-	TYPE_CHESTS = 1,
-	TYPE_SIGNS,
-	TYPE_MAP_SPAWN,
-	MINETEE_SAVE_VERSION = 2,
-	MINETEE_IDENT_SIZE = 64,
-};
-
-class CChest
-{
-public:
-	// MineTee layout: the chest view is a fixed 9-cell grid, an empty cell has
-	// item id 0. Save files store all 9 cells (v2 files written before the
-	// inventory existed stored none, which LoadData reads back as empty).
-	CCellData m_apItems[NUM_MT_CELLS_CHEST] = {};
-	char m_aOwner[MINETEE_IDENT_SIZE] = {0};
-
-	void Clear()
-	{
-		mem_zero(m_apItems, sizeof(m_apItems));
-		m_aOwner[0] = '\0';
-	}
-};
-
-class CSign
-{
-public:
-	char m_aText[MAX_INPUT_SIZE] = {0};
-	char m_aOwner[MINETEE_IDENT_SIZE] = {0};
-};
-
 // MineTee game controller: world simulation ticks (fluids, gravity, mutations,
 // vegetation, ovens, wear) around every player, block-aware spawn selection and
 // environmental interaction with the mt-break layer.
+class CMineteeItem;
+
 class CGameControllerMineTee : public IGameController
 {
 public:
@@ -77,17 +44,20 @@ public:
 
 	void Tick() override;
 	void GenerateMapSpawn() override;
+	vec2 MapSpawn() const { return m_MapSpawn; }
 
 	// Weapon hits on mt-break blocks (hammer / gun / grenade / laser / explosions)
 	bool TakeBlockDamage(vec2 WorldPos, int ClientID, int Weapon, int Damage) override;
 	// Hotbar block placement driven by Cl_MtInput
 	void OnClientPutBlock(int ClientID, ivec2 TilePos, int ActiveBlock) override;
 	void OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID) override;
+	bool OnFunctionalBlock(int BlockID, ivec2 TilePos) override;
 	// Inventory / chest cell views (Sv_MtCells), driven by the Cl_MtInput use bit,
 	// Cl_MtMoveCell and Cl_MtDropItem
 	void OnClientActiveBlock(int ClientID, ivec2 TilePos) override;
 	void OnClientOpenInventory(int ClientID) override;
 	void OnClientMoveCell(int ClientID, int From, int To, int Qty) override;
+	void OnClientMoveChestCell(int ClientID, int From, int To, int Qty) override;
 	void OnClientDropItem(int ClientID, int Slot) override;
 	void OnClientCellsRelease(int ClientID) override;
 	void SendCellsData(int ClientID, int CellsType) override;
@@ -101,11 +71,11 @@ public:
 	bool CraftRecipeFromInventory(int ClientID, int BlockId);
 	bool OnPlayerChat(int ClientID, int Team, const char *pText) override;
 	bool OnEntity(int Index, int x, int y, int Layer, int Flags, bool Initial, int Number) override;
-	void SaveData() override;
+	bool SaveData() override;
 	void LoadData() override;
 
 	bool CanSpawn(int Team, vec2 *pOutPos, int DDTeam) override;
-	bool CanSpawnBot(int Team, vec2 *pOutPos, int BotType) override;
+	bool CanSpawnBot(int Team, vec2 *pOutPos, int BotType, int BotSubType) override;
 	bool CanJoinTeam(int Team, int NotThisID) override;
 	void OnCharacterSpawn(class CCharacter *pChr) override;
 	int OnCharacterDeath(class CCharacter *pVictim, class CPlayer *pKiller, int Weapon) override;
@@ -127,12 +97,17 @@ public:
 
 	// Write a block into the mt-break layer, keeping the DDNet game layer and
 	// all clients in sync. Reserved == -1 uses the block's default health.
-	void ModifTile(ivec2 MapPos, int TileIndex, int Reserved = -1);
+	// False means that neither the tile nor the clients were changed.
+	bool ModifTile(ivec2 MapPos, int TileIndex, int Reserved = -1);
+	// Run one environment/mutation pass at a tile for deterministic integration
+	// tests. The live world tick uses the same implementation and snapshot.
+	void EnvironTickAt(int TileX, int TileY);
+	void GenerateTreeAt(int TileX, int TileY);
 
 	// Fast-bar slots backed by the first inventory cells (Cl_MtInput picks one).
 	enum
 	{
-		NUM_ACTIVE_BLOCKS = 2
+		NUM_ACTIVE_BLOCKS = NUM_MT_CELLS_HOTBAR
 	};
 
 	// Hotbar slot (0-based) holding the block id used for Cl_MtInput placement.
@@ -158,8 +133,11 @@ public:
 	// ported yet, so this is the auth login name or, failing that, the address.
 	static void ClientIdentity(class CGameContext *pGameServer, int ClientID, char *pIdent, int Size);
 
-	// Register an (empty) chest owned by ClientID (-1 for world generation) at the tile.
-	void CreateChestSingle(int ClientID, ivec2 TilePos);
+	// Register a chest owned by ClientID (-1 for world generation) at the tile.
+	// NumItems is the logical capacity from blocks.json; pCellData optionally
+	// supplies the initial contents and may be null for an empty placed chest.
+	// Returns false without changing the registry for invalid or duplicate input.
+	bool CreateChestSingle(int ClientID, ivec2 TilePos, int NumItems, const CCellData *pCellData);
 
 	// Tiles around a player that the world ticks scan, false when the player
 	// or its character is gone.
@@ -172,11 +150,30 @@ public:
 	// day/night ambient level; feeds the animal spawn light check.
 	void UpdateLayerLights(vec2 Pos);
 
-	void OnPlayerDestroyBlock(int ClientID, ivec2 TilePos);
+	// Remove a block and commit all of its drops and functional records. False
+	// means the source tile and its records were left unchanged.
+	bool OnPlayerDestroyBlock(int ClientID, ivec2 TilePos);
+
+	// The outermost destruction or explosion owns a snapshot. Nested operations
+	// join the active transaction instead of committing or rolling it back.
+	bool IsBlockTransactionActive() const { return m_BlockTransactionActive; }
+	bool BeginBlockTransaction();
+	void CommitBlockTransaction();
+	void RollbackBlockTransaction();
+
+	// Test-only allocation failure injection: -1 disables it, 0 fails the next
+	// drop, and a positive value fails after that many successful allocations.
+	void SetDropFailureAfter(int Count) { m_TestDropFailureAfter = Count; }
+	void SetNextTileFailure(int ClientID, ivec2 TilePos, int ActiveBlock);
+	bool SetCookFailure(int BlockId);
+	void RestoreCookFailure();
+	void CookNow();
 
 private:
 	// Ambient darkness 0..4 for the current point of the day/night cycle.
 	int ComputeLightLevel() const;
+
+	bool CalculateTileCount(unsigned *pNumTiles) const;
 
 	// Depth cap for recursive TakeBlockDamage chains (TNT + fluid cascades) so a
 	// large explosion cannot recurse deeper than the stack can carry.
@@ -204,6 +201,16 @@ private:
 	// CELLS_MT_* view of the tile a character is looking at, false when the tile
 	// holds neither a chest nor a craft table.
 	bool CellTypeOfTile(int TileId, int *pCellsType);
+	int CanonicalChestTile(int TileId) const;
+	// Merge the chest records affected by a mutation before its tiles change.
+	// Returns false when the requested capacity cannot hold every logical cell.
+	bool MergeChestMutation(int TileId, const ivec2 *pPositions, const std::vector<int> &rArrayF, int NewCells);
+	void OnClientMoveCellExtended(int ClientID, int From, int To, int Qty);
+	class CMineteeItem *CreateItemDrop(int Type, int Subtype, int Amount, vec2 Pos, int Owner, bool Throw);
+	void DeleteItemDrop(class CMineteeItem *pItem);
+	// Register the functional state of an already placed block. The placement
+	// caller uses the result to roll back the tile if registration fails.
+	bool RegisterPlacedBlock(int ClientID, ivec2 TilePos, int BlockID);
 
 	void EnvirionmentTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
 	void DestructionTick(CTile *pTempTiles, const int *pTileIndex, int x, int y, const CBlockManager::CBlockInfo *pBlockInfo);
@@ -223,8 +230,13 @@ private:
 	std::vector<unsigned char> m_vBlockHp;
 
 	// Chests and signs by tile id (y * width + x of the mt-break layer).
-	std::map<int, CChest *> m_lpChests;
+	// m_lpChests contains canonical records only; merged tile ids are aliases.
+	std::map<int, CChest> m_lpChests;
+	std::map<int, int> m_ChestAliases;
 	std::map<int, CSign> m_lpSigns;
+	// An existing but rejected save must not be overwritten by an automatic or
+	// shutdown save. The operator has to repair or remove it explicitly.
+	bool m_WorldDataLoadFailed;
 
 	// Current TakeBlockDamage recursion depth, see MAX_BLOCK_DAMAGE_DEPTH.
 	int m_BlockDamageDepth;
@@ -235,6 +247,29 @@ private:
 	int m_BlockDamageClientID;
 	int m_BlockDamageWeapon;
 	int m_BlockDamageAmount;
+
+	// Outermost destruction transaction. Tile snapshots include m_Skip changes
+	// made by CCollision::RegenerateSkip, not just the explicitly targeted tile.
+	bool m_BlockTransactionActive;
+	std::vector<CTile> m_vMineTeeTilesBeforeDamage;
+	std::vector<CTile> m_vGameTilesBeforeDamage;
+	std::vector<unsigned char> m_vBlockHpBeforeDamage;
+	std::map<int, CChest> m_ChestsBeforeDamage;
+	std::map<int, int> m_ChestAliasesBeforeDamage;
+	std::map<int, CSign> m_SignsBeforeDamage;
+	bool m_BlockDamageQueuedBeforeDamage;
+	vec2 m_vBlockDamagePosBeforeDamage;
+	int m_BlockDamageClientIDBeforeDamage;
+	int m_BlockDamageWeaponBeforeDamage;
+	int m_BlockDamageAmountBeforeDamage;
+	std::vector<CMineteeItem *> m_vTransactionDrops;
+	int m_TestDropFailureAfter;
+	bool m_TestTileFailure;
+	int m_TestPutClient;
+	ivec2 m_TestPutPos;
+	int m_TestPutActiveBlock;
+	int m_TestCookBlock;
+	std::map<int, int> m_TestCookBackup;
 
 	// Tick of the last accepted Cl_MtInput placement, one per client (rate limiting).
 	int m_aLastPutTick[MAX_CLIENTS];
@@ -258,6 +293,9 @@ private:
 	int m_TimeDestruction;
 	int m_TimeWear;
 	int m_TimeCook;
+
+	// Wall-clock time of the last save attempt. Manual saves re-arm this timer too.
+	int64_t m_AutoSaveTimer;
 
 	// Re-seeded whenever sv_map_generation_seed changes, used by GenerateTree.
 	CPerlinOctave *m_pNoise;

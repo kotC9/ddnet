@@ -4,6 +4,8 @@
 #include "entities/animal.h"
 #include "entities/bossdune.h"
 #include "entities/character.h"
+#include "entities/monster.h"
+#include "entities/pet.h"
 #include "gamecontext.h"
 #include "gamecontroller.h"
 #include "score.h"
@@ -37,9 +39,21 @@ CPlayer::CPlayer(CGameContext *pGameServer, uint32_t UniqueClientID, int ClientI
 CPlayer::~CPlayer()
 {
 	GameServer()->Antibot()->OnPlayerDestroy(m_ClientID);
+	if(m_pPet)
+	{
+		m_pPet->Die(m_ClientID, WEAPON_GAME, false);
+		m_pPet = nullptr;
+	}
 	delete m_pLastTarget;
 	delete m_pCharacter;
 	m_pCharacter = 0;
+}
+
+void CPlayer::SetPet(CPet *pPet)
+{
+	m_pPet = pPet;
+	if(m_pPet)
+		m_pPet->SetOwner(this);
 }
 
 void CPlayer::Reset()
@@ -53,6 +67,7 @@ void CPlayer::Reset()
 	m_Bot = false;
 	m_BotType = 0;
 	m_BotSubType = 0;
+	m_pPet = nullptr;
 	mem_zero(m_aInventory, sizeof(m_aInventory));
 	mem_zero(m_aCraft, sizeof(m_aCraft));
 	mem_zero(m_aCraftRecipe, sizeof(m_aCraftRecipe));
@@ -63,6 +78,7 @@ void CPlayer::Reset()
 	m_TeamChangeTick = Server()->Tick();
 	m_LastInvited = 0;
 	m_WeakHookSpawn = false;
+	m_Spawning = false;
 
 	int *pIdMap = Server()->GetIdMap(m_ClientID);
 	for(int i = 1; i < VANILLA_MAX_CLIENTS; i++)
@@ -608,7 +624,22 @@ void CPlayer::Respawn(bool WeakHook)
 CCharacter *CPlayer::ForceSpawn(vec2 Pos)
 {
 	m_Spawning = false;
-	m_pCharacter = new(m_ClientID) CCharacter(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
+	if(m_pCharacter)
+	{
+		m_pCharacter->Destroy();
+		delete m_pCharacter;
+	}
+	m_pCharacter = nullptr;
+	if(m_Bot && m_BotType == BOT_ANIMAL)
+		m_pCharacter = new(m_ClientID) CAnimal(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
+	else if(m_Bot && m_BotType == BOT_MONSTER)
+		m_pCharacter = new(m_ClientID) CMonster(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
+	else if(m_Bot && m_BotType == BOT_PET)
+		m_pCharacter = new(m_ClientID) CPet(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
+	else if(m_Bot && m_BotType == BOT_BOSS)
+		m_pCharacter = new(m_ClientID) CBossDune(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
+	else
+		m_pCharacter = new(m_ClientID) CCharacter(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
 	m_pCharacter->Spawn(this, Pos);
 	m_Team = 0;
 	return m_pCharacter;
@@ -692,6 +723,7 @@ bool CPlayer::SetTimerType(int TimerType)
 void CPlayer::SetBot(int BotType)
 {
 	m_Bot = true;
+	m_Spawning = true;
 	m_BotType = BotType;
 	m_BotSubType = 0;
 	const int Backdated = Server()->Tick() - 5 * Server()->TickSpeed();
@@ -719,12 +751,16 @@ void CPlayer::TryRespawn()
 	// animals reroll their kind on every respawn and the x_animal_* skin follows
 	if(m_Bot)
 	{
+		// Pets are spawned explicitly by their owner through SpawnPet; they do
+		// not respawn as ownerless characters after death.
+		if(m_BotType == BOT_PET)
+			return;
 		if(m_BotType == BOT_ANIMAL)
-		{
 			m_BotSubType = rand() % NUM_ANIMALS;
-			GameServer()->UpdateBotInfo(m_ClientID);
-		}
-		if(!GameServer()->m_pController->CanSpawnBot(m_Team, &SpawnPos, m_BotType))
+		else if(m_BotType == BOT_MONSTER)
+			m_BotSubType = rand() % NUM_MONSTERS;
+		GameServer()->UpdateBotInfo(m_ClientID);
+		if(!GameServer()->m_pController->CanSpawnBot(m_Team, &SpawnPos, m_BotType, m_BotSubType))
 			return;
 	}
 	else if(!GotSpawn && !GameServer()->m_pController->CanSpawn(m_Team, &SpawnPos, GameServer()->GetDDRaceTeam(m_ClientID)))
@@ -734,6 +770,8 @@ void CPlayer::TryRespawn()
 	m_Spawning = false;
 	if(m_BotType == BOT_ANIMAL)
 		m_pCharacter = new(m_ClientID) CAnimal(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
+	else if(m_BotType == BOT_MONSTER)
+		m_pCharacter = new(m_ClientID) CMonster(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
 	else if(m_BotType == BOT_BOSS)
 		m_pCharacter = new(m_ClientID) CBossDune(&GameServer()->m_World, GameServer()->GetLastPlayerInput(m_ClientID));
 	else
@@ -1001,27 +1039,13 @@ int CPlayer::CountInventoryCells(int ItemId) const
 
 bool CPlayer::AddInventoryCells(int ItemId, int Amount)
 {
-	if(ItemId <= 0 || Amount <= 0)
+	// Pickup acceptance is all-or-nothing: a full inventory or insufficient
+	// stack space must leave every cell untouched so the dropped entity remains
+	// alive with its complete amount.
+	if(!AddCellsToInventory(m_aInventory, NUM_MT_CELLS_INVENTORY, ItemId, Amount))
 		return false;
-
-	CCellData *pEmpty = nullptr;
-	for(CCellData &Cell : m_aInventory)
-	{
-		if(Cell.m_ItemId == ItemId)
-		{
-			// MineTee stacks to 255 per cell and silently drops the overflow
-			Cell.m_Amount = std::min(255, (int)Cell.m_Amount + Amount);
-			return true;
-		}
-		else if(Cell.m_ItemId == 0 && !pEmpty)
-			pEmpty = &Cell;
-	}
-
-	if(!pEmpty)
-		return false;
-
-	pEmpty->m_ItemId = ItemId;
-	pEmpty->m_Amount = std::min(255, Amount);
+	if(m_pCharacter)
+		m_pCharacter->SyncMineTeeInventoryWeapon();
 	return true;
 }
 
@@ -1044,6 +1068,8 @@ bool CPlayer::RemoveInventoryCells(int ItemId, int Amount)
 		if(Remaining == 0)
 			break;
 	}
+	if(m_pCharacter)
+		m_pCharacter->SyncMineTeeInventoryWeapon();
 	return true;
 }
 

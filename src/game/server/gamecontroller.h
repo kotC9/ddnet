@@ -131,10 +131,14 @@ public:
 	virtual void OnClientPutBlock(int ClientID, ivec2 TilePos, int ActiveBlock);
 	// MineTee: a player placed a block tile, used for chest / sign / bed bookkeeping
 	virtual void OnPlayerPutBlock(int ClientID, ivec2 TilePos, int BlockID);
+	// MineTee: initialise functional blocks from the mt-break layer after a save
+	// has been loaded. The default gametypes have no functional-block registry.
+	virtual bool OnFunctionalBlock(int BlockID, ivec2 TilePos);
 	// MineTee: inventory / chest cell views (see Sv_MtCells); the client only ever
 	// sees the view its character opened, so these all address one character
 	virtual void OnClientOpenInventory(int ClientID);
 	virtual void OnClientMoveCell(int ClientID, int From, int To, int Qty);
+	virtual void OnClientMoveChestCell(int ClientID, int From, int To, int Qty);
 	virtual void OnClientDropItem(int ClientID, int Slot);
 	// MineTee: the server closed an open chest / craft table view (player walked away)
 	virtual void OnClientCellsRelease(int ClientID);
@@ -144,8 +148,9 @@ public:
 	// MineTee: chat starting with '/' reaches the gamemode before the console;
 	// returning true lets the message through to normal chat handling
 	virtual bool OnPlayerChat(int ClientID, int Team, const char *pText);
-	// MineTee: persist the gamemode world (chests, signs, world spawn) next to the map
-	virtual void SaveData();
+	// MineTee: persist the gamemode world (chests, signs, world spawn) next to the map.
+	// Returns false when the world data could not be written.
+	virtual bool SaveData();
 	virtual void LoadData();
 
 	virtual void OnReset();
@@ -173,7 +178,7 @@ public:
 
 	// MineTee: fake-client-slot bots (animals etc.) get their own spawn rules,
 	// the default just reuses the player spawns
-	virtual bool CanSpawnBot(int Team, vec2 *pOutPos, int BotType) { return CanSpawn(Team, pOutPos, 0); }
+	virtual bool CanSpawnBot(int Team, vec2 *pOutPos, int BotType, int BotSubType) { return CanSpawn(Team, pOutPos, 0); }
 
 	// MineTee: ambient mt-light darkness 0..4 from the day/night cycle, -1 when the
 	// gamemode has no lighting. The game context broadcasts it as Sv_MtLight.

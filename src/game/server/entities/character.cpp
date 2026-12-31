@@ -1,6 +1,7 @@
 /* (c) Magnus Auvinen. See licence.txt in the root of the distribution for more information. */
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "character.h"
+#include "health.h"
 #include "laser.h"
 #include "pickup.h"
 #include "projectile.h"
@@ -16,6 +17,7 @@
 
 #include <game/server/gamecontext.h>
 #include <game/server/gamecontroller.h>
+#include <game/server/gamemodes/minetee.h>
 #include <game/server/player.h>
 #include <game/server/score.h>
 #include <game/server/teams.h>
@@ -35,6 +37,9 @@ CCharacter::CCharacter(CGameWorld *pWorld, CNetObj_PlayerInput LastInput) :
 	m_TimerFluidDamage = Server()->Tick();
 	m_InWater = false;
 	m_ActiveBlockId = MT_VIEW_CLOSED;
+	m_ActiveInventoryItem = 0;
+	m_LastInventoryItem = 0;
+	m_QueuedInventoryItem = -1;
 
 	m_Input = LastInput;
 	// never initialize both to zero
@@ -63,6 +68,9 @@ bool CCharacter::Spawn(CPlayer *pPlayer, vec2 Pos)
 	m_LastNoAmmoSound = -1;
 	m_LastWeapon = WEAPON_HAMMER;
 	m_QueuedWeapon = -1;
+	m_ActiveInventoryItem = 0;
+	m_LastInventoryItem = 0;
+	m_QueuedInventoryItem = -1;
 	m_LastRefillJumps = false;
 	m_LastPenalty = false;
 	m_LastBonus = false;
@@ -128,6 +136,126 @@ void CCharacter::SetWeapon(int W)
 
 	if(m_Core.m_ActiveWeapon < 0 || m_Core.m_ActiveWeapon >= NUM_WEAPONS)
 		m_Core.m_ActiveWeapon = 0;
+}
+
+void CCharacter::SetInventoryItem(int Index)
+{
+	if(Index < 0 || Index >= NUM_MT_CELLS_HOTBAR)
+		return;
+	if(Index == m_ActiveInventoryItem)
+	{
+		SyncMineTeeInventoryWeapon();
+		return;
+	}
+	if(!m_pPlayer || m_pPlayer->m_aInventory[Index].m_ItemId == 0)
+		return;
+
+	m_LastInventoryItem = m_ActiveInventoryItem;
+	m_QueuedInventoryItem = -1;
+	m_ActiveInventoryItem = Index;
+	SyncMineTeeInventoryWeapon();
+	GameServer()->CreateSound(m_Pos, SOUND_WEAPON_SWITCH, TeamMask());
+}
+
+void CCharacter::DoInventoryItemSwitch()
+{
+	if(m_ReloadTimer != 0 || m_QueuedInventoryItem == -1)
+		return;
+	const int Index = m_QueuedInventoryItem;
+	if(Index < 0 || Index >= NUM_MT_CELLS_HOTBAR || !m_pPlayer ||
+		m_pPlayer->m_aInventory[Index].m_ItemId == 0)
+	{
+		m_QueuedInventoryItem = -1;
+		return;
+	}
+
+	m_LastInventoryItem = m_ActiveInventoryItem;
+	m_ActiveInventoryItem = Index;
+	m_QueuedInventoryItem = -1;
+	SyncMineTeeInventoryWeapon();
+	GameServer()->CreateSound(m_Pos, SOUND_WEAPON_SWITCH, TeamMask());
+}
+
+void CCharacter::SyncMineTeeInventoryWeapon()
+{
+	if(!m_pPlayer || m_ActiveInventoryItem < 0 || m_ActiveInventoryItem >= NUM_MT_CELLS_HOTBAR)
+		return;
+	const CCellData &Cell = m_pPlayer->m_aInventory[m_ActiveInventoryItem];
+	if(Cell.m_ItemId > 0 && Cell.m_ItemId <= NUM_WEAPONS)
+	{
+		// Cell ids are one-based (hammer=1), while DDNet weapon ids are
+		// zero-based. A cell's stack is the authoritative ammo count.
+		const int Weapon = Cell.m_ItemId - 1;
+		m_Core.m_aWeapons[Weapon].m_Got = true;
+		m_Core.m_aWeapons[Weapon].m_Ammo = Cell.m_Amount;
+		if(m_Core.m_ActiveWeapon != Weapon)
+			SetWeapon(Weapon);
+		return;
+	}
+
+	// A block cell has no DDNet weapon of its own. Keep the hammer as the
+	// snapshot weapon but suppress its swing until a weapon cell is selected.
+	if(m_Core.m_ActiveWeapon != WEAPON_HAMMER)
+		SetWeapon(WEAPON_HAMMER);
+	m_Core.m_aWeapons[WEAPON_HAMMER].m_Got = true;
+	m_Core.m_aWeapons[WEAPON_HAMMER].m_Ammo = 0;
+}
+
+void CCharacter::HandleInventoryItemSwitch()
+{
+	if(!m_pPlayer)
+		return;
+	int Wanted = m_ActiveInventoryItem;
+	if(m_QueuedInventoryItem >= 0 && m_QueuedInventoryItem < NUM_MT_CELLS_HOTBAR)
+		Wanted = m_QueuedInventoryItem;
+
+	int Next = CountInput(m_LatestPrevInput.m_NextWeapon, m_LatestInput.m_NextWeapon).m_Presses;
+	int Prev = CountInput(m_LatestPrevInput.m_PrevWeapon, m_LatestInput.m_PrevWeapon).m_Presses;
+	if(Next < 128)
+	{
+		while(Next > 0)
+		{
+			bool Found = false;
+			for(int i = 0; i < NUM_MT_CELLS_HOTBAR; ++i)
+			{
+				Wanted = (Wanted + 1) % NUM_MT_CELLS_HOTBAR;
+				if(m_pPlayer->m_aInventory[Wanted].m_ItemId != 0)
+				{
+					Found = true;
+					break;
+				}
+			}
+			if(!Found)
+				break;
+			--Next;
+		}
+	}
+	if(Prev < 128)
+	{
+		while(Prev > 0)
+		{
+			bool Found = false;
+			for(int i = 0; i < NUM_MT_CELLS_HOTBAR; ++i)
+			{
+				Wanted = (Wanted - 1 + NUM_MT_CELLS_HOTBAR) % NUM_MT_CELLS_HOTBAR;
+				if(m_pPlayer->m_aInventory[Wanted].m_ItemId != 0)
+				{
+					Found = true;
+					break;
+				}
+			}
+			if(!Found)
+				break;
+			--Prev;
+		}
+	}
+
+	if(m_LatestInput.m_WantedWeapon >= 1 && m_LatestInput.m_WantedWeapon <= NUM_MT_CELLS_HOTBAR)
+		Wanted = m_LatestInput.m_WantedWeapon - 1;
+	if(Wanted >= 0 && Wanted < NUM_MT_CELLS_HOTBAR && Wanted != m_ActiveInventoryItem &&
+		m_pPlayer->m_aInventory[Wanted].m_ItemId != 0)
+		m_QueuedInventoryItem = Wanted;
+	DoInventoryItemSwitch();
 }
 
 void CCharacter::SetJetpack(bool Active)
@@ -334,6 +462,12 @@ void CCharacter::DoWeaponSwitch()
 
 void CCharacter::HandleWeaponSwitch()
 {
+	if(str_comp_nocase(GameServer()->GameType(), "MineTee") == 0)
+	{
+		HandleInventoryItemSwitch();
+		return;
+	}
+
 	int WantedWeapon = m_Core.m_ActiveWeapon;
 	if(m_QueuedWeapon != -1)
 		WantedWeapon = m_QueuedWeapon;
@@ -390,7 +524,10 @@ void CCharacter::FireWeapon()
 		return;
 	}
 
-	DoWeaponSwitch();
+	if(str_comp_nocase(GameServer()->GameType(), "MineTee") == 0)
+		DoInventoryItemSwitch();
+	else
+		DoWeaponSwitch();
 	vec2 MouseTarget = vec2(m_LatestInput.m_TargetX, m_LatestInput.m_TargetY);
 	vec2 Direction = normalize(MouseTarget);
 
@@ -628,6 +765,22 @@ void CCharacter::FireWeapon()
 		GameServer()->CreateSound(m_Pos, SOUND_NINJA_FIRE, TeamMask());
 	}
 	break;
+	}
+
+	if(str_comp_nocase(GameServer()->GameType(), "MineTee") == 0 &&
+		m_Core.m_ActiveWeapon != WEAPON_HAMMER && m_pPlayer &&
+		m_ActiveInventoryItem >= 0 && m_ActiveInventoryItem < NUM_MT_CELLS_HOTBAR)
+	{
+		CCellData &Cell = m_pPlayer->m_aInventory[m_ActiveInventoryItem];
+		if(Cell.m_ItemId == m_Core.m_ActiveWeapon + 1 && Cell.m_Amount > 0)
+		{
+			--Cell.m_Amount;
+			if(Cell.m_Amount == 0)
+				Cell.m_ItemId = 0;
+			SyncMineTeeInventoryWeapon();
+			if(auto *pController = dynamic_cast<CGameControllerMineTee *>(GameServer()->GetController()))
+				pController->SyncInventoryCells();
+		}
 	}
 
 	m_AttackTick = Server()->Tick();
@@ -1000,8 +1153,17 @@ bool CCharacter::IncreaseArmor(int Amount)
 	return true;
 }
 
+bool CCharacter::IncreaseHealthAndArmor(int HealthAmount, int ArmorAmount)
+{
+	return ApplyHealthAndArmorTransaction(m_Health, m_Armor, HealthAmount, ArmorAmount);
+}
+
 void CCharacter::Die(int Killer, int Weapon, bool SendKillMsg)
 {
+	// World and explosion callbacks can have no attacker. Keep the death hook
+	// and kill feed valid instead of indexing the player array with -1.
+	if(Killer < 0 || Killer >= MAX_CLIENTS || !GameServer()->m_apPlayers[Killer])
+		Killer = m_pPlayer->GetCID();
 	if(Server()->IsRecording(m_pPlayer->GetCID()))
 	{
 		CPlayerData *pData = GameServer()->Score()->PlayerData(m_pPlayer->GetCID());
@@ -1060,6 +1222,17 @@ bool CCharacter::TakeDamage(vec2 Force, int Dmg, int From, int Weapon)
 	vec2 Temp = m_Core.m_Vel + Force;
 	m_Core.m_Vel = ClampVel(m_MoveRestrictions, Temp);
 
+	if(str_comp_nocase(GameServer()->GameType(), "MineTee") == 0 && m_pPlayer &&
+		(!m_pPlayer->IsBot() || m_pPlayer->GetBotType() == BOT_ANIMAL))
+	{
+		const int Applied = Dmg > 0 ? Dmg : (Weapon == WEAPON_LASER ? 2 : (Weapon == WEAPON_HAMMER ? 1 : 0));
+		if(Applied > 0)
+		{
+			m_Health = maximum(0, m_Health - Applied);
+			if(m_Health <= 0)
+				Die(From >= 0 ? From : m_pPlayer->GetCID(), Weapon);
+		}
+	}
 	return true;
 }
 

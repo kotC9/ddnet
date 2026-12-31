@@ -49,13 +49,29 @@ enum
 	BOT_MONSTER_SKELETEE,
 	BOT_MONSTER_EYE,
 	NUM_MONSTERS,
+
+	BOT_PET_DEFAULT = 0,
+	BOT_PET_FIRE,
+	BOT_PET_GHOST,
+	BOT_PET_GRIFFIN,
+	BOT_PET_ICE,
+	BOT_PET_NOSEY,
+	BOT_PET_ONION,
+	BOT_PET_PIG,
+	NUM_PETS,
 };
 
-// MineTee kept NUM_BOTS_ANIMAL=30 slots above sv_max_clients on its 64+30
-// MAX_CLIENTS; the port stays inside DDNet's 64 slots and only runs animals
+class CPet;
+
+// MineTee kept 87 bot slots above its 16 real clients. DDNet has only 64
+// slots, so P2 reserves 12 animal, 8 monster and 4 pet slots at the top of the
+// same range. The dune boss continues to reuse an animal slot.
 enum
 {
 	NUM_BOTS_ANIMAL = 12,
+	NUM_BOTS_MONSTER = 8,
+	NUM_BOTS_PET = 4,
+	NUM_BOTS_TOTAL = NUM_BOTS_ANIMAL + NUM_BOTS_MONSTER + NUM_BOTS_PET,
 };
 
 // player object
@@ -86,6 +102,8 @@ public:
 	// MineTee: promote an existing bot slot (e.g. the dune boss reuses one)
 	void SetBotType(int BotType) { m_BotType = BotType; }
 	void SetBotSubType(int BotSubType) { m_BotSubType = BotSubType; }
+	CPet *GetPet() const { return m_pPet; }
+	void SetPet(CPet *pPet);
 	bool SetTimerType(int TimerType);
 
 	void Tick();
@@ -192,7 +210,9 @@ public:
 
 private:
 	const uint32_t m_UniqueClientID;
-	CCharacter *m_pCharacter;
+	CCharacter *m_pCharacter = nullptr;
+	// Non-owning owner link; the pet character belongs to its fake bot slot.
+	CPet *m_pPet = nullptr;
 	int m_NumInputs;
 	CGameContext *m_pGameServer;
 

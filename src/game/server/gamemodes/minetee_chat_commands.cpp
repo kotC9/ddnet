@@ -6,6 +6,8 @@
 #include <engine/shared/config.h>
 #include <engine/shared/console.h>
 #include <game/server/entities/character.h>
+#include <game/server/entities/minetee_item.h>
+#include <game/server/entities/pet.h>
 #include <game/server/gamecontext.h>
 #include <game/server/player.h>
 
@@ -39,6 +41,19 @@ void CGameContext::ConText(IConsole::IResult *pResult, void *pUserData)
 	const char *pText = pResult->NumArguments() > 0 ? pResult->GetString(0) : "";
 	char aCommand[MAX_INPUT_SIZE];
 	str_format(aCommand, sizeof(aCommand), "/text %s", pText);
+	pController->OnPlayerChat(ClientID, 0, aCommand);
+}
+
+void CGameContext::ConPet(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	const int ClientID = pResult->m_ClientID;
+	CGameControllerMineTee *pController = pSelf->MineTeeController(ClientID);
+	if(!pController)
+		return;
+	char aCommand[MAX_INPUT_SIZE];
+	const char *pText = pResult->NumArguments() > 0 ? pResult->GetString(0) : "";
+	str_format(aCommand, sizeof(aCommand), "/pet %s", pText);
 	pController->OnPlayerChat(ClientID, 0, aCommand);
 }
 
@@ -82,7 +97,7 @@ void CGameContext::ConSetBlock(IConsole::IResult *pResult, void *pUserData)
 	const int Slot = pResult->GetInteger(0);
 	if(Slot < 0 || Slot >= CGameControllerMineTee::NUM_ACTIVE_BLOCKS)
 	{
-		pSelf->SendChatTarget(ClientID, "Hotbar slot must be 0 or 1.");
+		pSelf->SendChatTarget(ClientID, "Hotbar slot must be between 0 and 8.");
 		return;
 	}
 
@@ -111,9 +126,15 @@ void CGameContext::ConMtSaveMap(IConsole::IResult *pResult, void *pUserData)
 	if(!pSelf->GetController())
 		return;
 
-	pSelf->GetController()->SaveData();
-	if(pResult->m_ClientID >= 0)
-		pSelf->SendChatTarget(pResult->m_ClientID, "MineTee world saved.");
+	if(pSelf->GetController()->SaveData())
+	{
+		if(pResult->m_ClientID >= 0)
+			pSelf->SendChatTarget(pResult->m_ClientID, "MineTee world saved.");
+	}
+	else if(pResult->m_ClientID >= 0)
+	{
+		pSelf->SendChatTarget(pResult->m_ClientID, "MineTee world save failed.");
+	}
 }
 
 // test helper: print the mt-break tiles around the caller so tooling can pick
@@ -209,12 +230,8 @@ void CGameContext::ConMtWarp(IConsole::IResult *pResult, void *pUserData)
 	CGameContext *pSelf = (CGameContext *)pUserData;
 	if(pResult->m_ClientID < 0 || !pSelf->m_apPlayers[pResult->m_ClientID])
 		return;
-	CCharacter *pChr = pSelf->m_apPlayers[pResult->m_ClientID]->GetCharacter();
-	if(!pChr)
-	{
-		pSelf->SendChatTarget(pResult->m_ClientID, "warp needs an alive character.");
-		return;
-	}
+	CPlayer *pPlayer = pSelf->m_apPlayers[pResult->m_ClientID];
+	CCharacter *pChr = pPlayer->GetCharacter();
 
 	// stay inside the map, a warp into the void would only drop the character out
 	// of the world and force a respawn somewhere else
@@ -226,6 +243,16 @@ void CGameContext::ConMtWarp(IConsole::IResult *pResult, void *pUserData)
 		return;
 	}
 
+	// A scripted warp is also the deterministic respawn fixture: ForceSpawn
+	// uses the normal character/controller spawn path when the player is dead.
+	if(!pChr)
+		pChr = pPlayer->ForceSpawn(vec2(TileX * 32.0f + 16.0f, TileY * 32.0f + 16.0f));
+	if(!pChr)
+	{
+		pSelf->SendChatTarget(pResult->m_ClientID, "warp could not spawn a character.");
+		return;
+	}
+
 	CCharacterCore Core = pChr->GetCore();
 	Core.m_Pos = vec2(TileX * 32.0f + 16.0f, TileY * 32.0f + 16.0f);
 	Core.m_Vel = vec2(0.0f, 0.0f);
@@ -234,6 +261,306 @@ void CGameContext::ConMtWarp(IConsole::IResult *pResult, void *pUserData)
 	char aBuf[128];
 	str_format(aBuf, sizeof(aBuf), "Warped to tile (%d,%d).", TileX, TileY);
 	pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
+}
+
+// Deterministic world-operation helpers for integration tests. They use the
+// same controller entry points as weapons and world ticks, not a parallel
+// implementation of the mutation rules.
+void CGameContext::ConMtPlace(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController)
+		return;
+	const ivec2 TilePos(pResult->GetInteger(0), pResult->GetInteger(1));
+	const int BlockId = pResult->GetInteger(2);
+	const CBlockManager::CBlockInfo *pBlockInfo = pSelf->BlockManager()->GetBlockInfo(BlockId);
+	const bool Raw = pResult->NumArguments() >= 4 && pResult->GetInteger(3) != 0;
+	bool Placed = false;
+	if(pBlockInfo && (Raw || pBlockInfo->m_OnPut != -1))
+	{
+		if(Raw)
+		{
+			// Raw setup can create a protected fixture without changing the
+			// production placement guard. The operation under test still uses
+			// the controller's normal destruction and explosion paths.
+			Placed = pSelf->Collision()->ModifTile(TilePos, pSelf->Layers()->MineTeeGroupIndex(),
+				pSelf->Layers()->MineTeeLayerIndex(), BlockId, 0, pBlockInfo->m_Health);
+			if(Placed)
+				pSelf->SendTileModif(-1, TilePos, pSelf->Layers()->MineTeeGroupIndex(),
+					pSelf->Layers()->MineTeeLayerIndex(), BlockId, 0, pBlockInfo->m_Health);
+		}
+		else
+			Placed = pController->ModifTile(TilePos, BlockId, pBlockInfo->m_Health);
+	}
+	if(!Placed)
+	{
+		dbg_msg("minetee_test", "place (%d,%d) block=%d: refused", TilePos.x, TilePos.y, BlockId);
+		return;
+	}
+	pController->OnPlayerPutBlock(-1, TilePos, BlockId);
+	dbg_msg("minetee_test", "place (%d,%d) block=%d: ok", TilePos.x, TilePos.y, BlockId);
+}
+
+void CGameContext::ConMtMutate(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController)
+		return;
+	const int TileX = pResult->GetInteger(0);
+	const int TileY = pResult->GetInteger(1);
+	pController->EnvironTickAt(TileX, TileY);
+	dbg_msg("minetee_test", "mutate (%d,%d): completed", TileX, TileY);
+}
+
+void CGameContext::ConMtTree(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController)
+		return;
+	const int TileX = pResult->GetInteger(0);
+	const int TileY = pResult->GetInteger(1);
+	pController->GenerateTreeAt(TileX, TileY);
+	dbg_msg("minetee_test", "tree (%d,%d): completed", TileX, TileY);
+}
+
+void CGameContext::ConMtDamage(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController)
+		return;
+	const int TileX = pResult->GetInteger(0);
+	const int TileY = pResult->GetInteger(1);
+	const int Damage = pResult->GetInteger(2);
+	const vec2 Pos(TileX * 32.0f + 16.0f, TileY * 32.0f + 16.0f);
+	const bool Damaged = pController->TakeBlockDamage(Pos, -1, WEAPON_HAMMER, Damage);
+	dbg_msg("minetee_test", "damage (%d,%d) amount=%d: %s", TileX, TileY, Damage, Damaged ? "ok" : "refused");
+}
+
+void CGameContext::ConMtDestroy(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController)
+		return;
+	const ivec2 TilePos(pResult->GetInteger(0), pResult->GetInteger(1));
+	const bool Destroyed = pController->OnPlayerDestroyBlock(-1, TilePos);
+	dbg_msg("minetee_test", "destroy (%d,%d): %s", TilePos.x, TilePos.y, Destroyed ? "ok" : "refused");
+}
+
+void CGameContext::ConMtExplode(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController)
+		return;
+	const int TileX = pResult->GetInteger(0);
+	const int TileY = pResult->GetInteger(1);
+	const int Weapon = pResult->NumArguments() >= 3 ? pResult->GetInteger(2) : WEAPON_GRENADE;
+	const vec2 Pos(TileX * 32.0f + 16.0f, TileY * 32.0f + 16.0f);
+	const bool Exploded = pSelf->CreateExplosion(Pos, -1, Weapon, false, -1);
+	dbg_msg("minetee_test", "explode (%d,%d) weapon=%d: %s", TileX, TileY, Weapon, Exploded ? "ok" : "refused");
+}
+
+void CGameContext::ConMtInspect(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	const int TileX = pResult->GetInteger(0);
+	const int TileY = pResult->GetInteger(1);
+	const vec2 Pos(TileX * 32.0f + 16.0f, TileY * 32.0f + 16.0f);
+	const CTile *pTile = pSelf->Collision()->MineTeeTileAt(Pos);
+	if(!pTile)
+	{
+		dbg_msg("minetee_test", "inspect (%d,%d): outside map", TileX, TileY);
+		return;
+	}
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	int NumDrops = 0;
+	for(CEntity *pEntity = pSelf->m_World.FindFirst(CGameWorld::ENTTYPE_PICKUP); pEntity; pEntity = pEntity->TypeNext())
+	{
+		if(dynamic_cast<CMineteeItem *>(pEntity))
+			++NumDrops;
+	}
+	dbg_msg("minetee_test", "inspect (%d,%d): index=%d reserved=%d chests=%zu signs=%zu drops=%d",
+		TileX, TileY, pTile->m_Index, pTile->m_Reserved,
+		pController ? pController->ChestCount() : 0, pController ? pController->SignCount() : 0, NumDrops);
+	for(CEntity *pEntity = pSelf->m_World.FindFirst(CGameWorld::ENTTYPE_PICKUP); pEntity; pEntity = pEntity->TypeNext())
+	{
+		auto *pItem = dynamic_cast<CMineteeItem *>(pEntity);
+		if(!pItem)
+			continue;
+		dbg_msg("minetee_test", "drop type=%d subtype=%d amount=%d owner=%d vel=(%g,%g) pos=(%g,%g)",
+			pItem->m_Type, pItem->m_Subtype, pItem->m_Amount, pItem->m_Owner,
+			pItem->m_Vel.x, pItem->m_Vel.y, pItem->m_Pos.x, pItem->m_Pos.y);
+	}
+}
+
+void CGameContext::ConMtSpawnInfo(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController)
+		return;
+	dbg_msg("minetee_test", "spawn: pos=(%g,%g)", pController->MapSpawn().x, pController->MapSpawn().y);
+}
+
+void CGameContext::ConMtKill(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	const int Target = pResult->GetInteger(0);
+	if(Target < 0 || Target >= MAX_CLIENTS || !pSelf->m_apPlayers[Target])
+	{
+		dbg_msg("minetee_test", "kill target=%d: refused", Target);
+		return;
+	}
+	if(pResult->NumArguments() >= 4)
+	{
+		const int SubType = pResult->GetInteger(3);
+		const int BotType = pSelf->m_apPlayers[Target]->GetBotType();
+		const int NumSubTypes = BotType == BOT_MONSTER ? NUM_MONSTERS : (BotType == BOT_PET ? NUM_PETS : NUM_ANIMALS);
+		if(SubType < 0 || SubType >= NumSubTypes)
+		{
+			dbg_msg("minetee_test", "kill target=%d: invalid bot subtype", Target);
+			return;
+		}
+		pSelf->m_apPlayers[Target]->SetBotSubType(SubType);
+		pSelf->UpdateBotInfo(Target);
+	}
+	CCharacter *pCharacter = pSelf->m_apPlayers[Target]->GetCharacter();
+	if(!pCharacter)
+	{
+		// Bot players are created at startup but their characters are spawned
+		// lazily near a real player. Force a deterministic fixture before the
+		// non-cancellable Die call so animal death drops can be tested too.
+		pCharacter = pSelf->m_apPlayers[Target]->ForceSpawn(vec2(214.0f * 32.0f + 16.0f, 18.0f * 32.0f + 16.0f));
+	}
+	if(!pCharacter)
+	{
+		dbg_msg("minetee_test", "kill target=%d: no character", Target);
+		return;
+	}
+
+	int Killer = pResult->NumArguments() >= 2 ? pResult->GetInteger(1) : -1;
+	if(Killer < 0)
+	{
+		// With one headless client, use another bot as the attacker. This keeps
+		// the normal player-caused death path deterministic without a second UI.
+		for(int Client = MAX_CLIENTS - 1; Client >= 0; --Client)
+		{
+			if(Client != Target && pSelf->m_apPlayers[Client] && pSelf->m_apPlayers[Client]->IsBot())
+			{
+				Killer = Client;
+				break;
+			}
+		}
+	}
+	const int Weapon = pResult->NumArguments() >= 3 ? pResult->GetInteger(2) : WEAPON_GRENADE;
+	if(Killer < 0 || Killer >= MAX_CLIENTS || !pSelf->m_apPlayers[Killer])
+	{
+		dbg_msg("minetee_test", "kill target=%d: no killer", Target);
+		return;
+	}
+	dbg_msg("minetee_test", "kill target=%d bot=%d type=%d subtype=%d killer=%d weapon=%d",
+		Target, pSelf->m_apPlayers[Target]->IsBot(), pSelf->m_apPlayers[Target]->GetBotType(),
+		pSelf->m_apPlayers[Target]->GetBotSubType(), Killer, Weapon);
+	pCharacter->Die(Killer, Weapon);
+	dbg_msg("minetee_test", "kill target=%d killer=%d weapon=%d: completed", Target, Killer, Weapon);
+}
+
+void CGameContext::ConMtDropFailAfter(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController)
+		return;
+	const int Count = pResult->GetInteger(0);
+	pController->SetDropFailureAfter(Count < -1 ? -1 : Count);
+	dbg_msg("minetee_test", "drop allocation failure after=%d", Count);
+}
+
+void CGameContext::ConMtPutFail(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController)
+		return;
+	const int Client = pResult->GetInteger(0);
+	const ivec2 TilePos(pResult->GetInteger(1), pResult->GetInteger(2));
+	const int ActiveBlock = pResult->GetInteger(3);
+	if(Client < 0 || Client >= MAX_CLIENTS || !pSelf->m_apPlayers[Client] ||
+		ActiveBlock < 1 || ActiveBlock > CGameControllerMineTee::NUM_ACTIVE_BLOCKS)
+	{
+		dbg_msg("minetee_test", "put failure fixture: refused");
+		return;
+	}
+	pController->SetNextTileFailure(Client, TilePos, ActiveBlock);
+	dbg_msg("minetee_test", "put failure fixture client=%d pos=(%d,%d) active=%d",
+		Client, TilePos.x, TilePos.y, ActiveBlock);
+}
+
+void CGameContext::ConMtCookInvalid(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController)
+		return;
+	const int BlockId = pResult->GetInteger(0);
+	const bool Installed = pController->SetCookFailure(BlockId);
+	dbg_msg("minetee_test", "cook failure fixture block=%d: %s", BlockId, Installed ? "installed" : "refused");
+	if(Installed)
+		pController->CookNow();
+}
+
+void CGameContext::ConMtCookRestore(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	auto *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController)
+		return;
+	pController->RestoreCookFailure();
+	pController->CookNow();
+	dbg_msg("minetee_test", "cook failure fixture restored");
+}
+
+void CGameContext::ConMtPetInfo(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	const int Client = pResult->GetInteger(0);
+	if(Client < 0 || Client >= MAX_CLIENTS || !pSelf->m_apPlayers[Client])
+	{
+		dbg_msg("minetee_test", "pet-info owner=%d: refused", Client);
+		return;
+	}
+	CPet *pPet = pSelf->m_apPlayers[Client]->GetPet();
+	if(!pPet)
+	{
+		dbg_msg("minetee_test", "pet-info owner=%d: none", Client);
+		return;
+	}
+	dbg_msg("minetee_test", "pet-info owner=%d: slot=%d subtype=%d skin=%s",
+		Client, pPet->GetPlayer()->GetCID(), pPet->GetPlayer()->GetBotSubType(),
+		pPet->GetPlayer()->m_TeeInfos.m_aSkinName);
+}
+
+void CGameContext::ConMtInventory(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	const int Client = pResult->GetInteger(0);
+	if(Client < 0 || Client >= MAX_CLIENTS || !pSelf->m_apPlayers[Client])
+	{
+		dbg_msg("minetee_test", "inventory client=%d: refused", Client);
+		return;
+	}
+	const CPlayer *pPlayer = pSelf->m_apPlayers[Client];
+	for(int Cell = 0; Cell < NUM_MT_CELLS_INVENTORY; ++Cell)
+	{
+		const CCellData &Data = pPlayer->m_aInventory[Cell];
+		if(Data.m_ItemId != 0 || Data.m_Amount != 0)
+			dbg_msg("minetee_test", "inventory client=%d cell=%d id=%d amount=%d", Client, Cell, Data.m_ItemId, Data.m_Amount);
+	}
 }
 
 // B3 crafting UI for clients without a drag-and-drop window: /recipe lists the

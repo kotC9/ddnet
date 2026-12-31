@@ -49,6 +49,7 @@ enum
 };
 
 class CCharacter;
+class CPet;
 class CConfig;
 class CGameControllerMineTee;
 class CHeap;
@@ -239,7 +240,9 @@ public:
 
 	// helper functions
 	void CreateDamageInd(vec2 Pos, float AngleMod, int Amount, CClientMask Mask = CClientMask().set());
-	void CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamage, int ActivatedTeam, CClientMask Mask = CClientMask().set());
+	// False means that MineTee refused the explosion's block-damage transaction;
+	// entity-only explosions and empty MineTee centres succeed normally.
+	bool CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamage, int ActivatedTeam, CClientMask Mask = CClientMask().set());
 	void CreateHammerHit(vec2 Pos, CClientMask Mask = CClientMask().set());
 	void CreatePlayerSpawn(vec2 Pos, CClientMask Mask = CClientMask().set());
 	void CreateDeath(vec2 Pos, int ClientID, CClientMask Mask = CClientMask().set());
@@ -250,6 +253,8 @@ public:
 	void InitBots();
 	void CreateBot(int ClientID, int BotType);
 	void UpdateBotInfo(int ClientID);
+	// MineTee P2: create a session-only pet in a free fake pet slot.
+	CPet *SpawnPet(CPlayer *pOwner, vec2 Pos, int PetSubType);
 	// MineTee: wake the dune boss at a map-generated spawn point, phase B8
 	void SpawnBoss(vec2 Pos, int BossSubType);
 
@@ -279,6 +284,7 @@ public:
 	// MineTee: push one inventory / chest / craft-table cell view (Sv_MtCells) to
 	// a client; CELLS_MT_NONE with 0 items tells the client to close its window
 	void SendMtCells(int ClientID, int CellType, int Open, int NumItems, const unsigned char *pItemIds, const unsigned char *pAmounts);
+	void SendMtChestCells(int ClientID, int NumItems, const unsigned char *pItemIds, const unsigned char *pAmounts);
 	// MineTee: broadcast the ambient day/night darkness for the mt-light overlay;
 	// vanilla clients ignore the extended message
 	void SendMtLight(int LightLevel);
@@ -324,6 +330,7 @@ public:
 	// MineTee chat / console commands, see gamemodes/minetee_chat_commands.h
 	CGameControllerMineTee *MineTeeController(int ClientID);
 	static void ConText(IConsole::IResult *pResult, void *pUserData);
+	static void ConPet(IConsole::IResult *pResult, void *pUserData);
 	static void ConMineTee(IConsole::IResult *pResult, void *pUserData);
 	static void ConSetBlock(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtGive(IConsole::IResult *pResult, void *pUserData);
@@ -334,6 +341,21 @@ public:
 	static void ConMtRecipe(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtCraft(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtWarp(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtPlace(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtMutate(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtTree(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtDamage(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtDestroy(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtExplode(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtInspect(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtSpawnInfo(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtKill(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtInventory(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtPetInfo(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtDropFailAfter(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtPutFail(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtCookInvalid(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtCookRestore(IConsole::IResult *pResult, void *pUserData);
 	void OnCallVoteNetMessage(const CNetMsg_Cl_CallVote *pMsg, int ClientID);
 	void OnVoteNetMessage(const CNetMsg_Cl_Vote *pMsg, int ClientID);
 	void OnSetTeamNetMessage(const CNetMsg_Cl_SetTeam *pMsg, int ClientID);
@@ -343,6 +365,7 @@ public:
 	void OnShowDistanceNetMessage(const CNetMsg_Cl_ShowDistance *pMsg, int ClientID);
 	void OnMtInputNetMessage(const CNetMsg_Cl_MtInput *pMsg, int ClientID);
 	void OnMtMoveCellNetMessage(const CNetMsg_Cl_MtMoveCell *pMsg, int ClientID);
+	void OnMtMoveChestCellNetMessage(const CNetMsg_Cl_MtMoveChestCell *pMsg, int ClientID);
 	void OnMtDropItemNetMessage(const CNetMsg_Cl_MtDropItem *pMsg, int ClientID);
 	void OnSetSpectatorModeNetMessage(const CNetMsg_Cl_SetSpectatorMode *pMsg, int ClientID);
 	void OnChangeInfoNetMessage(const CNetMsg_Cl_ChangeInfo *pMsg, int ClientID);

@@ -19,8 +19,13 @@ class CMinetee : public CComponent
 	// view alone does not carry, e.g. the inventory rows under a chest. The
 	// m_Open=0 inventory feeds keep the inventory rows fresh while a chest or
 	// craft table window is open.
-	unsigned char m_aCellItems[MT_CELLS_TOTAL];
-	unsigned char m_aCellAmounts[MT_CELLS_TOTAL];
+	unsigned char m_aCellItems[MT_CELLS_TOTAL_EXTENDED];
+	unsigned char m_aCellAmounts[MT_CELLS_TOTAL_EXTENDED];
+	// Number of logical cells in the open chest and whether the server has
+	// supplied the extended chest view. Legacy messages are translated into
+	// this extended internal grid, so the old 46-slot wire layout stays intact.
+	int m_NumChestCells;
+	bool m_ExtendedCells;
 	// The inventory mirror has been fed at least once, placement checks it
 	bool m_CellsValid;
 
@@ -42,7 +47,7 @@ class CMinetee : public CComponent
 	static void ConActiveBlock(IConsole::IResult *pResult, void *pUserData);
 	static void ConOpenInventory(IConsole::IResult *pResult, void *pUserData);
 
-	// First of the two placement slots holding a block item, -1 when none.
+	// Selected placement slot holding a block item, -1 when none.
 	int FirstBlockSlot() const;
 	// Replays the server's placement ray client-side and asks to place there.
 	void PlaceBlock();
@@ -50,7 +55,7 @@ class CMinetee : public CComponent
 	void ToggleInventory();
 	void SendInput(int PutBlock, int WantedX, int WantedY, int UseBlock, int OpenInventory, int ActiveBlock);
 	// Cell drag-and-drop, Cl_MtMoveCell; To == -1 throws to the ground
-	void SendMoveCell(int From, int To, int Qty);
+	bool SendMoveCell(int From, int To, int Qty);
 	void DoMoveCell(int From, int To, int Qty);
 	void CloseWindow();
 

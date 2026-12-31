@@ -75,6 +75,7 @@ public:
 	 * On errors, VERSION_NONE is returned.
 	 */
 	virtual int GetClientVersion(int ClientID) const = 0;
+	virtual bool ClientHasCapability(int ClientID, int Capability) const = 0;
 	virtual int SendMsg(CMsgPacker *pMsg, int Flags, int ClientID) = 0;
 
 	template<class T, typename std::enable_if<!protocol7::is_sixup<T>::value, int>::type = 0>

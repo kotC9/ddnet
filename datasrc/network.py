@@ -561,8 +561,9 @@ Messages = [
 
 	# MineTee
 	NetMessageEx("Cl_MtInput", "mtinput@msg.minetee.ddnet.tw", [
-		# 0 means "no hotbar slot", sent with inventory/use pulses that carry no placement
-		NetIntRange("m_ActiveBlock", 0, 2),
+		# 0 means "no hotbar slot", sent with inventory/use pulses that carry no placement.
+		# 1..9 address the nine fast-bar cells; older peers only ever sent 1 or 2.
+		NetIntRange("m_ActiveBlock", 0, 9),
 		NetIntRange("m_OpenInventory", 0, 1),
 		NetIntRange("m_WantedX", -1, 1023),
 		NetIntRange("m_WantedY", -1, 1023),
@@ -602,5 +603,20 @@ Messages = [
 
 	NetMessageEx("Sv_MtLight", "mtlight@msg.minetee.ddnet.tw", [
 		NetIntRange("m_LightLevel", 0, 4),
+	]),
+
+	# Extended MineTee chest views. Append new messages so all existing
+	# NETMSGTYPE values and the legacy 46-slot messages remain unchanged.
+	NetMessageEx("Sv_MtChestCells", "mtchestcells@msg.minetee.ddnet.tw", [
+		NetIntRange("m_NumItems", 0, 36),
+		NetArray(NetIntRange("m_aItemId", 0, 255), 36),
+		NetArray(NetIntRange("m_aAmount", 0, 255), 36),
+	]),
+
+	NetMessageEx("Cl_MtMoveChestCell", "mtmovechestcell@msg.minetee.ddnet.tw", [
+		# Extended grid: 27 inventory + 36 chest + 10 craft cells.
+		NetIntRange("m_From", 0, 72),
+		NetIntRange("m_To", -1, 72),
+		NetIntRange("m_Qty", 1, 255),
 	]),
 ]

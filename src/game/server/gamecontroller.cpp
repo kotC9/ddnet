@@ -401,6 +401,11 @@ void IGameController::OnPlayerConnect(CPlayer *pPlayer)
 	}
 }
 
+bool IGameController::OnFunctionalBlock(int BlockID, ivec2 TilePos)
+{
+	return false;
+}
+
 void IGameController::OnPlayerDisconnect(class CPlayer *pPlayer, const char *pReason)
 {
 	pPlayer->OnDisconnect();
@@ -454,6 +459,10 @@ void IGameController::OnClientMoveCell(int ClientID, int From, int To, int Qty)
 {
 }
 
+void IGameController::OnClientMoveChestCell(int ClientID, int From, int To, int Qty)
+{
+}
+
 void IGameController::OnClientDropItem(int ClientID, int Slot)
 {
 }
@@ -471,8 +480,9 @@ bool IGameController::OnPlayerChat(int ClientID, int Team, const char *pText)
 	return true;
 }
 
-void IGameController::SaveData()
+bool IGameController::SaveData()
 {
+	return true;
 }
 
 void IGameController::LoadData()

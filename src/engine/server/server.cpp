@@ -308,6 +308,7 @@ void CServer::CClient::Reset()
 	m_Score = -1;
 	m_NextMapChunk = 0;
 	m_Flags = 0;
+	m_ClientCapabilities = 0;
 	m_RedirectDropTime = 0;
 }
 
@@ -786,6 +787,12 @@ int CServer::GetClientVersion(int ClientID) const
 	return VERSION_NONE;
 }
 
+bool CServer::ClientHasCapability(int ClientID, int Capability) const
+{
+	return ClientID >= 0 && ClientID < MAX_CLIENTS &&
+	       (m_aClients[ClientID].m_ClientCapabilities & Capability) != 0;
+}
+
 static inline bool RepackMsg(const CMsgPacker *pMsg, CPacker &Packer, bool Sixup)
 {
 	int MsgId = pMsg->m_MsgID;
@@ -1078,6 +1085,7 @@ int CServer::ClientRejoinCallback(int ClientID, void *pUser)
 	pThis->Antibot()->OnEngineClientDrop(ClientID, "rejoin");
 	pThis->Antibot()->OnEngineClientJoin(ClientID, false);
 
+	pThis->SendCapabilities(ClientID);
 	pThis->SendMap(ClientID);
 
 	return 0;
@@ -1248,9 +1256,20 @@ void CServer::GetMapInfo(char *pMapName, int MapNameSize, int *pMapSize, SHA256_
 
 void CServer::SendCapabilities(int ClientID)
 {
+	int Flags = SERVERCAPFLAG_DDNET |
+			    SERVERCAPFLAG_CHATTIMEOUTCODE |
+			    SERVERCAPFLAG_ANYPLAYERFLAG |
+			    SERVERCAPFLAG_PINGEX |
+			    SERVERCAPFLAG_ALLOWDUMMY |
+			    SERVERCAPFLAG_SYNCWEAPONINPUT;
+	// The extended cell messages are MineTee-only. Do not advertise them to
+	// clients of other gametypes, even though they use the same engine protocol.
+	if(str_comp_nocase(GameServer()->GameType(), "MineTee") == 0)
+		Flags |= SERVERCAPFLAG_MINETEEEXTENDEDCELLS;
+
 	CMsgPacker Msg(NETMSG_CAPABILITIES, true);
 	Msg.AddInt(SERVERCAP_CURVERSION); // version
-	Msg.AddInt(SERVERCAPFLAG_DDNET | SERVERCAPFLAG_CHATTIMEOUTCODE | SERVERCAPFLAG_ANYPLAYERFLAG | SERVERCAPFLAG_PINGEX | SERVERCAPFLAG_ALLOWDUMMY | SERVERCAPFLAG_SYNCWEAPONINPUT); // flags
+	Msg.AddInt(Flags); // flags
 	SendMsg(&Msg, MSGFLAG_VITAL, ClientID);
 }
 
@@ -1506,7 +1525,20 @@ void CServer::ProcessClientPacket(CNetChunk *pPacket)
 	if(Sys)
 	{
 		// system message
-		if(Msg == NETMSG_CLIENTVER)
+		if(Msg == NETMSG_CAPABILITIES)
+		{
+			// The client answers the server's capability advertisement before
+			// ready. Old servers simply ignore this unknown system message.
+			if((pPacket->m_Flags & NET_CHUNKFLAG_VITAL) == 0 || m_aClients[ClientID].m_Sixup)
+				return;
+			const int Version = Unpacker.GetInt();
+			const int Flags = Unpacker.GetInt();
+			if(Unpacker.Error() || Version <= 0)
+				return;
+			m_aClients[ClientID].m_ClientCapabilities = Version >= CLIENTCAP_CURVERSION ?
+				(Flags & CLIENTCAPFLAG_MINETEEEXTENDEDCELLS) : 0;
+		}
+		else if(Msg == NETMSG_CLIENTVER)
 		{
 			if((pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && m_aClients[ClientID].m_State == CClient::STATE_PREAUTH)
 			{
@@ -2902,7 +2934,6 @@ int CServer::Run()
 						if(m_aClients[ClientID].m_State <= CClient::STATE_AUTH)
 							continue;
 
-						SendMap(ClientID);
 						bool HasPersistentData = m_aClients[ClientID].m_HasPersistentData;
 						m_aClients[ClientID].Reset();
 						m_aClients[ClientID].m_HasPersistentData = HasPersistentData;
@@ -2923,6 +2954,12 @@ int CServer::Run()
 					{
 						if(m_aClients[ClientID].m_State != CClient::STATE_CONNECTING)
 							continue;
+
+						// The new controller determines whether MineTee extensions are
+						// advertised. Send capabilities before the map so a supporting
+						// client can answer before it sends READY.
+						SendCapabilities(ClientID);
+						SendMap(ClientID);
 
 						// When doing a map change, a new Teehistorian file is created. For players that are already
 						// on the server, no PlayerJoin event is produced in Teehistorian from the network engine.

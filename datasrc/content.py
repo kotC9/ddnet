@@ -230,6 +230,9 @@ container.sounds.Add(SoundSet("menu", ["audio/music_menu.wv"]))
 container.sounds.Add(SoundSet("animal_teecow", ["audio/minetee/teecow/sfx_teecow-01.wv", "audio/minetee/teecow/sfx_teecow-02.wv", "audio/minetee/teecow/sfx_teecow-03.wv", "audio/minetee/teecow/sfx_teecow-04.wv"]))
 container.sounds.Add(SoundSet("animal_teesheep", ["audio/minetee/teesheep/sfx_teesheep-01.wv", "audio/minetee/teesheep/sfx_teesheep-02.wv", "audio/minetee/teesheep/sfx_teesheep-03.wv"]))
 container.sounds.Add(SoundSet("animal_teepig", ["audio/minetee/teepig/sfx_teepig-01.wv", "audio/minetee/teepig/sfx_teepig-02.wv", "audio/minetee/teepig/sfx_teepig-03.wv"]))
+# Monster voices are appended as well, preserving every earlier sound id.
+container.sounds.Add(SoundSet("enemy_zombitee", FileList("audio/minetee/zombitee/sfx_zombitee-%02d.wv", 3)))
+container.sounds.Add(SoundSet("enemy_skeletee", FileList("audio/minetee/skeletee/sfx_skeletee-%02d.wv", 3)))
 
 image_null = Image("null", "")
 image_particles = Image("particles", "particles.png")

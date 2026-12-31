@@ -20,11 +20,13 @@
 #include <engine/shared/network.h>
 #include <engine/shared/packer.h>
 #include <engine/shared/protocol.h>
+#include <engine/shared/protocol_ex.h>
 #include <engine/shared/snapshot.h>
 #include <engine/shared/uuid_manager.h>
 #include <engine/storage.h>
 
 #include <game/mapitems.h>
+#include <game/server/cell_data.h>
 
 #include <protocol.h>
 
@@ -40,6 +42,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 // system message ids come from engine/shared/protocol.h, game message ids from the
@@ -88,6 +91,7 @@ static bool g_AimOverride = false;
 static int g_AimX = 64;
 static int g_AimY = 0;
 static int g_MoveDirection = 0;
+static int g_Fire = 0;
 static bool g_JumpUntilLand = false; // walk uses it to climb steps, the wire field is a boolean
 static int g_WantedWeapon = 1;
 static bool g_StartInfoSent = false;
@@ -96,6 +100,10 @@ static int g_NumSnaps = 0;
 static bool g_CharSeen = false;
 static bool g_bMapReceived = false;
 static bool g_DebugSnaps = false;
+static bool g_CapabilitiesHandled = false;
+static bool g_ServerExtendedCells = false;
+static bool g_ClientExtendedCells = true;
+static bool g_SendCapabilities = true;
 
 struct CScriptLine
 {
@@ -114,16 +122,23 @@ static void PrintHelp(const char *pName)
 	dbg_msg("minetee_client", "  --script FILE     run '<seconds>:<command>' lines after entering the game");
 	dbg_msg("minetee_client", "  --blocks FILE     blocks.json for the placement-ray mirror (default: blocks.json)");
 	dbg_msg("minetee_client", "  --snaps           log every snapshot object for protocol debugging");
+	dbg_msg("minetee_client", "  --no-extended-cells  decline the extended chest capability");
+	dbg_msg("minetee_client", "  --no-capability-response  ignore the server capability advertisement");
 	dbg_msg("minetee_client", "script commands:");
 	dbg_msg("minetee_client", "  say <text>          chat line ('/cmd' runs a server chat command)");
 	dbg_msg("minetee_client", "  dir <n>             movement direction for the standard input (-1/0/1)");
 	dbg_msg("minetee_client", "  walk <tiles>        walk that many tiles (negative = left), jumping over steps");
-	dbg_msg("minetee_client", "  put <dx> <dy> [slot] place at dx/dy tiles from the character, hotbar slot 1 or 2");
+	dbg_msg("minetee_client", "  put <dx> <dy> [slot] place at dx/dy tiles from the character, hotbar slot 1..9");
+	dbg_msg("minetee_client", "  putat <x> <y> [slot] [aimx aimy]  place at an absolute tile");
 	dbg_msg("minetee_client", "  aim <x> <y>         fixed aim offset for the standard input");
 	dbg_msg("minetee_client", "  use [dx] [dy]       open the block window of a chest, sign or bed");
+	dbg_msg("minetee_client", "  useat <x> <y>       open the block window at an absolute tile");
 	dbg_msg("minetee_client", "  inv                 one-tick inventory-open pulse");
 	dbg_msg("minetee_client", "  move <from> <to> [n] move n items between cells (Cl_MtMoveCell)");
+	dbg_msg("minetee_client", "  movechest <from> <to> [n] move using the extended grid");
 	dbg_msg("minetee_client", "  drop <slot>         drop inventory slot (Cl_MtDropItem)");
+	dbg_msg("minetee_client", "  fire <ticks>        pulse the hammer/fire input for digging");
+	dbg_msg("minetee_client", "  weapon <1..9>       select a MineTee hotbar cell through PlayerInput");
 }
 
 // --- sending ---------------------------------------------------------------
@@ -197,6 +212,22 @@ static void SendReady()
 	dbg_msg("mtcli", "-> READY");
 }
 
+static void SendClientCapabilities()
+{
+	if(!g_SendCapabilities)
+	{
+		dbg_msg("mtcli", "-> capabilities response disabled");
+		return;
+	}
+	const int Flags = g_ClientExtendedCells && g_ServerExtendedCells ? CLIENTCAPFLAG_MINETEEEXTENDEDCELLS : 0;
+	const CUuid Uuid = CalculateUuid("capabilities@ddnet.tw");
+	SendMessage(1, &Uuid, [Flags](CPacker &Msg) {
+		Msg.AddInt(CLIENTCAP_CURVERSION);
+		Msg.AddInt(Flags);
+	});
+	dbg_msg("mtcli", "-> CAPABILITIES version=%d extended=%s", CLIENTCAP_CURVERSION, Flags ? "yes" : "no");
+}
+
 static void SendEnterGame()
 {
 	SendSys(NETMSG_ENTERGAME, [](CPacker &Msg) {});
@@ -253,7 +284,7 @@ static void SendPlayerInput()
 		Msg.AddInt(g_AimOverride ? g_AimX : 64); // target x: aim right, the put/use rays need a non-zero aim
 		Msg.AddInt(g_AimOverride ? g_AimY : 0); // target y
 		Msg.AddInt(g_JumpUntilLand); // jump until land
-		Msg.AddInt(0); // fire
+		Msg.AddInt(g_Fire); // fire
 		Msg.AddInt(0); // hook
 		Msg.AddInt(0); // player flags
 		Msg.AddInt(g_WantedWeapon);
@@ -284,6 +315,16 @@ static void SendMtMoveCell(int From, int To, int Qty)
 		Msg.AddInt(Qty);
 	});
 	dbg_msg("mtcli", "-> MT_MOVECELL from=%d to=%d qty=%d", From, To, Qty);
+}
+
+static void SendMtMoveChestCell(int From, int To, int Qty)
+{
+	SendGameExt("mtmovechestcell@msg.minetee.ddnet.tw", [=](CPacker &Msg) {
+		Msg.AddInt(From);
+		Msg.AddInt(To);
+		Msg.AddInt(Qty);
+	});
+	dbg_msg("mtcli", "-> MT_MOVECHESTCELL from=%d to=%d qty=%d", From, To, Qty);
 }
 
 static void SendMtDropItem(int Slot)
@@ -508,9 +549,10 @@ static vec2 CharacterPos()
 // cos/sin of the angle we picked), and a 0.1° difference already moves the placement tile
 // here, because MineTee backs the hit point up by only 8px. For each pair, keep those
 // whose ray from the character hits a solid tile and places 8px before that hit inside
-// TileX/TileY. The pair closest to the straight line to the target wins, the way a player
+// TileX/TileY. For window use, SolidHit instead accepts the hit tile itself. The pair
+// closest to the straight line to the target wins, the way a player
 // would point with the mouse; the full-length ones win ties, they aim most precisely.
-static bool FindAim(int TileX, int TileY, int *pAimX, int *pAimY)
+static bool FindAim(int TileX, int TileY, bool SolidHit, int *pAimX, int *pAimY)
 {
 	const vec2 ChrPos = CharacterPos();
 	const vec2 To = normalize(vec2(TileX * 32.0f + 16.0f - ChrPos.x, TileY * 32.0f + 16.0f - ChrPos.y));
@@ -528,7 +570,9 @@ static bool FindAim(int TileX, int TileY, int *pAimX, int *pAimY)
 			vec2 Hit;
 			if(!IntersectLineMt(Start, Start + Dir * 512.0f, &Hit))
 				continue;
-			const vec2 Place = Hit - Dir * 8.0f;
+			// Placement backs off the hit by 8 px; opening a window uses the solid
+			// hit tile itself, so an existing chest is a valid use target.
+			const vec2 Place = SolidHit ? Hit : Hit - Dir * 8.0f;
 			if((int)Place.x / 32 != TileX || (int)Place.y / 32 != TileY)
 				continue;
 			float Score = 1.0f - dot(Dir, To);
@@ -561,7 +605,7 @@ static bool FindAim(int TileX, int TileY, int *pAimX, int *pAimY)
 // immediately would still use the previous direction. Keep pumping until the newest
 // snapshot tick has passed the intended tick of an aim input, which proves that the aim
 // the server holds is the one we just computed.
-static bool AimAtTile(int TileX, int TileY)
+static bool AimAtTile(int TileX, int TileY, bool SolidHit)
 {
 	if(g_MapW <= 0)
 	{
@@ -582,7 +626,7 @@ static bool AimAtTile(int TileX, int TileY)
 		int AimX = 0, AimY = 0;
 		// keep the best aim seen so far: the character may still settle a pixel after a
 		// warp, and one unlucky iteration must not throw away an aim that did exist
-		if(FindAim(TileX, TileY, &AimX, &AimY))
+		if(FindAim(TileX, TileY, SolidHit, &AimX, &AimY))
 		{
 			Found = true;
 			LastAimX = AimX;
@@ -742,14 +786,15 @@ static void HandleSnapshot(CUnpacker &Unpacker, int Msg)
 	int NumParts = 1, Part = 0;
 	const int GameTick = Unpacker.GetInt();
 	g_LastSnapTick = GameTick; // MineTee B1
-	const int DeltaTicks = Unpacker.GetInt(); // distance back to the base snapshot of this delta
+	const int DeltaTicks = Unpacker.GetInt(); // distance back to the base snapshot
+	const int DeltaTick = GameTick - DeltaTicks; // -1 or less requests an empty base
 	if(Msg == NETMSG_SNAPEMPTY)
 	{
 		if(g_DebugSnaps)
 			dbg_msg("mtcli", "<- snap empty tick=%d", GameTick);
 		return;
 	}
-	if(DeltaTicks == 0)
+	if(DeltaTick < 0)
 		g_NumFullSnaps++;
 	// the first field is the server tick of this snapshot, exactly what the real client
 	// puts into the INPUT ack field. only snapshots carrying data are kept by the server
@@ -831,65 +876,90 @@ static void HandleSnapshot(CUnpacker &Unpacker, int Msg)
 	const int NumDeleted = *pData++;
 	const int NumUpdates = *pData++;
 	const int NumTemp = *pData++;
-	if(NumDeleted < 0 || NumUpdates < 0 || NumTemp < 0 || pData + NumDeleted > pEnd)
+	if(NumDeleted < 0 || NumUpdates < 0 || NumTemp < 0 || NumDeleted > pEnd - pData)
 		return;
 
-	for(int i = 0; i < NumDeleted; i++)
-		g_SnapItems.erase((unsigned long long)(unsigned)*pData++);
-	pData += NumDeleted;
-
-	// delta chunks are relative to a specific older snapshot, so look that exact
-	// reconstruction up instead of using the newest state (inputs can arrive late and
-	// the server then diffs against a base we have already moved past). if the base
-	// fell out of our history, ack -1 like the real client does on a failed delta: the
-	// server then drops the dead delta chain and sends us a fresh full snapshot
+	// Delta chunks are relative to a specific older snapshot, not to the newest
+	// state we happened to receive. Reconstruct from that exact base so items
+	// created by a newer, unacked snapshot cannot survive a full resync.
 	const std::map<unsigned long long, std::vector<int>> *pBase = nullptr;
-	if(DeltaTicks > 0)
+	if(DeltaTick >= 0)
 	{
-		auto BaseIt = g_SnapHistory.find(GameTick - DeltaTicks);
-		if(BaseIt != g_SnapHistory.end())
-			pBase = &BaseIt->second;
-		else if(GameTick > DeltaTicks) // tick 0 is an empty base, that one we always have
+		auto BaseIt = g_SnapHistory.find(DeltaTick);
+		if(BaseIt == g_SnapHistory.end())
 		{
-			// without the exact base the diff words cannot be added back; skip this
-			// snapshot entirely (adding them raw would corrupt the items) and ask for a
-			// fresh full snapshot with the next ack
+			// Without the exact base the diff words cannot be added back. Ask for
+			// a fresh full snapshot instead of corrupting the reconstruction.
 			g_ResyncSnap = true;
 			return;
 		}
+		pBase = &BaseIt->second;
 	}
+
+	std::map<unsigned long long, std::vector<int>> NextItems;
+	if(pBase)
+		NextItems = *pBase;
+	for(int i = 0; i < NumDeleted; i++)
+		NextItems.erase((unsigned long long)(unsigned)*pData++);
 
 	for(int u = 0; u < NumUpdates; u++)
 	{
-		if(pData + 2 > pEnd)
+		if(pEnd - pData < 2)
 			return;
 		const int Type = *pData++;
 		const int Id = *pData++;
+		if(Type < 0 || Type > CSnapshot::MAX_TYPE || Id < 0 || Id > CSnapshot::MAX_ID)
+			return;
 		int Words = SnapStaticWords(Type);
 		if(Words == 0) // dynamic item (NETOBJTYPE_EX or uuid extension type) carries its size
 		{
-			if(pData + 1 > pEnd)
+			if(pEnd - pData < 1)
 				return;
 			Words = *pData++;
 		}
-		if(Words < 0 || pData + Words > pEnd)
+		if(Words < 0 || Words > pEnd - pData)
 			return;
 
-		// the delta stream stores each item as a word-wise difference against the same
-		// item in the base snapshot; add it back, matching CSnapshotDelta::UndiffItem
-		// (wrapping unsigned addition), or copy raw when the base lacks the item
-		std::vector<int> &rItem = g_SnapItems[ItemKey(Type, Id)];
-		const auto BaseIt = pBase ? pBase->find(ItemKey(Type, Id)) : g_SnapItems.end();
-		if(pBase && BaseIt != pBase->end() && BaseIt->second.size() == (size_t)Words)
+		// The delta stream stores each item as a word-wise difference against the
+		// same item in the base snapshot; add it back with wrapping unsigned
+		// addition, or copy raw when the base lacks the item.
+		const unsigned long long Key = ItemKey(Type, Id);
+		std::vector<int> Item(Words);
+		bool HasBaseItem = false;
+		if(pBase)
+		{
+			const auto BaseIt = pBase->find(Key);
+			if(BaseIt != pBase->end())
+			{
+				if(BaseIt->second.size() != (size_t)Words)
+					return;
+				for(int w = 0; w < Words; w++)
+					Item[w] = (int)((unsigned)BaseIt->second[w] + (unsigned)pData[w]);
+				HasBaseItem = true;
+			}
+		}
+		if(!HasBaseItem)
 		{
 			for(int w = 0; w < Words; w++)
-				rItem[w] = (int)((unsigned)BaseIt->second[w] + (unsigned)pData[w]);
+				Item[w] = pData[w];
 		}
-		else
-			rItem.assign(pData, pData + Words);
+		NextItems[Key] = std::move(Item);
 		pData += Words;
 		if(LogItems)
 			dbg_msg("mtcli", "   obj type=%d id=%d words=%d", Type, Id, Words);
+	}
+	g_SnapItems.swap(NextItems);
+
+	// The vanilla scoreboard marks the local player in PlayerInfo. Use that
+	// instead of relying on a chat echo, which may be filtered or delayed.
+	for(const auto &It : g_SnapItems)
+	{
+		if((int)(It.first >> 16) == NETOBJTYPE_PLAYERINFO && It.second.size() >= 5 && It.second[0] == 1 &&
+			It.second[1] >= 0 && It.second[1] < MAX_CLIENTS && g_MyClientId != It.second[1])
+		{
+			g_MyClientId = It.second[1];
+			dbg_msg("mtcli", "   (local player info, client id %d)", g_MyClientId);
+		}
 	}
 
 	// keep the character position fresh for the script's put aiming; this port writes
@@ -907,6 +977,11 @@ static void HandleSnapshot(CUnpacker &Unpacker, int Msg)
 			g_CharSeen = true;
 			if(LogItems)
 				dbg_msg("mtcli", "   character x=%d y=%d weapon=%d health=%d", It->second[1], It->second[2], It->second[19], It->second[16]);
+		}
+		else if(g_CharSeen)
+		{
+			g_CharSeen = false;
+			dbg_msg("mtcli", "character gone tick=%d", GameTick);
 		}
 	}
 
@@ -949,13 +1024,71 @@ static void HandleMtCells(CUnpacker &Unpacker)
 	dbg_msg("mtcli", "  cells:%s", aBuf);
 }
 
+static void HandleMtChestCells(CUnpacker &Unpacker)
+{
+	if(!g_ServerExtendedCells)
+	{
+		dbg_msg("mtcli", "<- Sv_MtChestCells ignored without server capability");
+		return;
+	}
+	const int NumItems = Unpacker.GetInt();
+	if(Unpacker.Error() || NumItems < 0 || NumItems > NUM_MT_CELLS_CHEST_MAX)
+	{
+		dbg_msg("mtcli", "<- Sv_MtChestCells (broken)");
+		return;
+	}
+	int aItems[NUM_MT_CELLS_CHEST_MAX], aAmounts[NUM_MT_CELLS_CHEST_MAX];
+	for(int &Item : aItems)
+		Item = Unpacker.GetInt();
+	for(int &Amount : aAmounts)
+		Amount = Unpacker.GetInt();
+	if(Unpacker.Error())
+		return;
+	dbg_msg("mtcli", "<- Sv_MtChestCells items=%d", NumItems);
+	char aBuf[512] = {0};
+	char *pCur = aBuf;
+	for(int Cell = 0; Cell < NumItems; ++Cell)
+	{
+		if(aItems[Cell] != 0)
+			pCur += str_format(pCur, sizeof(aBuf) - (pCur - aBuf), " [%d]=%d*%d", Cell, aItems[Cell], aAmounts[Cell]);
+	}
+	dbg_msg("mtcli", "  chest cells:%s", aBuf);
+}
+
+static void HandleCapabilities(CUnpacker &Unpacker)
+{
+	// Map reloads and game-type changes can advertise capabilities again after
+	// the first exchange. Always refresh the response, just like CClient does.
+	const int Version = Unpacker.GetInt();
+	const int Flags = Unpacker.GetInt();
+	if(Unpacker.Error() || Version <= 0)
+	{
+		dbg_msg("mtcli", "<- CAPABILITIES (broken)");
+		return;
+	}
+	g_CapabilitiesHandled = true;
+	g_ServerExtendedCells = Version >= 6 && (Flags & SERVERCAPFLAG_MINETEEEXTENDEDCELLS) != 0;
+	dbg_msg("mtcli", "<- CAPABILITIES version=%d flags=0x%x extended=%s", Version, Flags,
+		g_ServerExtendedCells ? "yes" : "no");
+	SendClientCapabilities();
+}
+
 // system messages: modern ids from engine/shared/protocol.h
 static void HandleSysMsg(CUnpacker &Unpacker, int Msg)
 {
 	switch(Msg)
 	{
+	case NETMSG_CAPABILITIES:
+		HandleCapabilities(Unpacker);
+		break;
 	case NETMSG_MAP_CHANGE:
 	{
+		if(!g_CapabilitiesHandled)
+		{
+			g_CapabilitiesHandled = true;
+			g_ServerExtendedCells = false;
+			dbg_msg("mtcli", "<- MAP_CHANGE without capabilities");
+		}
 		const char *pName = Unpacker.GetString(-1);
 		str_copy(g_aMapName, pName ? pName : "", sizeof(g_aMapName));
 		Unpacker.GetInt(); // crc
@@ -1080,11 +1213,16 @@ static void HandleMessage(const CNetChunk *pChunk)
 		const int MsgId = g_UuidManager.LookupUuid(*pUuid);
 		if(Sys)
 		{
-			dbg_msg("mtcli", "<- sys ext %s", MsgId >= 0 ? g_UuidManager.GetName(MsgId) : "unknown");
+			if(MsgId == NETMSG_CAPABILITIES)
+				HandleCapabilities(Unpacker);
+			else
+				dbg_msg("mtcli", "<- sys ext %s", MsgId >= 0 ? g_UuidManager.GetName(MsgId) : "unknown");
 			return;
 		}
 		if(MsgId == NETMSGTYPE_SV_MTCELLS)
 			HandleMtCells(Unpacker);
+		else if(MsgId == NETMSGTYPE_SV_MTCHESTCELLS)
+			HandleMtChestCells(Unpacker);
 		else if(MsgId == NETMSGTYPE_SV_TILEMODIF)
 		{
 			const int X = Unpacker.GetInt();
@@ -1288,7 +1426,7 @@ static void RunScriptLine(const char *pCommand)
 		// and retry instead of trusting the first guess.
 		for(int Try = 0; Try < 3; Try++)
 		{
-			if(!AimAtTile(TileX, TileY))
+			if(!AimAtTile(TileX, TileY, false))
 				return;
 			g_ConfirmedModif = false;
 			g_WantModif = true;
@@ -1300,6 +1438,60 @@ static void RunScriptLine(const char *pCommand)
 			dbg_msg("mtcli", "put: (%d,%d) refused, aiming again", TileX, TileY);
 		}
 	}
+	else if(str_comp(aArgs[0], "putat") == 0 && NumArgs >= 3)
+	{
+		const int TileX = str_toint(aArgs[1]);
+		const int TileY = str_toint(aArgs[2]);
+		const int Block = NumArgs >= 4 ? str_toint(aArgs[3]) : 1;
+		SyncFullSnapshot();
+		if(distance(CharacterPos(), vec2(TileX * 32.0f + 16.0f, TileY * 32.0f + 16.0f)) < 42.0f)
+		{
+			dbg_msg("mtcli", "putat: (%d,%d) is closer than the 42px reach, the server refuses", TileX, TileY);
+			return;
+		}
+		for(int Try = 0; Try < 3; ++Try)
+		{
+			if(NumArgs >= 6)
+			{
+				// Optional explicit aim is useful for deterministic fixtures where
+				// the generated terrain makes the automatic ray search unstable.
+				g_AimOverride = true;
+				g_AimX = str_toint(aArgs[4]);
+				g_AimY = str_toint(aArgs[5]);
+				SendPlayerInput();
+				PumpAim();
+			}
+			else if(!AimAtTile(TileX, TileY, false))
+				return;
+			g_ConfirmedModif = false;
+			g_WantModif = true;
+			g_WantModifX = TileX;
+			g_WantModifY = TileY;
+			SendMtInput(true, Block, false, TileX, TileY, false);
+			if(WaitForTargetedTileModif())
+				break;
+			dbg_msg("mtcli", "putat: (%d,%d) refused, aiming again", TileX, TileY);
+		}
+	}
+	else if(str_comp(aArgs[0], "weapon") == 0 && NumArgs >= 2)
+	{
+		g_WantedWeapon = clamp(str_toint(aArgs[1]), 1, (int)NUM_MT_CELLS_HOTBAR);
+		dbg_msg("mtcli", "-> hotbar selection %d", g_WantedWeapon);
+		SendPlayerInput();
+	}
+	else if(str_comp(aArgs[0], "fire") == 0 && NumArgs >= 2)
+	{
+		const int Ticks = clamp(str_toint(aArgs[1]), 1, 20);
+		g_Fire = 1;
+		for(int Tick = 0; Tick < Ticks; ++Tick)
+		{
+			SendPlayerInput();
+			UpdateNetwork();
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		}
+		g_Fire = 0;
+		SendPlayerInput();
+	}
 	else if(str_comp(aArgs[0], "aim") == 0 && NumArgs >= 3)
 	{
 		g_AimOverride = true;
@@ -1307,24 +1499,38 @@ static void RunScriptLine(const char *pCommand)
 		g_AimY = str_toint(aArgs[2]);
 		dbg_msg("mtcli", "-> aim x=%d y=%d", g_AimX, g_AimY);
 	}
+	else if(str_comp(aArgs[0], "useat") == 0 && NumArgs >= 3)
+	{
+		const int TileX = str_toint(aArgs[1]);
+		const int TileY = str_toint(aArgs[2]);
+		if(!AimAtTile(TileX, TileY, true))
+			return;
+		SendMtInput(false, 0, false, TileX, TileY, true);
+		g_AimOverride = false;
+	}
 	else if(str_comp(aArgs[0], "use") == 0)
 	{
+		int UseX = -1, UseY = -1;
 		if(NumArgs >= 3)
 		{
 			const int TileX = (int)(g_CharX / 32.0f) + str_toint(aArgs[1]);
 			const int TileY = (int)(g_CharY / 32.0f) + str_toint(aArgs[2]);
-			if(!AimAtTile(TileX, TileY))
+			if(!AimAtTile(TileX, TileY, true))
 				return;
+			UseX = TileX;
+			UseY = TileY;
 		}
 		else if(g_AimOverride)
 			PumpAim();
-		SendMtInput(false, 0, false, -1, -1, true);
+		SendMtInput(false, 0, false, UseX, UseY, true);
 		g_AimOverride = false;
 	}
 	else if(str_comp(aArgs[0], "inv") == 0)
 		SendMtInput(false, 0, true, -1, -1, false);
 	else if(str_comp(aArgs[0], "move") == 0 && NumArgs >= 3)
 		SendMtMoveCell(str_toint(aArgs[1]), str_toint(aArgs[2]), NumArgs >= 4 ? str_toint(aArgs[3]) : 255);
+	else if(str_comp(aArgs[0], "movechest") == 0 && NumArgs >= 3)
+		SendMtMoveChestCell(str_toint(aArgs[1]), str_toint(aArgs[2]), NumArgs >= 4 ? str_toint(aArgs[3]) : 255);
 	else if(str_comp(aArgs[0], "drop") == 0 && NumArgs >= 2)
 		SendMtDropItem(str_toint(aArgs[1]));
 	else if(str_comp(aArgs[0], "bots") == 0 && NumArgs >= 2)
@@ -1388,6 +1594,10 @@ int main(int argc, const char **argv)
 			str_copy(g_aBlocksJson, argv[++i], sizeof(g_aBlocksJson));
 		else if(str_comp(argv[i], "--snaps") == 0)
 			g_DebugSnaps = true;
+		else if(str_comp(argv[i], "--no-extended-cells") == 0)
+			g_ClientExtendedCells = false;
+		else if(str_comp(argv[i], "--no-capability-response") == 0)
+			g_SendCapabilities = false;
 		else if(str_comp(argv[i], "--dump") == 0 && i + 1 < argc)
 		{
 			// raw packet logs for protocol debugging: [int type][int size][bytes] records

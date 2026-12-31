@@ -97,7 +97,7 @@ bool CBossDune::TakeDamage(vec2 Force, int Dmg, int From, int Weapon)
 	{
 		char aBuf[256];
 		str_format(aBuf, sizeof(aBuf), "[DUNE BOSS] Ohh... '%s' found me! Diiieeee!!!!",
-			From >= 0 && Server()->ClientIngame(From) ? Server()->ClientName(From) : "someone");
+			From >= 0 && From < MAX_CLIENTS && Server()->ClientIngame(From) ? Server()->ClientName(From) : "someone");
 		GameServer()->SendChat(-1, CGameContext::CHAT_ALL, aBuf);
 		m_BotTimeFirstDamage = Server()->Tick();
 	}

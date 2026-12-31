@@ -18,6 +18,7 @@
 #include <engine/shared/json.h>
 #include <engine/shared/linereader.h>
 #include <engine/shared/memheap.h>
+#include <engine/shared/protocol_ex.h>
 #include <engine/storage.h>
 
 #include <game/collision.h>
@@ -29,6 +30,7 @@
 #include <game/generated/protocolglue.h>
 
 #include "entities/character.h"
+#include "entities/pet.h"
 #include "gamemodes/DDRace.h"
 #include "gamemodes/minetee.h"
 #include "gamemodes/mod.h"
@@ -267,8 +269,28 @@ void CGameContext::CreateHammerHit(vec2 Pos, CClientMask Mask)
 	}
 }
 
-void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamage, int ActivatedTeam, CClientMask Mask)
+bool CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamage, int ActivatedTeam, CClientMask Mask)
 {
+	auto *pMineTeeController = dynamic_cast<CGameControllerMineTee *>(m_pController);
+	const bool HasMineTeeWorld = pMineTeeController && Layers()->MineTeeLayer();
+	const bool OwnsBlockTransaction = HasMineTeeWorld && !NoDamage && !pMineTeeController->IsBlockTransactionActive();
+	if(OwnsBlockTransaction && !pMineTeeController->BeginBlockTransaction())
+		return false;
+	auto FailExplosion = [&]() {
+		if(OwnsBlockTransaction)
+			pMineTeeController->RollbackBlockTransaction();
+		return false;
+	};
+	float Radius = 135.0f;
+	float InnerRadius = 48.0f;
+	if(Weapon >= NUM_WEAPONS)
+	{
+		// Block-item explosions (TNT) have the larger source radius for both
+		// characters and the mt-break diamond.
+		Radius = 230.0f;
+		InnerRadius = 160.0f;
+	}
+
 	// create the event
 	CNetEvent_Explosion *pEvent = m_Events.Create<CNetEvent_Explosion>(Mask);
 	if(pEvent)
@@ -277,15 +299,40 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 		pEvent->m_Y = (int)Pos.y;
 	}
 
-	// MineTee: explosions dig a small diamond into mt-break blocks (skipped when
-	// NoDamage, that path is used for entity-only explosions like freeze death)
-	if(m_pController && !NoDamage)
-		m_pController->TakeBlockDamage(Pos, Owner, WEAPON_GRENADE, 8);
+	// MineTee: explosions dig the same expanding diamond into mt-break blocks.
+	// NoDamage is used for entity-only explosions such as freeze death. An empty
+	// centre is valid: TNT has already cleared its own tile before detonating.
+	if(HasMineTeeWorld && !NoDamage)
+	{
+		// DDNet's weapon data has no MineTee block-damage field; grenade and TNT
+		// explosions both use the source's magic value of eight.
+		constexpr int ExplosionSize = 8;
+		for(int Explosive = 0; Explosive <= ExplosionSize; ++Explosive)
+		{
+			const int Offset = (ExplosionSize - Explosive) / 2;
+			for(int Vertical = Offset; Vertical >= -Offset; --Vertical)
+			{
+				for(int Horizontal = -Offset; Horizontal <= Offset; ++Horizontal)
+				{
+					const vec2 FinishPos(Pos.x + Horizontal * 32.0f, Pos.y - Vertical * 32.0f);
+					if(!Collision()->CheckPoint(FinishPos))
+						continue;
+					const CTile *pBlock = Collision()->MineTeeTileAt(FinishPos);
+					if(!pBlock || pBlock->m_Index <= CBlockManager::AIR)
+						continue;
+
+					const vec2 Diff = FinishPos - Pos;
+					float Falloff = 1.0f - clamp((length(Diff) - InnerRadius) / (Radius - InnerRadius), 0.0f, 1.0f);
+					const int Damage = (int)(ExplosionSize * Falloff);
+					if(Damage > 0 && !pMineTeeController->TakeBlockDamage(FinishPos, Owner, Weapon, Damage))
+						return FailExplosion();
+				}
+			}
+		}
+	}
 
 	// deal damage
 	CEntity *apEnts[MAX_CLIENTS];
-	float Radius = 135.0f;
-	float InnerRadius = 48.0f;
 	int Num = m_World.FindEntities(Pos, Radius, apEnts, MAX_CLIENTS, CGameWorld::ENTTYPE_CHARACTER);
 	CClientMask TeamMask = CClientMask().set();
 	for(int i = 0; i < Num; i++)
@@ -328,6 +375,9 @@ void CGameContext::CreateExplosion(vec2 Pos, int Owner, int Weapon, bool NoDamag
 			pChr->TakeDamage(ForceDir * Dmg * 2, (int)Dmg, Owner, Weapon);
 		}
 	}
+	if(OwnsBlockTransaction)
+		pMineTeeController->CommitBlockTransaction();
+	return true;
 }
 
 void CGameContext::CreatePlayerSpawn(vec2 Pos, CClientMask Mask)
@@ -391,9 +441,13 @@ void CGameContext::CreateSoundGlobal(int Sound, int Target)
 // NUM_BOTS_ANIMAL slots right above the sv_max_clients range inside DDNet's 64
 void CGameContext::InitBots()
 {
-	const int Base = minimum(g_Config.m_SvMaxClients, MAX_CLIENTS - NUM_BOTS_ANIMAL);
-	for(int i = 0; i < NUM_BOTS_ANIMAL; i++)
+	const int Base = minimum(g_Config.m_SvMaxClients, MAX_CLIENTS - NUM_BOTS_TOTAL);
+	for(int i = 0; i < NUM_BOTS_ANIMAL; ++i)
 		CreateBot(Base + i, BOT_ANIMAL);
+	for(int i = 0; i < NUM_BOTS_MONSTER; ++i)
+		CreateBot(Base + NUM_BOTS_ANIMAL + i, BOT_MONSTER);
+	for(int i = 0; i < NUM_BOTS_PET; ++i)
+		CreateBot(Base + NUM_BOTS_ANIMAL + NUM_BOTS_MONSTER + i, BOT_PET);
 }
 
 void CGameContext::CreateBot(int ClientID, int BotType)
@@ -431,13 +485,41 @@ void CGameContext::UpdateBotInfo(int ClientID)
 			str_copy(pPlayer->m_TeeInfos.m_aSkinName, "x_animal_teesheep", sizeof(pPlayer->m_TeeInfos.m_aSkinName));
 		else
 			str_copy(pPlayer->m_TeeInfos.m_aSkinName, "x_animal_teecow", sizeof(pPlayer->m_TeeInfos.m_aSkinName));
-		pPlayer->m_TeeInfos.m_UseCustomColor = 0;
-		pPlayer->m_TeeInfos.m_ColorBody = 0;
-		pPlayer->m_TeeInfos.m_ColorFeet = 0;
+	}
+	else if(pPlayer->GetBotType() == BOT_MONSTER)
+	{
+		switch(pPlayer->GetBotSubType())
+		{
+		case BOT_MONSTER_TEEPER:
+			str_copy(pPlayer->m_TeeInfos.m_aSkinName, "x_monster_teeper", sizeof(pPlayer->m_TeeInfos.m_aSkinName));
+			break;
+		case BOT_MONSTER_ZOMBITEE:
+			str_copy(pPlayer->m_TeeInfos.m_aSkinName, "x_monster_zombitee", sizeof(pPlayer->m_TeeInfos.m_aSkinName));
+			break;
+		case BOT_MONSTER_SKELETEE:
+			str_copy(pPlayer->m_TeeInfos.m_aSkinName, "x_monster_skeletee", sizeof(pPlayer->m_TeeInfos.m_aSkinName));
+			break;
+		case BOT_MONSTER_EYE:
+			str_copy(pPlayer->m_TeeInfos.m_aSkinName, "x_monster_eye", sizeof(pPlayer->m_TeeInfos.m_aSkinName));
+			break;
+		default:
+			str_copy(pPlayer->m_TeeInfos.m_aSkinName, "x_monster_teeper", sizeof(pPlayer->m_TeeInfos.m_aSkinName));
+			break;
+		}
+	}
+	else if(pPlayer->GetBotType() == BOT_PET)
+	{
+		static const char *s_apPetSkins[NUM_PETS] = {
+			"x_pet_default", "x_pet_fire", "x_pet_ghost", "x_pet_griffin",
+			"x_pet_ice", "x_pet_nosey", "x_pet_onion", "x_pet_pig"};
+		const int SubType = clamp(pPlayer->GetBotSubType(), 0, NUM_PETS - 1);
+		str_copy(pPlayer->m_TeeInfos.m_aSkinName, s_apPetSkins[SubType], sizeof(pPlayer->m_TeeInfos.m_aSkinName));
 	}
 	else if(pPlayer->GetBotType() == BOT_BOSS && pPlayer->GetBotSubType() == BOT_BOSS_DUNE)
 		str_copy(pPlayer->m_TeeInfos.m_aSkinName, "x_boss_dune", sizeof(pPlayer->m_TeeInfos.m_aSkinName));
-	// monster / pet skins arrive with the later MineTee phases
+	pPlayer->m_TeeInfos.m_UseCustomColor = 0;
+	pPlayer->m_TeeInfos.m_ColorBody = 0;
+	pPlayer->m_TeeInfos.m_ColorFeet = 0;
 }
 
 // MineTee SpawnBoss(gamecontext.cpp:1870-1903): the original kept dedicated
@@ -447,7 +529,7 @@ void CGameContext::UpdateBotInfo(int ClientID)
 void CGameContext::SpawnBoss(vec2 Pos, int BossSubType)
 {
 	int Slot = -1;
-	for(int i = maximum(0, minimum(g_Config.m_SvMaxClients, MAX_CLIENTS - NUM_BOTS_ANIMAL)); i < MAX_CLIENTS; i++)
+	for(int i = maximum(0, minimum(g_Config.m_SvMaxClients, MAX_CLIENTS - NUM_BOTS_TOTAL)); i < MAX_CLIENTS; i++)
 	{
 		CPlayer *pPlayer = m_apPlayers[i];
 		if(!pPlayer || !pPlayer->IsBot() || pPlayer->GetBotType() != BOT_ANIMAL)
@@ -470,6 +552,29 @@ void CGameContext::SpawnBoss(vec2 Pos, int BossSubType)
 	pPlayer->SetBotSubType(BossSubType);
 	Server()->SetClientName(Slot, BossSubType == BOT_BOSS_DUNE ? "DUNE BOSS" : "");
 	UpdateBotInfo(Slot);
+}
+
+CPet *CGameContext::SpawnPet(CPlayer *pOwner, vec2 Pos, int PetSubType)
+{
+	if(!pOwner || pOwner->IsBot() || pOwner->GetPet() || PetSubType < 0 || PetSubType >= NUM_PETS)
+		return nullptr;
+	const int Base = minimum(g_Config.m_SvMaxClients, MAX_CLIENTS - NUM_BOTS_TOTAL);
+	const int FirstPet = Base + NUM_BOTS_ANIMAL + NUM_BOTS_MONSTER;
+	for(int i = FirstPet; i < FirstPet + NUM_BOTS_PET; ++i)
+	{
+		CPlayer *pSlot = m_apPlayers[i];
+		if(!pSlot || !pSlot->IsBot() || pSlot->GetBotType() != BOT_PET || pSlot->GetCharacter())
+			continue;
+		pSlot->SetBotSubType(PetSubType);
+		CPet *pPet = static_cast<CPet *>(pSlot->ForceSpawn(Pos));
+		if(!pPet)
+			continue;
+		pOwner->SetPet(pPet);
+		Server()->SetClientName(i, "PET");
+		UpdateBotInfo(i);
+		return pPet;
+	}
+	return nullptr;
 }
 
 // MineTee
@@ -510,6 +615,28 @@ void CGameContext::SendMtCells(int ClientID, int CellType, int Open, int NumItem
 	}
 
 	// Extended message: vanilla clients ignore it, demos skip it
+	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientID);
+}
+
+void CGameContext::SendMtChestCells(int ClientID, int NumItems, const unsigned char *pItemIds, const unsigned char *pAmounts)
+{
+	// This message is MineTee-only and must never be sent before the peer has
+	// answered the corresponding server capability advertisement.
+	if(str_comp_nocase(GameType(), "MineTee") != 0 ||
+		!Server()->ClientHasCapability(ClientID, CLIENTCAPFLAG_MINETEEEXTENDEDCELLS))
+		return;
+	if(NumItems < 0 || NumItems > NUM_MT_CELLS_CHEST_MAX || (NumItems > 0 && (!pItemIds || !pAmounts)))
+		return;
+
+	CNetMsg_Sv_MtChestCells Msg;
+	Msg.m_NumItems = NumItems;
+	for(int i = 0; i < NUM_MT_CELLS_CHEST_MAX; i++)
+	{
+		Msg.m_aItemId[i] = i < NumItems ? pItemIds[i] : 0;
+		Msg.m_aAmount[i] = i < NumItems ? pAmounts[i] : 0;
+	}
+
+	// Extended message: unsupported clients retain the legacy chest view.
 	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientID);
 }
 
@@ -1763,6 +1890,8 @@ void CGameContext::OnClientDrop(int ClientID, const char *pReason)
 	LogEvent("Disconnect", ClientID);
 
 	AbortVoteKickOnDisconnect(ClientID);
+	if(m_apPlayers[ClientID] && m_apPlayers[ClientID]->GetPet())
+		m_apPlayers[ClientID]->GetPet()->Die(ClientID, WEAPON_GAME, false);
 	m_pController->OnPlayerDisconnect(m_apPlayers[ClientID], pReason);
 	delete m_apPlayers[ClientID];
 	m_apPlayers[ClientID] = 0;
@@ -2094,6 +2223,9 @@ void CGameContext::OnMessage(int MsgID, CUnpacker *pUnpacker, int ClientID)
 			break;
 		case NETMSGTYPE_CL_MTMOVECELL:
 			OnMtMoveCellNetMessage(static_cast<CNetMsg_Cl_MtMoveCell *>(pRawMsg), ClientID);
+			break;
+		case NETMSGTYPE_CL_MTMOVECHESTCELL:
+			OnMtMoveChestCellNetMessage(static_cast<CNetMsg_Cl_MtMoveChestCell *>(pRawMsg), ClientID);
 			break;
 		case NETMSGTYPE_CL_MTDROPITEM:
 			OnMtDropItemNetMessage(static_cast<CNetMsg_Cl_MtDropItem *>(pRawMsg), ClientID);
@@ -2652,6 +2784,14 @@ void CGameContext::OnMtMoveCellNetMessage(const CNetMsg_Cl_MtMoveCell *pMsg, int
 
 	// no character check here, the MineTee controller validates the cell grid
 	m_pController->OnClientMoveCell(ClientID, pMsg->m_From, pMsg->m_To, pMsg->m_Qty);
+}
+
+void CGameContext::OnMtMoveChestCellNetMessage(const CNetMsg_Cl_MtMoveChestCell *pMsg, int ClientID)
+{
+	if(m_World.m_Paused || !m_pController)
+		return;
+
+	m_pController->OnClientMoveChestCell(ClientID, pMsg->m_From, pMsg->m_To, pMsg->m_Qty);
 }
 
 void CGameContext::OnMtDropItemNetMessage(const CNetMsg_Cl_MtDropItem *pMsg, int ClientID)
@@ -3846,6 +3986,23 @@ void CGameContext::OnInit(const void *pPersistentData)
 
 	// MineTee: restore the saved world (chests / signs / spawn) before picking a spawn point
 	m_pController->LoadData();
+	// Functional blocks are initialised only after loading, so an existing save
+	// wins over random loot generated for a fresh map-loaded chest.
+	if(m_Layers.MineTeeLayer())
+	{
+		const CMapItemLayerTilemap *pMTTileMap = m_Layers.MineTeeLayer();
+		CTile *pMTTiles = static_cast<CTile *>(Kernel()->RequestInterface<IMap>()->GetData(pMTTileMap->m_Data));
+		for(int y = 0; y < pMTTileMap->m_Height; y++)
+		{
+			for(int x = 0; x < pMTTileMap->m_Width; x++)
+			{
+				const int Index = pMTTiles[y * pMTTileMap->m_Width + x].m_Index;
+				const CBlockManager::CBlockInfo *pBlockInfo = BlockManager()->GetBlockInfo(Index);
+				if(pBlockInfo && pBlockInfo->m_Functionality.m_aType[0] != 0)
+					m_pController->OnFunctionalBlock(Index, ivec2(x, y));
+			}
+		}
+	}
 	// MineTee: pick a world spawn point on the MineTee layer, no-op for other gametypes
 	m_pController->GenerateMapSpawn();
 
@@ -4222,8 +4379,8 @@ void CGameContext::OnShutdown(void *pPersistentData)
 	DeleteTempfile();
 	Console()->ResetGameSettings();
 	// MineTee: persist the world (chests / signs / spawn) before the controller goes away
-	if(m_pController)
-		m_pController->SaveData();
+	if(m_pController && !m_pController->SaveData())
+		dbg_msg("minetee", "failed to save world data during shutdown");
 	Collision()->Dest();
 	delete m_pController;
 	m_pController = 0;
