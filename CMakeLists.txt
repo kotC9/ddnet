@@ -1514,6 +1514,7 @@ set(EXPECTED_DATA
   mapres/jungle_midground.png
   mapres/jungle_unhookables.png
   mapres/light.png
+  mapres/minetee.png
   mapres/mixed_tiles.png
   mapres/moon.png
   mapres/mountains.png
