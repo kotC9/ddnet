@@ -126,7 +126,9 @@ void CGameContext::ConMtSaveMap(IConsole::IResult *pResult, void *pUserData)
 	if(!pSelf->GetController())
 		return;
 
-	if(pSelf->GetController()->SaveData())
+	const bool WorldSaved = pSelf->GetController()->SaveData();
+	const bool MapSaved = pSelf->SaveMap();
+	if(WorldSaved && MapSaved)
 	{
 		if(pResult->m_ClientID >= 0)
 			pSelf->SendChatTarget(pResult->m_ClientID, "MineTee world saved.");
@@ -712,5 +714,42 @@ void CGameContext::ConMtGive(IConsole::IResult *pResult, void *pUserData)
 	char aBuf[256];
 	str_format(aBuf, sizeof(aBuf), "Gave you %d x '%s' (id %d), now carrying %d.", Amount, pBlockInfo->m_aName,
 		BlockId, pPlayer->CountInventoryCells(NUM_WEAPONS + BlockId));
+	pSelf->SendChatTarget(Target, aBuf);
+}
+
+// Deterministic fixture helper for weapon cells, whose one-based ids cannot be
+// represented by ConMtGive's block-id argument without ambiguity.
+void CGameContext::ConMtGiveCell(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	CGameControllerMineTee *pController = dynamic_cast<CGameControllerMineTee *>(pSelf->GetController());
+	if(!pController || pResult->NumArguments() != 3)
+		return;
+
+	const int Target = pResult->GetInteger(0);
+	const int CellId = pResult->GetInteger(1);
+	int Amount = pResult->GetInteger(2);
+	if(Target < 0 || Target >= MAX_CLIENTS || !pSelf->m_apPlayers[Target] || !pSelf->m_apPlayers[Target]->GetCharacter())
+	{
+		pSelf->SendChatTarget(Target, "No player with that id.");
+		return;
+	}
+	if(CellId <= 0 || CellId > 255 ||
+		(CellId > NUM_WEAPONS && (CellId - NUM_WEAPONS <= 0 || !pSelf->BlockManager()->GetBlockInfo(CellId - NUM_WEAPONS))))
+	{
+		pSelf->SendChatTarget(Target, "Unknown weapon or block cell id.");
+		return;
+	}
+
+	Amount = clamp(Amount, 1, 255);
+	CPlayer *pPlayer = pSelf->m_apPlayers[Target];
+	if(!pPlayer->AddInventoryCells(CellId, Amount))
+	{
+		pSelf->SendChatTarget(Target, "Your inventory has no room for that cell.");
+		return;
+	}
+	pController->SendCellsData(Target, CELLS_MT_NONE);
+	char aBuf[256];
+	str_format(aBuf, sizeof(aBuf), "Gave you %d x cell %d, now carrying %d.", Amount, CellId, pPlayer->CountInventoryCells(CellId));
 	pSelf->SendChatTarget(Target, aBuf);
 }

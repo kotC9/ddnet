@@ -6,11 +6,12 @@
 #include <algorithm>
 #include <cstdint>
 
+#include <game/generated/protocol.h>
+
 // MineTee inventory model: every carried block or item lives in one cell.
-// Item ids below NUM_WEAPONS are weapons (DDNet weapon numbering; such cells
-// stay unused because MineTee's hard-coded weapon recipes are not ported),
-// ids NUM_WEAPONS and up are block ids from data/blocks.json shifted by
-// NUM_WEAPONS. Cell id 0 means "empty", so weapon ids must stay shifted too.
+// Item ids 1 through NUM_WEAPONS are one-based DDNet weapon cells (hammer=1),
+// ids above NUM_WEAPONS are block ids from data/blocks.json shifted by
+// NUM_WEAPONS. Cell id 0 means "empty".
 struct CCellData
 {
 	unsigned char m_ItemId;
@@ -244,5 +245,69 @@ enum
 {
 	NUM_MT_CELLS_HOTBAR = 9,
 };
+
+// Match MineTee's portable hard-coded weapon recipes against a 3x3 craft grid.
+// The table uses DDNet's six weapon rows; original stone/iron hammer rows have
+// no DDNet weapon representation and ninja deliberately has no output. Block
+// ingredient ids are shifted by NUM_WEAPONS, while output ids are one-based
+// weapon cells. On failure both outputs are cleared.
+inline bool MatchWeaponRecipe(const CCellData *pCraft, CCellData *pRecipe, CCellData *pResult)
+{
+	static_assert(NUM_WEAPONS == 6, "MineTee weapon recipes require DDNet's six weapons");
+	if(pCraft == nullptr || pRecipe == nullptr || pResult == nullptr)
+		return false;
+
+	static const CCellData aRecipes[NUM_WEAPONS][NUM_MT_CELLS_CRAFT - 1] = {
+		{{4, 1}, {4, 1}, {4, 1}, {0, 0}, {40, 1}, {0, 0}, {0, 0}, {40, 1}, {0, 0}},
+		{{212, 4}, {212, 4}, {212, 4}, {0, 0}, {4, 2}, {0, 0}, {4, 2}, {0, 0}, {0, 0}},
+		{{212, 8}, {212, 8}, {212, 8}, {0, 0}, {4, 2}, {212, 8}, {4, 2}, {0, 0}, {0, 0}},
+		{{212, 4}, {212, 4}, {212, 4}, {212, 4}, {212, 4}, {212, 4}, {31, 2}, {4, 2}, {31, 2}},
+		{{213, 4}, {213, 4}, {213, 4}, {0, 0}, {212, 1}, {0, 0}, {212, 1}, {0, 0}, {0, 0}},
+		{{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}},
+	};
+	static const unsigned char aAmounts[NUM_WEAPONS] = {255, 200, 150, 25, 15, 0};
+
+	for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
+		pRecipe[Cell] = {};
+	*pResult = {};
+	for(int Weapon = WEAPON_HAMMER; Weapon < NUM_WEAPONS; ++Weapon)
+	{
+		if(aAmounts[Weapon] == 0)
+			continue;
+
+		CCellData aCandidate[NUM_MT_CELLS_CRAFT - 1] = {};
+		bool Crafted = true;
+		for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
+		{
+			const CCellData &Wanted = aRecipes[Weapon][Cell];
+			if(Wanted.m_ItemId == 0)
+			{
+				if(pCraft[Cell].m_ItemId != 0 || pCraft[Cell].m_Amount != 0)
+				{
+					Crafted = false;
+					break;
+				}
+				continue;
+			}
+
+			const int ItemId = NUM_WEAPONS + Wanted.m_ItemId;
+			if(ItemId > 255 || pCraft[Cell].m_ItemId != ItemId || pCraft[Cell].m_Amount < Wanted.m_Amount)
+			{
+				Crafted = false;
+				break;
+			}
+			aCandidate[Cell] = {(unsigned char)ItemId, Wanted.m_Amount};
+		}
+		if(!Crafted)
+			continue;
+
+		for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
+			pRecipe[Cell] = aCandidate[Cell];
+		pResult->m_ItemId = (unsigned char)(Weapon + 1);
+		pResult->m_Amount = aAmounts[Weapon];
+		return true;
+	}
+	return false;
+}
 
 #endif // GAME_SERVER_CELL_DATA_H

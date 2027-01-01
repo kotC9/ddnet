@@ -133,6 +133,19 @@ void CScore::MapVote(int ClientID, const char *pMapName)
 	ExecPlayerThread(CScoreWorker::MapVote, "map vote", ClientID, pMapName, 0);
 }
 
+void CScore::RegisterGeneratedMap(const char *pMapName)
+{
+	auto Tmp = std::make_unique<CSqlGeneratedMapData>();
+	str_copy(Tmp->m_aMap, pMapName, sizeof(Tmp->m_aMap));
+	// Generated maps belong to the current server type so RandomMap can find
+	// them. They start with zero points/stars and are inserted idempotently.
+	str_copy(Tmp->m_aServer, g_Config.m_SvServerType, sizeof(Tmp->m_aServer));
+	str_copy(Tmp->m_aMapper, "MineTee generated", sizeof(Tmp->m_aMapper));
+	Tmp->m_Points = 0;
+	Tmp->m_Stars = 0;
+	m_pPool->ExecuteWrite(CScoreWorker::RegisterGeneratedMap, std::move(Tmp), "register generated map");
+}
+
 void CScore::MapInfo(int ClientID, const char *pMapName)
 {
 	if(RateLimitPlayer(ClientID))

@@ -164,6 +164,37 @@ void CGameContext::Clear()
 	m_Tuning = Tuning;
 }
 
+bool CGameContext::SaveMap()
+{
+	if(!m_MapSaveEnabled)
+		return true;
+	if(!m_Layers.MineTeeLayer() || !m_Layers.Map())
+		return false;
+
+	char aMapPath[IO_MAX_PATH_LENGTH];
+	char aTempMapPath[IO_MAX_PATH_LENGTH];
+	str_format(aMapPath, sizeof(aMapPath), "maps/%s.map", Server()->GetMapName());
+	str_format(aTempMapPath, sizeof(aTempMapPath), "maps/%s.generated.tmp", Server()->GetMapName());
+	void *pMapData = nullptr;
+	int MapDataSize = 0;
+	if(!m_MapGen.WriteFilledMap(Storage(), aTempMapPath, &pMapData, &MapDataSize))
+	{
+		Storage()->RemoveFile(aTempMapPath, IStorage::TYPE_SAVE);
+		return false;
+	}
+	if(!Storage()->RenameFile(aTempMapPath, aMapPath, IStorage::TYPE_SAVE))
+	{
+		Storage()->RemoveFile(aTempMapPath, IStorage::TYPE_SAVE);
+		free(pMapData);
+		return false;
+	}
+
+	// The current session keeps its old reader inode; new clients and later
+	// boots receive the atomically replaced, filled map.
+	Server()->SetMapDownloadData(pMapData, MapDataSize);
+	return true;
+}
+
 void CGameContext::TeeHistorianWrite(const void *pData, int DataSize, void *pUser)
 {
 	CGameContext *pSelf = (CGameContext *)pUser;
@@ -3873,7 +3904,11 @@ void CGameContext::OnInit(const void *pPersistentData)
 	// The generated world lives in memory only, so an all-air mt-break layer on a later boot
 	// means the file predates generation and must be filled again, the same seed rebuilds it.
 	m_MapGen.Init(&m_Layers, &m_Collision, &m_BlockManager);
+	char aMapPath[IO_MAX_PATH_LENGTH];
+	str_format(aMapPath, sizeof(aMapPath), "maps/%s.map", Server()->GetMapName());
+	m_MapSaveEnabled = Config()->m_SvMapGenerate && m_Layers.MineTeeLayer() && Storage()->FileExists(aMapPath, IStorage::TYPE_SAVE);
 	bool FillGeneratedMap = Server()->IsMapGenerated();
+	bool GeneratedMapSaved = false;
 	if(!FillGeneratedMap && Config()->m_SvMapGenerate && m_Layers.MineTeeLayer())
 	{
 		const CMapItemLayerTilemap *pMineTeeLayer = m_Layers.MineTeeLayer();
@@ -3888,14 +3923,12 @@ void CGameContext::OnInit(const void *pPersistentData)
 	if(FillGeneratedMap)
 	{
 		m_MapGen.FillMap(Config()->m_SvMapGenerationSeed);
-
-		// MineTee: the engine captured the all-air skeleton file for the client download
-		// before the generator ran, so re-serialize the in-memory world and hand it over,
-		// ported from MineTee's CGameContext::OnSendMap which did this per connecting client.
-		void *pMapData = nullptr;
-		int MapDataSize = 0;
-		if(m_MapGen.WriteFilledMap(Storage(), "maps/minetee_generated.tmp", &pMapData, &MapDataSize))
-			Server()->SetMapDownloadData(pMapData, MapDataSize);
+		// A freshly generated map may only have an all-air datafile copy. Create
+		// its save-backed filled map even when no such file existed before.
+		m_MapSaveEnabled = true;
+		GeneratedMapSaved = SaveMap();
+		if(GeneratedMapSaved)
+			dbg_msg("minetee", "saved generated map to %s", aMapPath);
 		else
 			dbg_msg("minetee", "could not save the generated map for download, clients get the empty one");
 	}
@@ -4101,6 +4134,8 @@ void CGameContext::OnInit(const void *pPersistentData)
 	{
 		m_pScore = new CScore(this, ((CServer *)Server())->DbPool());
 	}
+	if(FillGeneratedMap && GeneratedMapSaved)
+		m_pScore->RegisterGeneratedMap(Server()->GetMapName());
 
 	// MineTee: the animal bots (fake client slots) only run in the MineTee gametype;
 	// CPlayer needs the score module, so they come up after it, not in the block above
@@ -4378,9 +4413,15 @@ void CGameContext::OnShutdown(void *pPersistentData)
 
 	DeleteTempfile();
 	Console()->ResetGameSettings();
-	// MineTee: persist the world (chests / signs / spawn) before the controller goes away
-	if(m_pController && !m_pController->SaveData())
-		dbg_msg("minetee", "failed to save world data during shutdown");
+	// MineTee: persist the world (chests / signs / spawn) and tile map before
+	// the controller goes away.
+	if(m_pController)
+	{
+		const bool WorldSaved = m_pController->SaveData();
+		const bool MapSaved = SaveMap();
+		if(!WorldSaved || !MapSaved)
+			dbg_msg("minetee", "failed to save MineTee world during shutdown");
+	}
 	Collision()->Dest();
 	delete m_pController;
 	m_pController = 0;

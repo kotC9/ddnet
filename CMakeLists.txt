@@ -2862,6 +2862,10 @@ if(GTEST_FOUND OR DOWNLOAD_GTEST)
     src/engine/server/name_ban.h
     src/engine/server/sql_string_helpers.cpp
     src/engine/server/sql_string_helpers.h
+    src/game/server/mapgen.cpp
+    src/game/server/mapgen.h
+    src/game/server/noise.cpp
+    src/game/server/noise.h
     src/game/server/minetee_persistence.cpp
     src/game/server/minetee_persistence.h
     src/game/server/teehistorian.cpp

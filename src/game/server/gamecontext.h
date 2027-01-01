@@ -90,6 +90,7 @@ class CGameContext : public IGameServer
 	CCollision m_Collision;
 	CBlockManager m_BlockManager;
 	CMapGen m_MapGen; // MineTee: world generator
+	bool m_MapSaveEnabled = false;
 	protocol7::CNetObjHandler m_NetObjHandler7;
 	CNetObjHandler m_NetObjHandler;
 	CTuningParams m_Tuning;
@@ -177,6 +178,8 @@ public:
 	~CGameContext();
 
 	void Clear();
+	// Persist the current MineTee tile layers when the map has a save-backed file.
+	bool SaveMap();
 
 	CEventHandler m_Events;
 	CPlayer *m_apPlayers[MAX_CLIENTS];
@@ -335,6 +338,7 @@ public:
 	static void ConMineTee(IConsole::IResult *pResult, void *pUserData);
 	static void ConSetBlock(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtGive(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtGiveCell(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtSaveMap(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtDumpArea(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtLightLevel(IConsole::IResult *pResult, void *pUserData);

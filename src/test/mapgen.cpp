@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 #include <cstdlib>
 #include <memory>
+#include <vector>
 
 #include <engine/kernel.h>
 #include <engine/shared/datafile.h>
@@ -13,6 +14,7 @@
 #include <game/layers.h>
 #include <game/mapitems.h>
 #include <game/minetee_light.h>
+#include <game/server/mapgen.h>
 
 // MineTee: verify the map file written by CDataFileWriter::CreateEmptyMineTeeMap
 TEST(MapGen, EmptyMineTeeMap)
@@ -162,14 +164,113 @@ TEST(MapGen, TileModificationChangeDetection)
 			CBlockManager::AIR, 0, 0, true, true, &Changed));
 		EXPECT_FALSE(Changed);
 
-		EXPECT_TRUE(Collision.UpdateLayerLights(0, 0, 16 * 32.0f, 8 * 32.0f, 2));
-		EXPECT_FALSE(Collision.UpdateLayerLights(0, 0, 16 * 32.0f, 8 * 32.0f, 2));
-		EXPECT_TRUE(Collision.UpdateLayerLights(0, 0, 16 * 32.0f, 8 * 32.0f, 3));
+		EXPECT_TRUE(Collision.UpdateLayerLights(0, 0, 16 * 32.0f, 8 * 32.0f, 2, nullptr));
+		EXPECT_FALSE(Collision.UpdateLayerLights(0, 0, 16 * 32.0f, 8 * 32.0f, 2, nullptr));
+		EXPECT_TRUE(Collision.UpdateLayerLights(0, 0, 16 * 32.0f, 8 * 32.0f, 3, nullptr));
+
+		EXPECT_TRUE(Collision.UpdateLayerLights(0, 0, 16 * 32.0f, 8 * 32.0f, 4, nullptr));
+		std::vector<vec2> vTorches{vec2(10 * 32.0f + 16.0f, 4 * 32.0f + 16.0f)};
+		EXPECT_TRUE(Collision.UpdateLayerLights(0, 0, 16 * 32.0f, 8 * 32.0f, 4, &vTorches));
+		EXPECT_FALSE(Collision.UpdateLayerLights(0, 0, 16 * 32.0f, 8 * 32.0f, 4, &vTorches));
+		auto LightAt = [&Layers](int x, int y) {
+			return Layers.MineTeeLightsTiles()[x + y * 16].m_Index;
+		};
+		EXPECT_EQ(LightAt(10, 4), 0);
+		EXPECT_LT(LightAt(11, 4), 202);
+		EXPECT_EQ(LightAt(0, 0), 202);
+
+		vTorches.emplace_back(13 * 32.0f + 16.0f, 4 * 32.0f + 16.0f);
+		EXPECT_TRUE(Collision.UpdateLayerLights(0, 0, 16 * 32.0f, 8 * 32.0f, 4, &vTorches));
+		EXPECT_EQ(LightAt(10, 4), 0);
+		EXPECT_EQ(LightAt(13, 4), 0);
+
+		vTorches = {vec2(16.0f, 16.0f)};
+		EXPECT_TRUE(Collision.UpdateLayerLights(0, 0, 16 * 32.0f, 8 * 32.0f, 4, &vTorches));
+		EXPECT_EQ(LightAt(0, 0), 0);
+		EXPECT_EQ(LightAt(10, 4), 202);
+		vTorches.clear();
+		EXPECT_TRUE(Collision.UpdateLayerLights(0, 0, 16 * 32.0f, 8 * 32.0f, 4, &vTorches));
+		EXPECT_EQ(LightAt(0, 0), 202);
 	}
 
 	Map.Unload();
 	if(!HasFailure())
 		pStorage->RemoveFile(Info.m_aFilename, IStorage::TYPE_SAVE);
+}
+
+TEST(MapGen, FilledMapPersistsAcrossReload)
+{
+	auto pStorage = std::unique_ptr<IStorage>(CreateLocalStorage());
+	CTestInfo Info;
+	constexpr int Width = 300;
+	constexpr int Height = 100;
+	{
+		CDataFileWriter Writer;
+		ASSERT_TRUE(Writer.CreateEmptyMineTeeMap(pStorage.get(), Info.m_aFilename, Width, Height));
+	}
+
+	CMap Map;
+	ASSERT_TRUE(Map.GetReader()->Open(pStorage.get(), Info.m_aFilename, IStorage::TYPE_ALL));
+	std::unique_ptr<IKernel> pKernel(IKernel::Create());
+	ASSERT_TRUE(pKernel->RegisterInterface<IMap>(&Map, false));
+	CLayers Layers;
+	Layers.Init(pKernel.get());
+
+	void *pBlockData = nullptr;
+	unsigned BlockDataSize = 0;
+	ASSERT_TRUE(pStorage->ReadFile("data/blocks.json", IStorage::TYPE_ALL, &pBlockData, &BlockDataSize));
+	CBlockManager BlockManager;
+	const bool BlocksLoaded = BlockManager.Init((const char *)pBlockData, BlockDataSize);
+	free(pBlockData);
+	ASSERT_TRUE(BlocksLoaded);
+
+	char aTempPath[IO_MAX_PATH_LENGTH];
+	str_format(aTempPath, sizeof(aTempPath), "%s.generated.tmp", Info.m_aFilename);
+	bool MapRenamed = false;
+	{
+		CCollision Collision;
+		Collision.Init(&Layers, &BlockManager);
+		CMapGen Generator;
+		Generator.Init(&Layers, &Collision, &BlockManager);
+		Generator.FillMap(17);
+
+		void *pMapData = nullptr;
+		int MapDataSize = 0;
+		ASSERT_TRUE(Generator.WriteFilledMap(pStorage.get(), aTempPath, &pMapData, &MapDataSize));
+		ASSERT_NE(pMapData, nullptr);
+		ASSERT_GT(MapDataSize, 0);
+
+		void *pDiskData = nullptr;
+		unsigned DiskDataSize = 0;
+		ASSERT_TRUE(pStorage->ReadFile(aTempPath, IStorage::TYPE_SAVE, &pDiskData, &DiskDataSize));
+		ASSERT_EQ((unsigned)MapDataSize, DiskDataSize);
+		EXPECT_EQ(mem_comp(pMapData, pDiskData, DiskDataSize), 0);
+		free(pDiskData);
+		free(pMapData);
+		ASSERT_TRUE(pStorage->RenameFile(aTempPath, Info.m_aFilename, IStorage::TYPE_SAVE));
+		MapRenamed = true;
+	}
+
+	Map.Unload();
+	ASSERT_TRUE(Map.GetReader()->Open(pStorage.get(), Info.m_aFilename, IStorage::TYPE_ALL));
+	CLayers ReloadedLayers;
+	ReloadedLayers.Init(pKernel.get());
+	const CMapItemLayerTilemap *pMineTeeLayer = ReloadedLayers.MineTeeLayer();
+	ASSERT_NE(pMineTeeLayer, nullptr);
+	const CTile *pTiles = static_cast<const CTile *>(Map.GetData(pMineTeeLayer->m_Data));
+	ASSERT_NE(pTiles, nullptr);
+	bool HasBlocks = false;
+	for(int i = 0; i < pMineTeeLayer->m_Width * pMineTeeLayer->m_Height; i++)
+		HasBlocks = HasBlocks || pTiles[i].m_Index != 0;
+	EXPECT_TRUE(HasBlocks);
+
+	Map.Unload();
+	if(!HasFailure())
+	{
+		if(!MapRenamed)
+			pStorage->RemoveFile(aTempPath, IStorage::TYPE_SAVE);
+		pStorage->RemoveFile(Info.m_aFilename, IStorage::TYPE_SAVE);
+	}
 }
 
 TEST(MineTeeLight, DayNightRampBoundaries)

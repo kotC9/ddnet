@@ -47,6 +47,8 @@ public:
 	void LoadBestTime();
 	void MapInfo(int ClientID, const char *pMapName);
 	void MapVote(int ClientID, const char *pMapName);
+	// Register a generated map for map votes and random-map queries.
+	void RegisterGeneratedMap(const char *pMapName);
 	void LoadPlayerData(int ClientID, const char *pName = "");
 	void SaveScore(int ClientID, float Time, const char *pTimestamp, const float aTimeCp[NUM_CHECKPOINTS], bool NotEligible);
 

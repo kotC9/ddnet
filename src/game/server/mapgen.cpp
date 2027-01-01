@@ -152,7 +152,8 @@ bool CMapGen::WriteFilledMap(IStorage *pStorage, const char *pFileName, void **p
 	if(!pMap)
 		return false;
 
-	// scoped so the writer's destructor closes the file before it is read back
+	// scoped so the writer's destructor closes the file before it is read back.
+	// The caller atomically renames this temporary file over the real map.
 	{
 		CDataFileWriter Writer;
 		if(!Writer.Open(pStorage, pFileName, IStorage::TYPE_SAVE))
@@ -188,7 +189,6 @@ bool CMapGen::WriteFilledMap(IStorage *pStorage, const char *pFileName, void **p
 	void *pOut = nullptr;
 	if(!pStorage->ReadFile(pFileName, IStorage::TYPE_SAVE, &pOut, &OutSize) || !pOut)
 		return false;
-	pStorage->RemoveFile(pFileName, IStorage::TYPE_SAVE);
 	*ppData = pOut; // malloc'ed, ownership moves to the caller
 	*pSize = (int)OutSize;
 	return true;

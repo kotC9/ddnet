@@ -8,6 +8,8 @@
 #include <game/generated/client_data.h>
 #include <game/generated/protocol.h>
 
+#include <game/block_manager.h>
+#include <game/layers.h>
 #include <game/mapitems.h>
 
 #include <game/client/animstate.h>
@@ -473,7 +475,33 @@ void CPlayers::RenderPlayer(
 			Alpha);
 	}
 
-	// draw gun
+	int RenderWeapon = Player.m_Weapon;
+	if(Local)
+	{
+		// Local snapshots and prediction retain DDNet's six weapon IDs. Use the
+		// replicated cell mirror to render the selected MineTee block instead.
+		const int Wanted = m_pClient->m_Controls.m_aInputData[g_Config.m_ClDummy].m_WantedWeapon;
+		if(Wanted >= 1 && Wanted <= NUM_MT_CELLS_HOTBAR)
+		{
+			const int CellItem = m_pClient->m_MineTee.CellItem(Wanted - 1);
+			if(CellItem > 0)
+				RenderWeapon = CellItem;
+		}
+	}
+	if(RenderWeapon > NUM_WEAPONS)
+	{
+		const CMapItemLayerTilemap *pTmap = Layers()->MineTeeLayer();
+		const int BlockId = RenderWeapon - NUM_WEAPONS;
+		if(pTmap && pTmap->m_Image >= 0 && BlockId >= 0 && BlockId < CBlockManager::MAX_BLOCKS)
+		{
+			Graphics()->TextureSet(m_pClient->m_MapImages.Get(pTmap->m_Image));
+			vec2 WeaponPosition = Position + vec2(State.GetAttach()->m_X, State.GetAttach()->m_Y);
+			WeaponPosition.y -= 16.0f;
+			WeaponPosition.x += Direction.x < 0 ? -46.0f : 12.0f;
+			RenderTools()->RenderTile(BlockId, WeaponPosition, 32.0f, Alpha, 0.0f);
+		}
+	}
+	else
 	{
 		if(!(RenderInfo.m_TeeRenderFlags & TEE_NO_WEAPON))
 		{

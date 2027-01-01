@@ -111,6 +111,20 @@ struct CScoreRandomMapResult : ISqlResult
 	char m_aMessage[512];
 };
 
+struct CSqlGeneratedMapData : ISqlData
+{
+	CSqlGeneratedMapData() :
+		ISqlData(nullptr)
+	{
+	}
+
+	char m_aMap[MAX_MAP_LENGTH];
+	char m_aServer[32];
+	char m_aMapper[128];
+	int m_Points;
+	int m_Stars;
+};
+
 struct CSqlRandomMapRequest : ISqlData
 {
 	CSqlRandomMapRequest(std::shared_ptr<CScoreRandomMapResult> pResult) :
@@ -282,6 +296,7 @@ struct CScoreWorker
 	static bool RandomMap(IDbConnection *pSqlServer, const ISqlData *pGameData, char *pError, int ErrorSize);
 	static bool RandomUnfinishedMap(IDbConnection *pSqlServer, const ISqlData *pGameData, char *pError, int ErrorSize);
 	static bool MapVote(IDbConnection *pSqlServer, const ISqlData *pGameData, char *pError, int ErrorSize);
+	static bool RegisterGeneratedMap(IDbConnection *pSqlServer, const ISqlData *pGameData, Write w, char *pError, int ErrorSize);
 
 	static bool LoadPlayerData(IDbConnection *pSqlServer, const ISqlData *pGameData, char *pError, int ErrorSize);
 	static bool MapInfo(IDbConnection *pSqlServer, const ISqlData *pGameData, char *pError, int ErrorSize);

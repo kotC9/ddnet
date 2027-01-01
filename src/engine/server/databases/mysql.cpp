@@ -295,7 +295,7 @@ bool CMysqlConnection::ConnectImpl()
 		char aCreatePoints[1024];
 		FormatCreateRace(aCreateRace, sizeof(aCreateRace), /* Backup */ false);
 		FormatCreateTeamrace(aCreateTeamrace, sizeof(aCreateTeamrace), "VARBINARY(16)", /* Backup */ false);
-		FormatCreateMaps(aCreateMaps, sizeof(aCreateMaps));
+		FormatCreateMaps(aCreateMaps, sizeof(aCreateMaps), /* Backup */ false);
 		FormatCreateSaves(aCreateSaves, sizeof(aCreateSaves), /* Backup */ false);
 		FormatCreatePoints(aCreatePoints, sizeof(aCreatePoints));
 

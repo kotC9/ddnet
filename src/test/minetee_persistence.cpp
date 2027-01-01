@@ -6,6 +6,7 @@
 #include <game/server/entities/health.h>
 
 #include <cstdlib>
+#include <initializer_list>
 #include <memory>
 #include <vector>
 
@@ -470,6 +471,88 @@ TEST(MineteeCells, CraftResultConsumptionIsAtomic)
 	EXPECT_FALSE(TakeCraftResult(aCraft, aRecipe));
 	EXPECT_FALSE(TakeCraftResult(nullptr, aRecipe));
 	EXPECT_FALSE(TakeCraftResult(aCraft, nullptr));
+}
+
+TEST(MineteeCells, WeaponRecipesProduceHotbarCells)
+{
+	struct SIngredient
+	{
+		int m_Cell;
+		int m_Block;
+		int m_Amount;
+	};
+	auto CheckRecipe = [](std::initializer_list<SIngredient> Ingredients, int ExpectedCell, int ExpectedAmount) {
+		CCellData aCraft[NUM_MT_CELLS_CRAFT] = {};
+		for(const SIngredient &Ingredient : Ingredients)
+			aCraft[Ingredient.m_Cell] = {(unsigned char)(NUM_WEAPONS + Ingredient.m_Block), (unsigned char)(Ingredient.m_Amount + 1)};
+
+		CCellData aRecipe[NUM_MT_CELLS_CRAFT - 1];
+		CCellData Result;
+		ASSERT_TRUE(MatchWeaponRecipe(aCraft, aRecipe, &Result));
+		EXPECT_EQ(Result.m_ItemId, ExpectedCell);
+		EXPECT_EQ(Result.m_Amount, ExpectedAmount);
+		aCraft[NUM_MT_CELLS_CRAFT - 1] = Result;
+
+		CCellData aInventory[NUM_MT_CELLS_INVENTORY] = {};
+		ASSERT_TRUE(TakeCraftResultToInventory(aInventory, aCraft, aRecipe));
+		int OutputCell = -1;
+		for(int Cell = 0; Cell < NUM_MT_CELLS_INVENTORY; ++Cell)
+		{
+			if(aInventory[Cell].m_ItemId == ExpectedCell)
+			{
+				OutputCell = Cell;
+				break;
+			}
+		}
+		ASSERT_GE(OutputCell, 0);
+		EXPECT_EQ(aInventory[OutputCell].m_Amount, ExpectedAmount);
+		for(const SIngredient &Ingredient : Ingredients)
+			EXPECT_EQ(aCraft[Ingredient.m_Cell].m_Amount, 1);
+	};
+
+	CheckRecipe({{0, 4, 1}, {1, 4, 1}, {2, 4, 1}, {4, 40, 1}, {7, 40, 1}}, 1, 255);
+	CheckRecipe({{0, 212, 4}, {1, 212, 4}, {2, 212, 4}, {4, 4, 2}, {6, 4, 2}}, 2, 200);
+	CheckRecipe({{0, 212, 8}, {1, 212, 8}, {2, 212, 8}, {4, 4, 2}, {5, 212, 8}, {6, 4, 2}}, 3, 150);
+	CheckRecipe({{0, 212, 4}, {1, 212, 4}, {2, 212, 4}, {3, 212, 4}, {4, 212, 4}, {5, 212, 4}, {6, 31, 2}, {7, 4, 2}, {8, 31, 2}}, 4, 25);
+	CheckRecipe({{0, 213, 4}, {1, 213, 4}, {2, 213, 4}, {4, 212, 1}, {6, 212, 1}}, 5, 15);
+
+	CCellData aEmptyCraft[NUM_MT_CELLS_CRAFT] = {};
+	CCellData aEmptyRecipe[NUM_MT_CELLS_CRAFT - 1];
+	CCellData EmptyResult = {1, 1};
+	EXPECT_FALSE(MatchWeaponRecipe(aEmptyCraft, aEmptyRecipe, &EmptyResult));
+	EXPECT_EQ(EmptyResult.m_ItemId, 0);
+	EXPECT_EQ(EmptyResult.m_Amount, 0);
+	EXPECT_EQ(NUM_WEAPONS, 6);
+}
+
+TEST(MineteeCells, WeaponRecipeFailuresAreAtomic)
+{
+	CCellData aCraft[NUM_MT_CELLS_CRAFT] = {};
+	const int aCells[5] = {0, 1, 2, 4, 7};
+	const int aBlocks[5] = {4, 4, 4, 40, 40};
+	for(int Index = 0; Index < 5; ++Index)
+		aCraft[aCells[Index]] = {(unsigned char)(NUM_WEAPONS + aBlocks[Index]), 1};
+	aCraft[0].m_Amount = 0;
+	CCellData aRecipe[NUM_MT_CELLS_CRAFT - 1];
+	CCellData Result;
+	EXPECT_FALSE(MatchWeaponRecipe(aCraft, aRecipe, &Result));
+	EXPECT_EQ(Result.m_ItemId, 0);
+	EXPECT_EQ(Result.m_Amount, 0);
+
+	for(int Index = 0; Index < 5; ++Index)
+		aCraft[aCells[Index]].m_Amount = 2;
+	ASSERT_TRUE(MatchWeaponRecipe(aCraft, aRecipe, &Result));
+	aCraft[NUM_MT_CELLS_CRAFT - 1] = Result;
+	CCellData aInventory[NUM_MT_CELLS_INVENTORY];
+	for(int Cell = 0; Cell < NUM_MT_CELLS_INVENTORY; ++Cell)
+		aInventory[Cell] = {7, 255};
+	CCellData aInventoryBefore[NUM_MT_CELLS_INVENTORY];
+	CCellData aCraftBefore[NUM_MT_CELLS_CRAFT];
+	mem_copy(aInventoryBefore, aInventory, sizeof(aInventoryBefore));
+	mem_copy(aCraftBefore, aCraft, sizeof(aCraftBefore));
+	EXPECT_FALSE(TakeCraftResultToInventory(aInventory, aCraft, aRecipe));
+	EXPECT_EQ(mem_comp(aInventory, aInventoryBefore, sizeof(aInventory)), 0);
+	EXPECT_EQ(mem_comp(aCraft, aCraftBefore, sizeof(aCraft)), 0);
 }
 
 TEST(MineteeCells, LegacyWireBoundariesRemainUnchanged)

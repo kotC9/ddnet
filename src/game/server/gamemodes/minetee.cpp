@@ -195,10 +195,15 @@ void CGameControllerMineTee::Tick()
 
 	SyncInventoryCells();
 
-	// Auto-save world data only. Saving the map itself is a separate operation;
-	// SaveData also re-arms the timer after manual save attempts.
-	if(MineteeAutoSaveDue(time_get(), m_AutoSaveTimer, g_Config.m_SvMapAutoSave) && !SaveData())
-		dbg_msg("minetee", "autosave failed; retrying after the next interval");
+	// Auto-save world data and the save-backed tile map. SaveData also re-arms
+	// the timer after manual save attempts.
+	if(MineteeAutoSaveDue(time_get(), m_AutoSaveTimer, g_Config.m_SvMapAutoSave))
+	{
+		const bool WorldSaved = SaveData();
+		const bool MapSaved = GameServer()->SaveMap();
+		if(!WorldSaved || !MapSaved)
+			dbg_msg("minetee", "autosave failed; retrying after the next interval");
+	}
 
 	IGameController::Tick();
 }
@@ -1452,7 +1457,7 @@ void CGameControllerMineTee::UpdateLayerLights(vec2 Pos)
 	int StartX, EndX, StartY, EndY;
 	if(!GetPlayerArea(Pos, &StartX, &EndX, &StartY, &EndY))
 		return;
-	GameServer()->Collision()->UpdateLayerLights(StartX * 32.0f, StartY * 32.0f, EndX * 32.0f, EndY * 32.0f, LightLevel);
+	GameServer()->Collision()->UpdateLayerLights(StartX * 32.0f, StartY * 32.0f, EndX * 32.0f, EndY * 32.0f, LightLevel, nullptr);
 }
 
 bool CGameControllerMineTee::SetHotbarItem(int ClientID, int Slot, int BlockId, unsigned char Amount)
@@ -2769,9 +2774,9 @@ void CGameControllerMineTee::OnClientActiveBlock(int ClientID, ivec2 TilePos)
 // block may define a 3x3 craft recipe (per grid cell a set of accepted item
 // ids with amounts) plus craftNum output items. The grid is matched against
 // every recipe in file order; the winner is shown in the output cell (last
-// craft cell) and remembered in m_aCraftRecipe for the take move. Deviation:
-// MineTee's hard-coded weapons recipes (hammer/gun/laser cell grids) are not
-// ported, crafted weapon cells would need the unported account fast-bar.
+// craft cell) and remembered in m_aCraftRecipe for the take move. If no block
+// recipe matches, the portable hard-coded hammer/gun/shotgun/grenade/laser
+// recipes are matched by the same atomic cell representation.
 void CGameControllerMineTee::CheckCraft(int ClientID)
 {
 	CCharacter *pChr = GameServer()->GetPlayerChar(ClientID);
@@ -2830,6 +2835,16 @@ void CGameControllerMineTee::CheckCraft(int ClientID)
 			pPlayer->m_aCraft[NUM_MT_CELLS_CRAFT - 1].m_Amount = (unsigned char)pBlockInfo->m_CraftNum;
 			DoCraft = true;
 			break;
+		}
+	}
+
+	if(!DoCraft)
+	{
+		CCellData WeaponResult;
+		if(MatchWeaponRecipe(pPlayer->m_aCraft, aMatchedRecipe, &WeaponResult))
+		{
+			pPlayer->m_aCraft[NUM_MT_CELLS_CRAFT - 1] = WeaponResult;
+			DoCraft = true;
 		}
 	}
 

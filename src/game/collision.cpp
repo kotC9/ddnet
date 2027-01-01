@@ -1484,7 +1484,7 @@ bool CCollision::RegenerateSkip(CTile *pTiles, int Width, int Height, ivec2 Pos,
 // up 0 = fully lit, exactly like MineTee. MineTee's CheckPoint(x, y, true) queried the mt
 // solidity; here the DDNet game layer carries the derived solid flags (see the ModifTile
 // mirror), so the plain CheckPoint is the same test.
-bool CCollision::UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX1, float ScreenY1, int DarknessLevel)
+bool CCollision::UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX1, float ScreenY1, int DarknessLevel, const std::vector<vec2> *pHeldTorches)
 {
 	CTile *pTiles = MineTeeTiles();
 	CTile *pLights = m_pLayers->MineTeeLightsTiles();
@@ -1703,6 +1703,33 @@ bool CCollision::UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX
 				pLightsTemp[c].m_Index = 0;
 			}
 		}
+
+	// Held torches are dynamic emitters. Stamp them after the static block
+	// lights so several players union their light without stale per-frame state.
+	if(pHeldTorches)
+	{
+		constexpr int HeldTorchRadius = 10;
+		for(const vec2 &Emitter : *pHeldTorches)
+		{
+			const int mx = clamp((int)(Emitter.x / Scale), 0, w - 1);
+			const int my = clamp((int)(Emitter.y / Scale), 0, h - 1);
+			for(int e = 0; e <= HeldTorchRadius; ++e)
+			{
+				const int index = 4 - (e * 4) / HeldTorchRadius;
+				const int Radius = (HeldTorchRadius - e) / 2;
+				for(int i = Radius; i >= -Radius; --i)
+				{
+					for(int o = -Radius; o <= Radius; ++o)
+					{
+						const int tc = clamp(mx + o, 0, w - 1) + clamp(my - i, 0, h - 1) * w;
+						if(aTileIndexDarkness[index] < pLightsTemp[tc].m_Index)
+							pLightsTemp[tc].m_Index = aTileIndexDarkness[index];
+					}
+				}
+			}
+			pLightsTemp[mx + my * w].m_Index = 0;
+		}
+	}
 
 	const size_t LightDataSize = sizeof(CTile) * (size_t)w * h;
 	if(mem_comp(pLights, pLightsTemp.get(), LightDataSize) == 0)

@@ -155,7 +155,7 @@ bool CSqliteConnection::ConnectImpl(char *pError, int ErrorSize)
 		FormatCreateTeamrace(aBuf, sizeof(aBuf), "BLOB", /* Backup */ false);
 		if(Execute(aBuf, pError, ErrorSize))
 			return true;
-		FormatCreateMaps(aBuf, sizeof(aBuf));
+		FormatCreateMaps(aBuf, sizeof(aBuf), /* Backup */ false);
 		if(Execute(aBuf, pError, ErrorSize))
 			return true;
 		FormatCreateSaves(aBuf, sizeof(aBuf), /* Backup */ false);
@@ -169,6 +169,9 @@ bool CSqliteConnection::ConnectImpl(char *pError, int ErrorSize)
 		if(Execute(aBuf, pError, ErrorSize))
 			return true;
 		FormatCreateTeamrace(aBuf, sizeof(aBuf), "BLOB", /* Backup */ true);
+		if(Execute(aBuf, pError, ErrorSize))
+			return true;
+		FormatCreateMaps(aBuf, sizeof(aBuf), /* Backup */ true);
 		if(Execute(aBuf, pError, ErrorSize))
 			return true;
 		FormatCreateSaves(aBuf, sizeof(aBuf), /* Backup */ true);

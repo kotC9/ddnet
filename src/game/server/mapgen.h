@@ -103,8 +103,8 @@ public:
 
 	void FillMap(int Seed);
 	// MineTee: serialize the generated world, i.e. the tile arrays the map reader holds
-	// in memory, to a datafile the engine can send to clients. Returns a malloc'ed copy
-	// of the written file via ppData/pSize, ownership moves to the caller.
+	// in memory, to a temporary datafile. The caller atomically renames it over the
+	// real map and sends the returned malloc'ed copy to clients (ppData/pSize).
 	bool WriteFilledMap(class IStorage *pStorage, const char *pFileName, void **ppData, int *pSize) const;
 	void Init(CLayers *pLayers, CCollision *pCollision, CBlockManager *pBlockManager);
 	class CPerlinOctave *GetNoise() { return m_pNoise; }

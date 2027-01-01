@@ -10,6 +10,7 @@
 
 #include <engine/antibot.h>
 #include <engine/shared/config.h>
+#include <engine/shared/protocol_ex.h>
 
 #include <game/generated/protocol.h>
 #include <game/generated/server_data.h>
@@ -1350,6 +1351,19 @@ void CCharacter::SnapCharacter(int SnappingClient, int ID)
 
 		if((m_Core.m_DeepFrozen || m_FreezeTime > 0) && SnappingClientVersion < VERSION_DDNET_NEW_HUD)
 			Weapon = WEAPON_NINJA;
+	}
+
+	// MineTee block cells use the original extended weapon representation for
+	// remote MineTee clients. Keep the local prediction and demo streams on the
+	// ordinary six-weapon IDs; the local cell mirror handles held-block lights.
+	if(m_pPlayer->GetCID() != SnappingClient && SnappingClient != SERVER_DEMO_CLIENT &&
+		!Server()->IsSixup(SnappingClient) && str_comp_nocase(GameServer()->GameType(), "MineTee") == 0 &&
+		Server()->ClientHasCapability(SnappingClient, CLIENTCAPFLAG_MINETEEEXTENDEDCELLS) &&
+		m_ActiveInventoryItem >= 0 && m_ActiveInventoryItem < NUM_MT_CELLS_HOTBAR)
+	{
+		const CCellData &Cell = m_pPlayer->m_aInventory[m_ActiveInventoryItem];
+		if(Cell.m_ItemId > NUM_WEAPONS)
+			Weapon = Cell.m_ItemId;
 	}
 
 	// solo, collision, jetpack and ninjajetpack prediction

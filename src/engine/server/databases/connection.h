@@ -90,7 +90,7 @@ private:
 protected:
 	void FormatCreateRace(char *aBuf, unsigned int BufferSize, bool Backup);
 	void FormatCreateTeamrace(char *aBuf, unsigned int BufferSize, const char *pIdType, bool Backup);
-	void FormatCreateMaps(char *aBuf, unsigned int BufferSize);
+	void FormatCreateMaps(char *aBuf, unsigned int BufferSize, bool Backup);
 	void FormatCreateSaves(char *aBuf, unsigned int BufferSize, bool Backup);
 	void FormatCreatePoints(char *aBuf, unsigned int BufferSize);
 };

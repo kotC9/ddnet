@@ -45,10 +45,10 @@ void IDbConnection::FormatCreateTeamrace(char *aBuf, unsigned int BufferSize, co
 		BinaryCollate(), MAX_NAME_LENGTH, BinaryCollate(), pIdType);
 }
 
-void IDbConnection::FormatCreateMaps(char *aBuf, unsigned int BufferSize)
+void IDbConnection::FormatCreateMaps(char *aBuf, unsigned int BufferSize, bool Backup)
 {
 	str_format(aBuf, BufferSize,
-		"CREATE TABLE IF NOT EXISTS %s_maps ("
+		"CREATE TABLE IF NOT EXISTS %s_maps%s ("
 		"  Map VARCHAR(128) COLLATE %s NOT NULL, "
 		"  Server VARCHAR(32) COLLATE %s NOT NULL, "
 		"  Mapper VARCHAR(128) COLLATE %s NOT NULL, "
@@ -57,7 +57,8 @@ void IDbConnection::FormatCreateMaps(char *aBuf, unsigned int BufferSize)
 		"  Timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
 		"  PRIMARY KEY (Map)"
 		")",
-		GetPrefix(), BinaryCollate(), BinaryCollate(), BinaryCollate());
+		GetPrefix(), Backup ? "_backup" : "",
+		BinaryCollate(), BinaryCollate(), BinaryCollate());
 }
 
 void IDbConnection::FormatCreateSaves(char *aBuf, unsigned int BufferSize, bool Backup)

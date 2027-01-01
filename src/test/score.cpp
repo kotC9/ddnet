@@ -443,6 +443,54 @@ TEST_P(MapVote, DoesntExist)
 	ExpectLines(m_pPlayerResult, {"No map like \"f\" found. Try adding a '%' at the start if you don't know the first character. Example: /map %castle for \"Out of Castle\""});
 }
 
+struct GeneratedMap : public Score
+{
+	CSqlGeneratedMapData m_Data;
+
+	GeneratedMap()
+	{
+		str_copy(m_Data.m_aMap, "Generated Test Map", sizeof(m_Data.m_aMap));
+		str_copy(m_Data.m_aServer, "Novice", sizeof(m_Data.m_aServer));
+		str_copy(m_Data.m_aMapper, "MineTee generated", sizeof(m_Data.m_aMapper));
+		m_Data.m_Points = 0;
+		m_Data.m_Stars = 0;
+	}
+};
+
+TEST_P(GeneratedMap, RegistersForMapVotesAndRandomMap)
+{
+	ASSERT_FALSE(CScoreWorker::RegisterGeneratedMap(m_pConn, &m_Data, Write::NORMAL, m_aError, sizeof(m_aError))) << m_aError;
+
+	// Registration is idempotent and must not overwrite map-manager metadata.
+	str_copy(m_Data.m_aServer, "Other", sizeof(m_Data.m_aServer));
+	str_copy(m_Data.m_aMapper, "Other mapper", sizeof(m_Data.m_aMapper));
+	m_Data.m_Points = 9;
+	m_Data.m_Stars = 4;
+	ASSERT_FALSE(CScoreWorker::RegisterGeneratedMap(m_pConn, &m_Data, Write::NORMAL, m_aError, sizeof(m_aError))) << m_aError;
+
+	ASSERT_FALSE(m_pConn->PrepareStatement("SELECT Server, Mapper, Points, Stars FROM record_maps WHERE Map = ?", m_aError, sizeof(m_aError))) << m_aError;
+	m_pConn->BindString(1, "Generated Test Map");
+	bool End = false;
+	ASSERT_FALSE(m_pConn->Step(&End, m_aError, sizeof(m_aError))) << m_aError;
+	ASSERT_FALSE(End);
+	char aServer[32];
+	char aMapper[128];
+	m_pConn->GetString(1, aServer, sizeof(aServer));
+	m_pConn->GetString(2, aMapper, sizeof(aMapper));
+	EXPECT_STREQ(aServer, "Novice");
+	EXPECT_STREQ(aMapper, "MineTee generated");
+	EXPECT_EQ(m_pConn->GetInt(3), 0);
+	EXPECT_EQ(m_pConn->GetInt(4), 0);
+
+	std::shared_ptr<CScoreRandomMapResult> pRandomMapResult = std::make_shared<CScoreRandomMapResult>(0);
+	CSqlRandomMapRequest RandomMapRequest(pRandomMapResult);
+	str_copy(RandomMapRequest.m_aServerType, "Novice", sizeof(RandomMapRequest.m_aServerType));
+	str_copy(RandomMapRequest.m_aCurrentMap, "Kobra 4", sizeof(RandomMapRequest.m_aCurrentMap));
+	RandomMapRequest.m_Stars = 0;
+	ASSERT_FALSE(CScoreWorker::RandomMap(m_pConn, &RandomMapRequest, m_aError, sizeof(m_aError))) << m_aError;
+	EXPECT_STREQ(pRandomMapResult->m_aMap, "Generated Test Map");
+}
+
 struct Points : public Score
 {
 	Points()
@@ -583,6 +631,41 @@ TEST_P(RandomMap, UnfinishedDoesntExist)
 	EXPECT_STREQ(m_pRandomMapResult->m_aMessage, "You have no more unfinished maps on this server!");
 }
 
+TEST(SQLite, GeneratedMapBackupLifecycle)
+{
+	auto pConn = CreateSqliteConnection(":memory:", true);
+	ASSERT_NE(pConn, nullptr);
+	char aError[256] = {};
+	ASSERT_FALSE(pConn->Connect(aError, sizeof(aError))) << aError;
+	int NumChanged;
+	ASSERT_FALSE(pConn->PrepareStatement("DELETE FROM record_maps", aError, sizeof(aError))) << aError;
+	ASSERT_FALSE(pConn->ExecuteUpdate(&NumChanged, aError, sizeof(aError))) << aError;
+	ASSERT_FALSE(pConn->PrepareStatement("DELETE FROM record_maps_backup", aError, sizeof(aError))) << aError;
+	ASSERT_FALSE(pConn->ExecuteUpdate(&NumChanged, aError, sizeof(aError))) << aError;
+
+	CSqlGeneratedMapData Data;
+	str_copy(Data.m_aMap, "Backup Generated Map", sizeof(Data.m_aMap));
+	str_copy(Data.m_aServer, "Novice", sizeof(Data.m_aServer));
+	str_copy(Data.m_aMapper, "MineTee generated", sizeof(Data.m_aMapper));
+	Data.m_Points = 0;
+	Data.m_Stars = 0;
+	ASSERT_FALSE(CScoreWorker::RegisterGeneratedMap(pConn.get(), &Data, Write::BACKUP_FIRST, aError, sizeof(aError))) << aError;
+	ASSERT_FALSE(CScoreWorker::RegisterGeneratedMap(pConn.get(), &Data, Write::NORMAL_FAILED, aError, sizeof(aError))) << aError;
+
+	ASSERT_FALSE(pConn->PrepareStatement("SELECT Points, Stars FROM record_maps WHERE Map = ?", aError, sizeof(aError))) << aError;
+	pConn->BindString(1, Data.m_aMap);
+	bool End = false;
+	ASSERT_FALSE(pConn->Step(&End, aError, sizeof(aError))) << aError;
+	ASSERT_FALSE(End);
+	EXPECT_EQ(pConn->GetInt(1), 0);
+	EXPECT_EQ(pConn->GetInt(2), 0);
+
+	ASSERT_FALSE(pConn->PrepareStatement("SELECT Map FROM record_maps_backup WHERE Map = ?", aError, sizeof(aError))) << aError;
+	pConn->BindString(1, Data.m_aMap);
+	ASSERT_FALSE(pConn->Step(&End, aError, sizeof(aError))) << aError;
+	EXPECT_TRUE(End);
+}
+
 auto g_pSqliteConn = CreateSqliteConnection(":memory:", true);
 #if defined(CONF_TEST_MYSQL)
 CMysqlConfig gMysqlConfig{
@@ -622,5 +705,6 @@ INSTANTIATE(SingleScore);
 INSTANTIATE(TeamScore);
 INSTANTIATE(MapInfo);
 INSTANTIATE(MapVote);
+INSTANTIATE(GeneratedMap);
 INSTANTIATE(Points);
 INSTANTIATE(RandomMap);

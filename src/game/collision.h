@@ -141,10 +141,11 @@ public:
 	// from MineTee's 6-phase lighting (base shadow, sun shadows, ground shadows, gloom,
 	// spot lights). DarknessLevel 0..4 is the ambient level from the day/night ramp. The
 	// client recomputes this every frame from the live mt-break tiles and the Sv_MtLight
-	// level; the server uses the same helper for animal spawn light checks.
+	// level; pHeldTorches optionally supplies dynamic player emitter positions. The server
+	// uses the same helper for animal spawn light checks.
 	// Returns whether the cached light tiles changed, so the client can rebuild only
 	// the light layer instead of uploading every map layer on each day/night tick.
-	bool UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX1, float ScreenY1, int DarknessLevel);
+	bool UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX1, float ScreenY1, int DarknessLevel, const std::vector<vec2> *pHeldTorches);
 
 private:
 	class CTeleTile *m_pTele;

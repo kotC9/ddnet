@@ -71,6 +71,7 @@ class CMinetee : public CComponent
 public:
 	CMinetee();
 	virtual int Sizeof() const override { return sizeof(*this); }
+	int CellItem(int Index) const { return Index >= 0 && Index < MT_CELLS_TOTAL_EXTENDED ? m_aCellItems[Index] : 0; }
 
 	virtual void OnConsoleInit() override;
 	virtual void OnReset() override;

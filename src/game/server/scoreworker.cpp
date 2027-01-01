@@ -264,6 +264,61 @@ bool CScoreWorker::MapVote(IDbConnection *pSqlServer, const ISqlData *pGameData,
 	return false;
 }
 
+bool CScoreWorker::RegisterGeneratedMap(IDbConnection *pSqlServer, const ISqlData *pGameData, Write w, char *pError, int ErrorSize)
+{
+	const auto *pData = dynamic_cast<const CSqlGeneratedMapData *>(pGameData);
+	if(!pData)
+		return true;
+
+	if(w == Write::NORMAL_SUCCEEDED)
+	{
+		char aBuf[256];
+		str_format(aBuf, sizeof(aBuf), "DELETE FROM %s_maps_backup WHERE Map = ?", pSqlServer->GetPrefix());
+		if(pSqlServer->PrepareStatement(aBuf, pError, ErrorSize))
+			return true;
+		pSqlServer->BindString(1, pData->m_aMap);
+		int NumDeleted;
+		return pSqlServer->ExecuteUpdate(&NumDeleted, pError, ErrorSize);
+	}
+	if(w == Write::NORMAL_FAILED)
+	{
+		// The remote write failed. Move the backup row into the main table now;
+		// if this also fails, return true so the backup row remains available.
+		char aMoveBuf[512];
+		str_format(aMoveBuf, sizeof(aMoveBuf),
+			"%s INTO %s_maps SELECT * FROM %s_maps_backup WHERE Map = ?",
+			pSqlServer->InsertIgnore(), pSqlServer->GetPrefix(), pSqlServer->GetPrefix());
+		if(pSqlServer->PrepareStatement(aMoveBuf, pError, ErrorSize))
+			return true;
+		pSqlServer->BindString(1, pData->m_aMap);
+		int NumMoved;
+		if(pSqlServer->ExecuteUpdate(&NumMoved, pError, ErrorSize))
+			return true;
+
+		char aDeleteBuf[256];
+		str_format(aDeleteBuf, sizeof(aDeleteBuf), "DELETE FROM %s_maps_backup WHERE Map = ?", pSqlServer->GetPrefix());
+		if(pSqlServer->PrepareStatement(aDeleteBuf, pError, ErrorSize))
+			return true;
+		pSqlServer->BindString(1, pData->m_aMap);
+		int NumDeleted;
+		return pSqlServer->ExecuteUpdate(&NumDeleted, pError, ErrorSize);
+	}
+
+	char aBuf[512];
+	str_format(aBuf, sizeof(aBuf),
+		"%s INTO %s_maps%s (Map, Server, Mapper, Points, Stars) VALUES (?, ?, ?, ?, ?)",
+		pSqlServer->InsertIgnore(), pSqlServer->GetPrefix(), w == Write::NORMAL ? "" : "_backup");
+	if(pSqlServer->PrepareStatement(aBuf, pError, ErrorSize))
+		return true;
+	pSqlServer->BindString(1, pData->m_aMap);
+	pSqlServer->BindString(2, pData->m_aServer);
+	pSqlServer->BindString(3, pData->m_aMapper);
+	pSqlServer->BindInt(4, pData->m_Points);
+	pSqlServer->BindInt(5, pData->m_Stars);
+	int NumInserted;
+	return pSqlServer->ExecuteUpdate(&NumInserted, pError, ErrorSize);
+}
+
 bool CScoreWorker::MapInfo(IDbConnection *pSqlServer, const ISqlData *pGameData, char *pError, int ErrorSize)
 {
 	const auto *pData = dynamic_cast<const CSqlPlayerRequest *>(pGameData);

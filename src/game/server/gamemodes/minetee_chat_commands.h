@@ -26,6 +26,7 @@ CHAT_COMMAND("setblock", "i[slot 0-8] i[block id]", CFGFLAG_CHAT | CFGFLAG_SERVE
 CHAT_COMMAND("give", "?i[block id] ?i[amount 1-255]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMtGive, this, "Give yourself blocks from blocks.json in the MineTee inventory")
 
 CONSOLE_COMMAND("mt_give", "i[client id] i[block id] i[amount 1-255]", CFGFLAG_SERVER, ConMtGive, this, "Give blocks to a player's MineTee inventory")
+CONSOLE_COMMAND("mt_give_cell", "i[client id] i[cell id] i[amount 1-255]", CFGFLAG_SERVER, ConMtGiveCell, this, "Give a one-based weapon or shifted block cell (test helper)")
 CONSOLE_COMMAND("mt_savemap", "", CFGFLAG_SERVER, ConMtSaveMap, this, "Save the MineTee world (chests, signs, spawn) next to the current map")
 CONSOLE_COMMAND("mt_settime", "i[seconds since round start]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMtSetTime, this, "Shift the MineTee day/night clock (test helper)")
 CHAT_COMMAND("dumparea", "?i[radius]", CFGFLAG_CHAT | CFGFLAG_SERVER, ConMtDumpArea, this, "Print the tiles around you (test helper)")

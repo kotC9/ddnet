@@ -14,6 +14,7 @@
 
 #include <game/generated/client_data.h>
 
+#include <game/block_manager.h>
 #include <game/mapitems.h>
 #include <game/mapitems_ex.h>
 
@@ -540,8 +541,44 @@ void CRenderTools::RenderTileRectangle(int RectX, int RectY, int RectW, int Rect
 	Graphics()->MapScreen(ScreenX0, ScreenY0, ScreenX1, ScreenY1);
 }
 
+// Render one block from the 2D MineTee atlas. The caller selects the atlas
+// texture; texture-array tile layers use the buffered path instead.
+void CRenderTools::RenderTile(int Index, vec2 Pos, float Scale, float Alpha, float Rot)
+{
+	float ScreenX0, ScreenY0, ScreenX1, ScreenY1;
+	Graphics()->GetScreen(&ScreenX0, &ScreenY0, &ScreenX1, &ScreenY1);
+	const float TilePixelSize = 1024 / 32.0f;
+	const float FinalTileSize = Scale / (ScreenX1 - ScreenX0) * Graphics()->ScreenWidth();
+	const float FinalTilesetScale = FinalTileSize / TilePixelSize;
+
+	Graphics()->QuadsBegin();
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, Alpha);
+	const float TexSize = 1024.0f;
+	const float Frac = (1.25f / TexSize) * (1 / FinalTilesetScale);
+	const float Nudge = (0.5f / TexSize) * (1 / FinalTilesetScale);
+	const int tx = Index % 16;
+	const int ty = Index / 16;
+	const int Px0 = tx * (1024 / 16);
+	const int Py0 = ty * (1024 / 16);
+	const int Px1 = Px0 + (1024 / 16) - 1;
+	const int Py1 = Py0 + (1024 / 16) - 1;
+	float x0 = Nudge + Px0 / TexSize + Frac;
+	float y0 = Nudge + Py0 / TexSize + Frac;
+	float x1 = Nudge + Px1 / TexSize - Frac;
+	float y1 = Nudge + Py0 / TexSize + Frac;
+	float x2 = Nudge + Px1 / TexSize - Frac;
+	float y2 = Nudge + Py1 / TexSize - Frac;
+	float x3 = Nudge + Px0 / TexSize + Frac;
+	float y3 = Nudge + Py1 / TexSize + Frac;
+	Graphics()->QuadsSetSubsetFree(x0, y0, x1, y1, x2, y2, x3, y3);
+	Graphics()->QuadsSetRotation(Rot);
+	const IGraphics::CQuadItem QuadItem(Pos.x, Pos.y, Scale, Scale);
+	Graphics()->QuadsDrawTL(&QuadItem, 1);
+	Graphics()->QuadsEnd();
+}
+
 void CRenderTools::RenderTilemap(CTile *pTiles, int w, int h, float Scale, ColorRGBA Color, int RenderFlags,
-	ENVELOPE_EVAL pfnEval, void *pUser, int ColorEnv, int ColorEnvOffset)
+	ENVELOPE_EVAL pfnEval, void *pUser, int ColorEnv, int ColorEnvOffset, CBlockManager *pBlockManager)
 {
 	float ScreenX0, ScreenY0, ScreenX1, ScreenY1;
 	Graphics()->GetScreen(&ScreenX0, &ScreenY0, &ScreenX1, &ScreenY1);
@@ -609,6 +646,15 @@ void CRenderTools::RenderTilemap(CTile *pTiles, int w, int h, float Scale, Color
 			if(Index)
 			{
 				unsigned char Flags = pTiles[c].m_Flags;
+				if(pBlockManager)
+				{
+					const CBlockManager::CBlockInfo *pBlockInfo = pBlockManager->GetBlockInfo(Index);
+					if(pBlockInfo && pBlockInfo->m_Effects.m_Sway)
+					{
+						x += pTiles[c].m_Skip;
+						continue;
+					}
+				}
 
 				bool Render = false;
 				if(Flags & TILEFLAG_OPAQUE && Color.a * Channels.a > 254.0f / 255.0f)
