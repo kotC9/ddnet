@@ -74,6 +74,8 @@ using namespace std::chrono_literals;
 static const ColorRGBA gs_ClientNetworkPrintColor{0.7f, 1, 0.7f, 1.0f};
 static const ColorRGBA gs_ClientNetworkErrPrintColor{1.0f, 0.25f, 0.25f, 1.0f};
 
+static CServerCapabilities GetServerCapabilities(int Version, int Flags);
+
 CClient::CClient() :
 	m_DemoPlayer(&m_SnapshotDelta, true, [&]() { UpdateDemoIntraTimers(); })
 {
@@ -603,6 +605,8 @@ void CClient::Connect(const char *pAddress, const char *pPassword)
 	else
 		str_copy(m_aPassword, pPassword);
 
+	m_ServerCapabilities = GetServerCapabilities(0, 0);
+	m_ServerSentCapabilities = false;
 	m_CanReceiveServerCapabilities = true;
 	// Deregister Rcon commands from last connected server, might not have called
 	// DisconnectWithReason if the server was shut down
@@ -642,7 +646,9 @@ void CClient::DisconnectWithReason(const char *pReason)
 	m_aRconAuthed[0] = 0;
 	mem_zero(m_aRconUsername, sizeof(m_aRconUsername));
 	mem_zero(m_aRconPassword, sizeof(m_aRconPassword));
+	m_ServerCapabilities = GetServerCapabilities(0, 0);
 	m_ServerSentCapabilities = false;
+	m_CanReceiveServerCapabilities = false;
 	m_UseTempRconCommands = 0;
 	m_pConsole->DeregisterTempAll();
 	m_aNetClient[CONN_MAIN].Disconnect(pReason);
@@ -1433,6 +1439,15 @@ void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy)
 		SendMsg(Conn, &Packer, MSGFLAG_VITAL);
 	}
 
+	if((pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0 && !Dummy)
+	{
+		// Record both game and system messages. MineTee capabilities and ex
+		// messages are required to reproduce cells and lighting in demos.
+		for(auto &DemoRecorder : m_aDemoRecorder)
+			if(DemoRecorder.IsRecording())
+				DemoRecorder.RecordMessage(pPacket->m_pData, pPacket->m_DataSize);
+	}
+
 	if(Sys)
 	{
 		// system message
@@ -2040,14 +2055,6 @@ void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy)
 	{
 		if((pPacket->m_Flags & NET_CHUNKFLAG_VITAL) != 0)
 		{
-			// game message
-			if(!Dummy)
-			{
-				for(auto &DemoRecorder : m_aDemoRecorder)
-					if(DemoRecorder.IsRecording())
-						DemoRecorder.RecordMessage(pPacket->m_pData, pPacket->m_DataSize);
-			}
-
 			GameClient()->OnMessage(Msg, &Unpacker, Conn, Dummy);
 		}
 	}
@@ -2429,8 +2436,23 @@ void CClient::OnDemoPlayerMessage(void *pData, int Size)
 		return;
 	}
 
-	if(!Sys)
-		GameClient()->OnMessage(Msg, &Unpacker, CONN_MAIN, false);
+	if(Sys)
+	{
+		// Demo recorders preserve system EX messages too. Replay the server
+		// capabilities without answering them: playback must not send packets.
+		if(Msg == NETMSG_CAPABILITIES)
+		{
+			const int Version = Unpacker.GetInt();
+			const int Flags = Unpacker.GetInt();
+			if(Unpacker.Error() || Version <= 0)
+				return;
+			m_ServerCapabilities = GetServerCapabilities(Version, Flags);
+			m_ServerSentCapabilities = true;
+			m_CanReceiveServerCapabilities = false;
+		}
+		return;
+	}
+	GameClient()->OnMessage(Msg, &Unpacker, CONN_MAIN, false);
 }
 
 void CClient::UpdateDemoIntraTimers()
@@ -3618,6 +3640,9 @@ const char *CClient::DemoPlayer_Play(const char *pFilename, int StorageType)
 		return "No demo with this filename exists";
 
 	Disconnect();
+	m_ServerCapabilities = GetServerCapabilities(0, 0);
+	m_ServerSentCapabilities = false;
+	m_CanReceiveServerCapabilities = false;
 	m_aNetClient[CONN_MAIN].ResetErrorString();
 
 	// try to start playback
@@ -3743,6 +3768,18 @@ void CClient::DemoRecorder_Start(const char *pFilename, bool WithTimestamp, int 
 			str_format(aFilename, sizeof(aFilename), "demos/%s.demo", pFilename);
 
 		m_aDemoRecorder[Recorder].Start(Storage(), m_pConsole, aFilename, GameClient()->NetVersion(), m_aCurrentMap, m_pMap->Sha256(), m_pMap->Crc(), "client", m_pMap->MapSize(), 0, m_pMap->File());
+		if(m_aDemoRecorder[Recorder].IsRecording() && m_ServerSentCapabilities)
+		{
+			// Capabilities are sent before the map and before auto-demo recording
+			// starts. Store the current advertisement so playback can enable the
+			// same MineTee extensions without a network response.
+			CMsgPacker Msg(NETMSG_CAPABILITIES, true);
+			Msg.AddInt(SERVERCAP_CURVERSION);
+			Msg.AddInt(m_ServerCapabilities.m_Flags);
+			CPacker Pack;
+			RepackMsg(&Msg, Pack);
+			m_aDemoRecorder[Recorder].RecordMessage(Pack.Data(), Pack.Size());
+		}
 	}
 }
 
