@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 
+#include <engine/graphics.h>
 #include <engine/kernel.h>
 #include <engine/shared/datafile.h>
 #include <engine/shared/map.h>
@@ -14,6 +15,7 @@
 #include <game/layers.h>
 #include <game/mapitems.h>
 #include <game/minetee_light.h>
+#include <game/minetee_render.h>
 #include <game/server/mapgen.h>
 
 // MineTee: verify the map file written by CDataFileWriter::CreateEmptyMineTeeMap
@@ -90,6 +92,56 @@ TEST(MapGen, EmptyMineTeeMap)
 
 	if(!HasFailure())
 		pStorage->RemoveFile(Info.m_aFilename, IStorage::TYPE_SAVE);
+}
+
+TEST(MapGen, EmptyMineTeeMapEmbedsTileset)
+{
+	auto pStorage = std::unique_ptr<IStorage>(CreateLocalStorage());
+	CTestInfo Info;
+	const unsigned char aPixels[16] = {
+		255, 0, 0, 255, 0, 255, 0, 255,
+		0, 0, 255, 255, 255, 255, 255, 255,
+	};
+	CImageInfo Tileset;
+	Tileset.m_Width = 2;
+	Tileset.m_Height = 2;
+	Tileset.m_Format = CImageInfo::FORMAT_RGBA;
+	Tileset.m_pData = (void *)aPixels;
+	{
+		CDataFileWriter Writer;
+		ASSERT_TRUE(Writer.CreateEmptyMineTeeMap(pStorage.get(), Info.m_aFilename, 4, 2, &Tileset));
+	}
+
+	CDataFileReader Reader;
+	ASSERT_TRUE(Reader.Open(pStorage.get(), Info.m_aFilename, IStorage::TYPE_ALL));
+	const CMapItemImage_v2 *pImage = static_cast<const CMapItemImage_v2 *>(Reader.FindItem(MAPITEMTYPE_IMAGE, 0));
+	ASSERT_NE(pImage, nullptr);
+	EXPECT_EQ(pImage->m_Version, CMapItemImage_v2::CURRENT_VERSION);
+	EXPECT_EQ(pImage->m_External, 0);
+	EXPECT_EQ(pImage->m_Width, 2);
+	EXPECT_EQ(pImage->m_Height, 2);
+	EXPECT_EQ(pImage->m_Format, CImageInfo::FORMAT_RGBA);
+	ASSERT_EQ(Reader.GetDataSize(pImage->m_ImageData), (int)sizeof(aPixels));
+	const void *pPixels = Reader.GetData(pImage->m_ImageData);
+	ASSERT_NE(pPixels, nullptr);
+	EXPECT_EQ(mem_comp(pPixels, aPixels, sizeof(aPixels)), 0);
+	Reader.Close();
+
+	if(!HasFailure())
+		pStorage->RemoveFile(Info.m_aFilename, IStorage::TYPE_SAVE);
+}
+
+TEST(MapGen, EmptyMineTeeMapRejectsInvalidTileset)
+{
+	auto pStorage = std::unique_ptr<IStorage>(CreateLocalStorage());
+	CTestInfo Info;
+	CImageInfo Tileset;
+	Tileset.m_Width = 1;
+	Tileset.m_Height = 1;
+	Tileset.m_Format = CImageInfo::FORMAT_RGBA;
+	CDataFileWriter Writer;
+	EXPECT_FALSE(Writer.CreateEmptyMineTeeMap(pStorage.get(), Info.m_aFilename, 4, 2, &Tileset));
+	EXPECT_FALSE(pStorage->FileExists(Info.m_aFilename, IStorage::TYPE_SAVE));
 }
 
 TEST(MapGen, MineTeeLayerClassification)
@@ -198,6 +250,107 @@ TEST(MapGen, TileModificationChangeDetection)
 		pStorage->RemoveFile(Info.m_aFilename, IStorage::TYPE_SAVE);
 }
 
+TEST(MapGen, SkipRunsFollowMirroredAndDirectGameEdits)
+{
+	auto pStorage = std::unique_ptr<IStorage>(CreateLocalStorage());
+	CTestInfo Info;
+	{
+		CDataFileWriter Writer;
+		ASSERT_TRUE(Writer.CreateEmptyMineTeeMap(pStorage.get(), Info.m_aFilename, 16, 8));
+	}
+	CMap Map;
+	ASSERT_TRUE(Map.GetReader()->Open(pStorage.get(), Info.m_aFilename, IStorage::TYPE_ALL));
+	std::unique_ptr<IKernel> pKernel(IKernel::Create());
+	ASSERT_TRUE(pKernel->RegisterInterface<IMap>(&Map, false));
+	CLayers Layers;
+	Layers.Init(pKernel.get());
+	void *pBlockData = nullptr;
+	unsigned BlockDataSize = 0;
+	ASSERT_TRUE(pStorage->ReadFile("data/blocks.json", IStorage::TYPE_ALL, &pBlockData, &BlockDataSize));
+	CBlockManager BlockManager;
+	const bool BlocksLoaded = BlockManager.Init((const char *)pBlockData, BlockDataSize);
+	free(pBlockData);
+	ASSERT_TRUE(BlocksLoaded);
+
+	{
+		CCollision Collision;
+		Collision.Init(&Layers, &BlockManager);
+		CTile *pGameTiles = static_cast<CTile *>(Map.GetData(Layers.GameLayer()->m_Data));
+		ASSERT_NE(pGameTiles, nullptr);
+		const ivec2 MirrorPos(2, 2);
+		const ivec2 DirectPos(3, 2);
+		bool Changed = false;
+
+		ASSERT_TRUE(Collision.ModifTile(MirrorPos, Layers.MineTeeGroupIndex(), Layers.MineTeeLayerIndex(),
+			CBlockManager::STONE, 0, 20, true, true, &Changed));
+		EXPECT_TRUE(Changed);
+		EXPECT_EQ(pGameTiles[2 + 2 * 16].m_Index, TILE_SOLID);
+		EXPECT_EQ(pGameTiles[1 + 2 * 16].m_Skip, 0);
+		EXPECT_EQ(pGameTiles[2 + 2 * 16].m_Skip, 13);
+
+		// A skip-only repair must be reported even when the edited tile itself is identical.
+		pGameTiles[1 + 2 * 16].m_Skip = 99;
+		EXPECT_TRUE(Collision.ModifTile(MirrorPos, Layers.MineTeeGroupIndex(), Layers.MineTeeLayerIndex(),
+			CBlockManager::STONE, 0, 20, true, true, &Changed));
+		EXPECT_TRUE(Changed);
+		EXPECT_EQ(pGameTiles[1 + 2 * 16].m_Skip, 0);
+		EXPECT_TRUE(Collision.ModifTile(MirrorPos, Layers.MineTeeGroupIndex(), Layers.MineTeeLayerIndex(),
+			CBlockManager::STONE, 0, 20, true, true, &Changed));
+		EXPECT_FALSE(Changed);
+
+		ASSERT_TRUE(Collision.ModifTile(DirectPos, Layers.MineTeeGroupIndex(), Layers.GameLayerIndex(),
+			TILE_SOLID, 0, 1, true, true, &Changed));
+		EXPECT_TRUE(Changed);
+		EXPECT_EQ(pGameTiles[1 + 2 * 16].m_Skip, 0);
+		EXPECT_EQ(pGameTiles[3 + 2 * 16].m_Skip, 12);
+
+		pGameTiles[1 + 2 * 16].m_Skip = 99;
+		EXPECT_TRUE(Collision.ModifTile(DirectPos, Layers.MineTeeGroupIndex(), Layers.GameLayerIndex(),
+			TILE_SOLID, 0, 1, true, true, &Changed));
+		EXPECT_TRUE(Changed);
+		EXPECT_EQ(pGameTiles[1 + 2 * 16].m_Skip, 0);
+		EXPECT_TRUE(Collision.ModifTile(DirectPos, Layers.MineTeeGroupIndex(), Layers.GameLayerIndex(),
+			TILE_SOLID, 0, 1, true, true, &Changed));
+		EXPECT_FALSE(Changed);
+
+		EXPECT_TRUE(Collision.ModifTile(DirectPos, Layers.MineTeeGroupIndex(), Layers.GameLayerIndex(),
+			0, 0, 1, true, true, &Changed));
+		EXPECT_TRUE(Changed);
+		EXPECT_EQ(pGameTiles[2 + 2 * 16].m_Skip, 13);
+	}
+
+	Map.Unload();
+	if(!HasFailure())
+		pStorage->RemoveFile(Info.m_aFilename, IStorage::TYPE_SAVE);
+}
+
+TEST(MapGen, MineTeeDynamicTileClassification)
+{
+	CBlockManager BlockManager;
+	CTile aTiles[9] = {};
+	aTiles[4].m_Index = CBlockManager::STONE;
+	aTiles[3].m_Index = CBlockManager::DIRT; // occupied left neighbour
+	aTiles[1].m_Index = CBlockManager::STONE; // occupied upper neighbour
+	CBlockManager::CBlockInfo *pStone = BlockManager.GetBlockInfo(CBlockManager::STONE);
+	pStone->m_Aspect[1] = 1.25f;
+	pStone->m_HalfTile = true;
+	EXPECT_FLOAT_EQ(MtTileAspectRotation(aTiles, 3, 3, 1, 1, &BlockManager), 1.25f);
+	EXPECT_TRUE(MtTileShouldFlipHalf(aTiles, 3, 3, 1, 1, &BlockManager));
+	EXPECT_TRUE(MtTileNeedsDynamicRender(aTiles, 3, 3, 1, 1, &BlockManager));
+
+	aTiles[3].m_Index = 0;
+	aTiles[1].m_Index = 0;
+	EXPECT_FLOAT_EQ(MtTileAspectRotation(aTiles, 3, 3, 1, 1, &BlockManager), 0.0f);
+	EXPECT_FALSE(MtTileShouldFlipHalf(aTiles, 3, 3, 1, 1, &BlockManager));
+	EXPECT_TRUE(MtTileNeedsDynamicRender(aTiles, 3, 3, 1, 1, &BlockManager)); // half tile
+
+	aTiles[4].m_Index = CBlockManager::WATER_A;
+	EXPECT_TRUE(MtTileNeedsDynamicRender(aTiles, 3, 3, 1, 1, &BlockManager));
+	aTiles[4].m_Index = CBlockManager::LEAFS;
+	BlockManager.GetBlockInfo(CBlockManager::LEAFS)->m_Effects.m_Sway = true;
+	EXPECT_TRUE(MtTileNeedsDynamicRender(aTiles, 3, 3, 1, 1, &BlockManager));
+}
+
 TEST(MapGen, FilledMapPersistsAcrossReload)
 {
 	auto pStorage = std::unique_ptr<IStorage>(CreateLocalStorage());
@@ -257,12 +410,43 @@ TEST(MapGen, FilledMapPersistsAcrossReload)
 	ReloadedLayers.Init(pKernel.get());
 	const CMapItemLayerTilemap *pMineTeeLayer = ReloadedLayers.MineTeeLayer();
 	ASSERT_NE(pMineTeeLayer, nullptr);
-	const CTile *pTiles = static_cast<const CTile *>(Map.GetData(pMineTeeLayer->m_Data));
+	CTile *pTiles = static_cast<CTile *>(Map.GetData(pMineTeeLayer->m_Data));
 	ASSERT_NE(pTiles, nullptr);
 	bool HasBlocks = false;
 	for(int i = 0; i < pMineTeeLayer->m_Width * pMineTeeLayer->m_Height; i++)
 		HasBlocks = HasBlocks || pTiles[i].m_Index != 0;
 	EXPECT_TRUE(HasBlocks);
+
+	CCollision ReloadedCollision;
+	ReloadedCollision.Init(&ReloadedLayers, &BlockManager);
+	CMapGen ReloadedGenerator;
+	ReloadedGenerator.Init(&ReloadedLayers, &ReloadedCollision, &BlockManager);
+	EXPECT_TRUE(ReloadedGenerator.IsGenerationComplete());
+
+	// An intentionally emptied world keeps the marker and must not be filled again.
+	for(int i = 0; i < pMineTeeLayer->m_Width * pMineTeeLayer->m_Height; ++i)
+		pTiles[i].m_Index = 0;
+	void *pEmptyMapData = nullptr;
+	int EmptyMapDataSize = 0;
+	ASSERT_TRUE(ReloadedGenerator.WriteFilledMap(pStorage.get(), aTempPath, &pEmptyMapData, &EmptyMapDataSize));
+	free(pEmptyMapData);
+	ASSERT_TRUE(pStorage->RenameFile(aTempPath, Info.m_aFilename, IStorage::TYPE_SAVE));
+
+	Map.Unload();
+	ASSERT_TRUE(Map.GetReader()->Open(pStorage.get(), Info.m_aFilename, IStorage::TYPE_ALL));
+	CLayers EmptyLayers;
+	EmptyLayers.Init(pKernel.get());
+	CCollision EmptyCollision;
+	EmptyCollision.Init(&EmptyLayers, &BlockManager);
+	CMapGen EmptyGenerator;
+	EmptyGenerator.Init(&EmptyLayers, &EmptyCollision, &BlockManager);
+	EXPECT_TRUE(EmptyGenerator.IsGenerationComplete());
+	const CMapItemLayerTilemap *pEmptyLayer = EmptyLayers.MineTeeLayer();
+	ASSERT_NE(pEmptyLayer, nullptr);
+	const CTile *pEmptyTiles = static_cast<const CTile *>(Map.GetData(pEmptyLayer->m_Data));
+	ASSERT_NE(pEmptyTiles, nullptr);
+	for(int i = 0; i < pEmptyLayer->m_Width * pEmptyLayer->m_Height; ++i)
+		EXPECT_EQ(pEmptyTiles[i].m_Index, 0);
 
 	Map.Unload();
 	if(!HasFailure())

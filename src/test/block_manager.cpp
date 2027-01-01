@@ -3,6 +3,7 @@
 #include <engine/storage.h>
 
 #include <game/block_manager.h>
+#include <game/minetee_render.h>
 
 #include <base/system.h>
 
@@ -52,6 +53,38 @@ TEST(BlockManagerTest, ParseBlocks)
 	EXPECT_EQ(Type, CBlockManager::FLUID_LAVA);
 	EXPECT_FALSE(Manager.IsFluid(CBlockManager::STONE, &Type));
 	EXPECT_EQ(Type, 0);
+}
+
+TEST(BlockManagerTest, MineTeeAspectRightOnly)
+{
+	CBlockManager Manager;
+	CBlockManager::CBlockInfo *pInfo = Manager.GetBlockInfo(CBlockManager::STONE);
+	ASSERT_NE(pInfo, nullptr);
+	pInfo->m_Aspect[0] = 0.1f;
+	pInfo->m_Aspect[1] = 0.2f;
+	pInfo->m_Aspect[2] = 0.3f;
+	pInfo->m_Aspect[3] = 0.4f;
+
+	CTile aTiles[9] = {};
+	aTiles[4].m_Index = CBlockManager::STONE;
+	aTiles[5].m_Index = CBlockManager::STONE;
+	EXPECT_FLOAT_EQ(MtTileAspectRotation(aTiles, 3, 3, 1, 1, &Manager), 0.4f);
+}
+
+TEST(BlockManagerTest, MineTeeAspectBottomOnly)
+{
+	CBlockManager Manager;
+	CBlockManager::CBlockInfo *pInfo = Manager.GetBlockInfo(CBlockManager::STONE);
+	ASSERT_NE(pInfo, nullptr);
+	pInfo->m_Aspect[0] = 0.1f;
+	pInfo->m_Aspect[1] = 0.2f;
+	pInfo->m_Aspect[2] = 0.3f;
+	pInfo->m_Aspect[3] = 0.4f;
+
+	CTile aTiles[9] = {};
+	aTiles[4].m_Index = CBlockManager::STONE;
+	aTiles[7].m_Index = CBlockManager::STONE;
+	EXPECT_FLOAT_EQ(MtTileAspectRotation(aTiles, 3, 3, 1, 1, &Manager), 0.3f);
 }
 
 TEST(BlockManagerTest, CookOutputValidation)
@@ -161,11 +194,23 @@ TEST(BlockManagerTest, RejectInvalidInput)
 	char aNotArray[] = "{\"name\": \"STONE\"}";
 	char aEmptyName[] = "[{\"health\": 2}]";
 	char aNotObject[] = "[\"STONE\"]";
+	char aNegativeHealth[] = "[{\"name\":\"AIR\"},{\"name\":\"BEDROCK\",\"health\":-1}]";
+	char aWrappingHealth[] = "[{\"name\":\"AIR\"},{\"name\":\"STONE\",\"health\":256}]";
+	char aNegativeLight[] = "[{\"name\":\"AIR\"},{\"name\":\"TORCH\",\"lightSize\":-1}]";
 
 	CBlockManager Manager;
 	EXPECT_FALSE(Manager.Init(aNotArray, str_length(aNotArray)));
 	EXPECT_FALSE(Manager.Init(aEmptyName, str_length(aEmptyName)));
 	EXPECT_FALSE(Manager.Init(aNotObject, str_length(aNotObject)));
+	EXPECT_FALSE(Manager.Init(aNegativeHealth, str_length(aNegativeHealth)));
+	EXPECT_FALSE(Manager.Init(aWrappingHealth, str_length(aWrappingHealth)));
+	EXPECT_FALSE(Manager.Init(aNegativeLight, str_length(aNegativeLight)));
+
+	char aBoundaries[] = "[{\"name\":\"AIR\"},{\"name\":\"BEDROCK\",\"health\":0},{\"name\":\"STONE\",\"health\":255,\"lightSize\":5}]";
+	ASSERT_TRUE(Manager.Init(aBoundaries, str_length(aBoundaries)));
+	EXPECT_EQ(Manager.GetBlockInfo(1)->m_Health, 0);
+	EXPECT_EQ(Manager.GetBlockInfo(2)->m_Health, 255);
+	EXPECT_EQ(Manager.GetBlockInfo(2)->m_LightSize, 5);
 }
 
 TEST(BlockManagerTest, ParseShippedBlocksFile)

@@ -69,6 +69,7 @@ public:
 	static bool RecipeMatchesInventory(const CBlockManager::CBlockInfo *pRecipe, const CPlayer *pPlayer,
 		int aCellIdx[NUM_MT_CELLS_CRAFT - 1], int aCellAmt[NUM_MT_CELLS_CRAFT - 1]);
 	bool CraftRecipeFromInventory(int ClientID, int BlockId);
+	bool CraftWeaponRecipeFromInventory(int ClientID, int CellId);
 	bool OnPlayerChat(int ClientID, int Team, const char *pText) override;
 	bool OnEntity(int Index, int x, int y, int Layer, int Flags, bool Initial, int Number) override;
 	bool SaveData() override;

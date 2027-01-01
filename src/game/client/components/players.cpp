@@ -11,6 +11,7 @@
 #include <game/block_manager.h>
 #include <game/layers.h>
 #include <game/mapitems.h>
+#include <game/server/cell_data.h>
 
 #include <game/client/animstate.h>
 #include <game/client/gameclient.h>
@@ -453,7 +454,9 @@ void CPlayers::RenderPlayer(
 			State.Add(&g_pData->m_aAnimations[ANIM_WALK], WalkTime, 1.0f);
 	}
 
-	if(Player.m_Weapon == WEAPON_HAMMER)
+	const bool Hammer = Player.m_Weapon == WEAPON_HAMMER ||
+		Player.m_Weapon == MT_ORIGINAL_WEAPON_HAMMER_STONE || Player.m_Weapon == MT_ORIGINAL_WEAPON_HAMMER_IRON;
+	if(Hammer)
 		State.Add(&g_pData->m_aAnimations[ANIM_HAMMER_SWING], clamp(LastAttackTime * 5.0f, 0.0f, 1.0f), 1.0f);
 	if(Player.m_Weapon == WEAPON_NINJA)
 		State.Add(&g_pData->m_aAnimations[ANIM_NINJA_SWING], clamp(LastAttackTime * 2.0f, 0.0f, 1.0f), 1.0f);
@@ -488,10 +491,13 @@ void CPlayers::RenderPlayer(
 				RenderWeapon = CellItem;
 		}
 	}
-	if(RenderWeapon > NUM_WEAPONS)
+	const bool LocalDemoWire = Local && Client()->State() == IClient::STATE_DEMOPLAYBACK;
+	const bool LocalBlockCell = Local && !LocalDemoWire && IsBlockCell(RenderWeapon);
+	const bool RemoteWireBlock = (!Local || LocalDemoWire) && RenderWeapon > MT_ORIGINAL_NUM_WEAPONS;
+	if(LocalBlockCell || RemoteWireBlock)
 	{
 		const CMapItemLayerTilemap *pTmap = Layers()->MineTeeLayer();
-		const int BlockId = RenderWeapon - NUM_WEAPONS;
+		const int BlockId = LocalBlockCell ? RenderWeapon - NUM_WEAPONS : RenderWeapon - MT_ORIGINAL_NUM_WEAPONS;
 		if(pTmap && pTmap->m_Image >= 0 && BlockId >= 0 && BlockId < CBlockManager::MAX_BLOCKS)
 		{
 			Graphics()->TextureSet(m_pClient->m_MapImages.Get(pTmap->m_Image));
@@ -512,7 +518,8 @@ void CPlayers::RenderPlayer(
 				Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.5f);
 
 			// normal weapons
-			int CurrentWeapon = clamp(Player.m_Weapon, 0, NUM_WEAPONS - 1);
+			const int RenderWeaponId = MtPredictionWeaponFromWire(Player.m_Weapon);
+			int CurrentWeapon = RenderWeaponId;
 			Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeapons[CurrentWeapon]);
 			int QuadOffset = CurrentWeapon * 2 + (Direction.x < 0 ? 1 : 0);
 
@@ -523,7 +530,7 @@ void CPlayers::RenderPlayer(
 			vec2 WeaponPosition;
 			bool IsSit = Inactive && !InAir && Stationary;
 
-			if(Player.m_Weapon == WEAPON_HAMMER)
+			if(Hammer)
 			{
 				// static position for hammer
 				WeaponPosition = Position + vec2(State.GetAttach()->m_X, State.GetAttach()->m_Y);
@@ -534,7 +541,7 @@ void CPlayers::RenderPlayer(
 					WeaponPosition.y += 3.0f;
 
 				// if active and attack is under way, bash stuffs
-				if(!Inactive || LastAttackTime < m_pClient->m_aTuning[g_Config.m_ClDummy].GetWeaponFireDelay(Player.m_Weapon))
+				if(!Inactive || LastAttackTime < m_pClient->m_aTuning[g_Config.m_ClDummy].GetWeaponFireDelay(CurrentWeapon))
 				{
 					if(Direction.x < 0)
 						Graphics()->QuadsSetRotation(-pi / 2 - State.GetAttach()->m_Angle * pi * 2);

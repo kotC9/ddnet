@@ -272,8 +272,20 @@ bool CScoreWorker::RegisterGeneratedMap(IDbConnection *pSqlServer, const ISqlDat
 
 	if(w == Write::NORMAL_SUCCEEDED)
 	{
-		char aBuf[256];
-		str_format(aBuf, sizeof(aBuf), "DELETE FROM %s_maps_backup WHERE Map = ?", pSqlServer->GetPrefix());
+		// INSERT IGNORE can report success without inserting when the main row
+		// already exists. Delete the backup only if that exact row is present;
+		// conflicting map-manager metadata must remain available for a merge.
+		char aBuf[1024];
+		str_format(aBuf, sizeof(aBuf),
+			"DELETE FROM %s_maps_backup WHERE Map = ? AND EXISTS ("
+			"SELECT 1 FROM %s_maps AS main_map WHERE main_map.Map = %s_maps_backup.Map "
+			"AND main_map.Server = %s_maps_backup.Server "
+			"AND main_map.Mapper = %s_maps_backup.Mapper "
+			"AND main_map.Points = %s_maps_backup.Points "
+			"AND main_map.Stars = %s_maps_backup.Stars)",
+			pSqlServer->GetPrefix(), pSqlServer->GetPrefix(), pSqlServer->GetPrefix(),
+			pSqlServer->GetPrefix(), pSqlServer->GetPrefix(), pSqlServer->GetPrefix(),
+			pSqlServer->GetPrefix());
 		if(pSqlServer->PrepareStatement(aBuf, pError, ErrorSize))
 			return true;
 		pSqlServer->BindString(1, pData->m_aMap);
@@ -294,6 +306,12 @@ bool CScoreWorker::RegisterGeneratedMap(IDbConnection *pSqlServer, const ISqlDat
 		int NumMoved;
 		if(pSqlServer->ExecuteUpdate(&NumMoved, pError, ErrorSize))
 			return true;
+		if(NumMoved == 0)
+		{
+			// INSERT IGNORE also succeeds when the main row already exists. Keep
+			// the backup row so it is not silently discarded without a merge.
+			return true;
+		}
 
 		char aDeleteBuf[256];
 		str_format(aDeleteBuf, sizeof(aDeleteBuf), "DELETE FROM %s_maps_backup WHERE Map = ?", pSqlServer->GetPrefix());

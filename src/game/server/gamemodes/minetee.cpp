@@ -21,12 +21,12 @@
 namespace
 {
 // Block drops are picked up as NUM_WEAPONS + block id in an unsigned-char
-// cell. Reject ids that would wrap instead of destroying the source and losing
-// the corresponding inventory item.
+// cell. Reject ids that would wrap or alias an extended hammer instead of
+// destroying the source and losing the corresponding inventory item.
 bool IsValidBlockDrop(int BlockId, int Amount)
 {
-	return Amount > 0 && Amount <= 255 && BlockId > 0 && BlockId < CBlockManager::MAX_BLOCKS &&
-		       NUM_WEAPONS + BlockId <= 255;
+	return Amount > 0 && Amount <= 255 && IsValidBlockId(BlockId) &&
+		       BlockId < CBlockManager::MAX_BLOCKS;
 }
 
 bool HasValidCraftRecipe(const CBlockManager::CBlockInfo *pRecipe, int BlockId)
@@ -870,7 +870,8 @@ int CGameControllerMineTee::OnCharacterDeath(class CCharacter *pVictim, class CP
 		for(int Cell = 0; Cell < NUM_MT_CELLS_HOTBAR; ++Cell)
 		{
 			const CCellData &InventoryCell = pVictimPlayer->m_aInventory[Cell];
-			if(InventoryCell.m_ItemId == 0 || InventoryCell.m_ItemId < NUM_WEAPONS || InventoryCell.m_Amount == 0)
+			if(InventoryCell.m_ItemId == 0 || IsWeaponCell(InventoryCell.m_ItemId) ||
+				!IsBlockCell(InventoryCell.m_ItemId) || InventoryCell.m_Amount == 0)
 				continue;
 			if(!CreateDrop(CMineteeItem::MTITEM_DROPITEM, InventoryCell.m_ItemId,
 				   InventoryCell.m_Amount, pVictim->m_Pos - vec2(0.0f, 18.0f),
@@ -1462,7 +1463,8 @@ void CGameControllerMineTee::UpdateLayerLights(vec2 Pos)
 
 bool CGameControllerMineTee::SetHotbarItem(int ClientID, int Slot, int BlockId, unsigned char Amount)
 {
-	if(Slot < 0 || Slot >= NUM_ACTIVE_BLOCKS || ClientID < 0 || ClientID >= MAX_CLIENTS)
+	if(Slot < 0 || Slot >= NUM_ACTIVE_BLOCKS || ClientID < 0 || ClientID >= MAX_CLIENTS ||
+		!IsValidBlockDrop(BlockId, Amount))
 		return false;
 	CPlayer *pPlayer = GameServer()->m_apPlayers[ClientID];
 	if(!pPlayer)
@@ -1588,7 +1590,7 @@ CMineteeItem *CGameControllerMineTee::CreateItemDrop(int Type, int Subtype, int 
 		return nullptr;
 	if(Type == CMineteeItem::MTITEM_BLOCK)
 	{
-		if(Subtype <= 0 || Subtype >= CBlockManager::MAX_BLOCKS || NUM_WEAPONS + Subtype > 255)
+		if(!IsValidBlockId(Subtype) || Subtype >= CBlockManager::MAX_BLOCKS)
 			return nullptr;
 	}
 	else if(Type == CMineteeItem::MTITEM_DROPITEM)
@@ -2073,7 +2075,7 @@ void CGameControllerMineTee::OnClientPutBlock(int ClientID, ivec2 TilePos, int A
 	if(!pPlayer)
 		return;
 	const CCellData ActiveItem = pPlayer->m_aInventory[ActiveBlock - 1];
-	if(ActiveItem.m_ItemId == 0 || ActiveItem.m_ItemId <= NUM_WEAPONS || ActiveItem.m_Amount == 0)
+	if(ActiveItem.m_ItemId == 0 || !IsBlockCell(ActiveItem.m_ItemId) || ActiveItem.m_Amount == 0)
 		return; // an empty cell, a weapon, or a zero stack places nothing
 	const CBlockManager::CBlockInfo *pBlockInfo = GameServer()->BlockManager()->GetBlockInfo(ActiveItem.m_ItemId - NUM_WEAPONS);
 	if(!pBlockInfo || pBlockInfo->m_OnPut == -1)
@@ -2628,11 +2630,10 @@ void CGameControllerMineTee::SendCellsData(int ClientID, int CellsType)
 					aAmounts[i] = It->second.m_apItems[i].m_Amount;
 				}
 			}
-			// The legacy message is always sent first. Supporting clients then
-			// receive the complete logical chest, while older clients keep the
-			// original nine-cell view and never see an extended message.
-			if(Server()->ClientHasCapability(ClientID, CLIENTCAPFLAG_MINETEEEXTENDEDCELLS))
-				ExtendedChestCells = ChestCells;
+			// The legacy message is always sent first. SendMtChestCells records the
+			// complete logical chest for demos and gates only its live delivery, so
+			// older clients keep the original nine-cell view without losing data.
+			ExtendedChestCells = ChestCells;
 		}
 		else
 			CellsType = CELLS_MT_NONE;
@@ -2861,9 +2862,8 @@ void CGameControllerMineTee::CheckCraft(int ClientID)
 // MineTee's 3x3 grid could only ever hold nine stacks of at most 28 items each,
 // so filling two grid cells from one ddnet stack (up to 255) never happened
 // there; chat crafting tracks per-stack remaining amounts instead and lets one
-// stack feed several cells. Cells that accept the air placeholder (id 0) still
-// need an inventory cell to be empty, and one stack is never used twice for
-// more than its amount. Item ids carry the NUM_WEAPONS block offset.
+// stack feed several cells. Air recipe positions are skipped, and one stack is
+// never used twice for more than its amount. Item ids carry the NUM_WEAPONS block offset.
 bool CGameControllerMineTee::RecipeMatchesInventory(const CBlockManager::CBlockInfo *pRecipe,
 	const CPlayer *pPlayer, int aCellIdx[NUM_MT_CELLS_CRAFT - 1], int aCellAmt[NUM_MT_CELLS_CRAFT - 1])
 {
@@ -2879,56 +2879,82 @@ bool CGameControllerMineTee::RecipeMatchesInventory(const CBlockManager::CBlockI
 	}
 
 	int aRemain[NUM_MT_CELLS_INVENTORY];
-	bool aAirUsed[NUM_MT_CELLS_INVENTORY] = {false};
 	for(int Cell = 0; Cell < NUM_MT_CELLS_INVENTORY; Cell++)
 		aRemain[Cell] = pPlayer->m_aInventory[Cell].m_ItemId == 0 ? 0 : (int)pPlayer->m_aInventory[Cell].m_Amount;
 
-	for(int i = 0; i < NUM_MT_CELLS_CRAFT - 1; i++)
+	for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
 	{
-		if(pRecipe->m_vCraft[i].empty())
+		aCellIdx[Cell] = -1;
+		aCellAmt[Cell] = 0;
+	}
+
+	// Map-defined recipes can offer several block alternatives per position.
+	// Search both alternatives and stack assignments instead of committing to
+	// the first fit, which can strand a larger later requirement.
+	int aGridOrder[NUM_MT_CELLS_CRAFT - 1];
+	int NumConcrete = 0;
+	for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
+	{
+		if(pRecipe->m_vCraft[Cell].empty())
 			return false;
-
-		aCellIdx[i] = -1;
-		aCellAmt[i] = 0;
-
-		// concrete item ids first, in map order like CheckCraft's grid match;
-		// the air placeholder (id 0) only matches after no id fit was found
-		for(int Want = 1; Want <= 2; Want++)
+		for(const auto &Craft : pRecipe->m_vCraft[Cell])
 		{
-			for(const auto &Craft : pRecipe->m_vCraft[i])
+			if(Craft.first != 0)
 			{
-				if((Craft.first > 0) != (Want == 1))
+				aGridOrder[NumConcrete++] = Cell;
+				break;
+			}
+		}
+		// Air-only positions need no inventory cell, including a full inventory.
+	}
+	auto Match = [&](auto &&Self, int Position) -> bool {
+		if(Position == NumConcrete)
+			return true;
+		const int GridCell = aGridOrder[Position];
+		for(const auto &Craft : pRecipe->m_vCraft[GridCell])
+		{
+			if(Craft.first == 0)
+				continue;
+			const int ItemId = NUM_WEAPONS + Craft.first;
+			for(int Cell = 0; Cell < NUM_MT_CELLS_INVENTORY; ++Cell)
+			{
+				const CCellData &Inv = pPlayer->m_aInventory[Cell];
+				if(Inv.m_ItemId != ItemId || aRemain[Cell] < Craft.second)
 					continue;
-				for(int Cell = 0; Cell < NUM_MT_CELLS_INVENTORY; Cell++)
+				bool Equivalent = false;
+				for(int Previous = 0; Previous < Cell; ++Previous)
 				{
-					const CCellData &Inv = pPlayer->m_aInventory[Cell];
-					if(Want == 1 && Inv.m_ItemId == NUM_WEAPONS + Craft.first && aRemain[Cell] >= Craft.second)
+					if(pPlayer->m_aInventory[Previous].m_ItemId == ItemId &&
+						aRemain[Previous] == aRemain[Cell])
 					{
-						aRemain[Cell] -= Craft.second;
-						aCellIdx[i] = Cell;
-						aCellAmt[i] = Craft.second;
-						break;
-					}
-					if(Want == 2 && aRemain[Cell] == 0 && !aAirUsed[Cell])
-					{
-						// stand-in empty cell for the air placeholder, nothing to consume
-						aAirUsed[Cell] = true;
-						aCellIdx[i] = Cell;
-						aCellAmt[i] = 0;
+						Equivalent = true;
 						break;
 					}
 				}
-				if(aCellIdx[i] >= 0)
-					break;
-			}
-			if(aCellIdx[i] >= 0)
-				break;
-		}
+				if(Equivalent)
+					continue;
 
-		if(aCellIdx[i] < 0)
-			return false;
+				aRemain[Cell] -= Craft.second;
+				aCellIdx[GridCell] = Cell;
+				aCellAmt[GridCell] = Craft.second;
+				if(Self(Self, Position + 1))
+					return true;
+				aRemain[Cell] += Craft.second;
+				aCellIdx[GridCell] = -1;
+				aCellAmt[GridCell] = 0;
+			}
+		}
+		return false;
+	};
+	if(Match(Match, 0))
+		return true;
+
+	for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
+	{
+		aCellIdx[Cell] = -1;
+		aCellAmt[Cell] = 0;
 	}
-	return true;
+	return false;
 }
 
 bool CGameControllerMineTee::CraftRecipeFromInventory(int ClientID, int BlockId)
@@ -2978,6 +3004,48 @@ bool CGameControllerMineTee::CraftRecipeFromInventory(int ClientID, int BlockId)
 		CraftedOne = true;
 	}
 
+	if(CraftedOne)
+	{
+		SyncInventoryCells();
+		SendCellsData(ClientID, CELLS_MT_NONE);
+	}
+	return CraftedOne;
+}
+
+bool CGameControllerMineTee::CraftWeaponRecipeFromInventory(int ClientID, int CellId)
+{
+	if(ClientID < 0 || ClientID >= MAX_CLIENTS || !GameServer()->m_apPlayers[ClientID])
+		return false;
+	CPlayer *pPlayer = GameServer()->m_apPlayers[ClientID];
+	CCellData aRecipe[NUM_MT_CELLS_CRAFT - 1];
+	CCellData Result;
+	if(!GetWeaponRecipe(CellId, aRecipe, &Result))
+		return false;
+
+	int aCellIdx[NUM_MT_CELLS_CRAFT - 1];
+	int aCellAmt[NUM_MT_CELLS_CRAFT - 1];
+	bool CraftedOne = false;
+	for(int Pass = 0; Pass < NUM_MT_CELLS_INVENTORY; ++Pass)
+	{
+		if(!MatchInventoryRecipe(aRecipe, pPlayer->m_aInventory, NUM_MT_CELLS_INVENTORY, aCellIdx, aCellAmt))
+			break;
+
+		CCellData aSim[NUM_MT_CELLS_INVENTORY];
+		mem_copy(aSim, pPlayer->m_aInventory, sizeof(aSim));
+		for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
+		{
+			if(aCellAmt[Cell] == 0)
+				continue;
+			CCellData &Sim = aSim[aCellIdx[Cell]];
+			Sim.m_Amount = (unsigned char)(Sim.m_Amount - aCellAmt[Cell]);
+			if(Sim.m_Amount == 0)
+				Sim.m_ItemId = 0;
+		}
+		if(!AddCellsToInventory(aSim, NUM_MT_CELLS_INVENTORY, Result.m_ItemId, Result.m_Amount))
+			break;
+		mem_copy(pPlayer->m_aInventory, aSim, sizeof(aSim));
+		CraftedOne = true;
+	}
 	if(CraftedOne)
 	{
 		SyncInventoryCells();

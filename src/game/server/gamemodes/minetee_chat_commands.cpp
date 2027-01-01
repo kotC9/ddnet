@@ -8,8 +8,12 @@
 #include <game/server/entities/character.h>
 #include <game/server/entities/minetee_item.h>
 #include <game/server/entities/pet.h>
+#include <game/server/entities/projectile.h>
 #include <game/server/gamecontext.h>
 #include <game/server/player.h>
+
+#include <algorithm>
+#include <vector>
 
 // MineTee chat / console commands, registered from CGameContext::Init through
 // gamemodes/minetee_chat_commands.h. Kept out of game/ddracechat.h so DDNet's
@@ -137,6 +141,39 @@ void CGameContext::ConMtSaveMap(IConsole::IResult *pResult, void *pUserData)
 	{
 		pSelf->SendChatTarget(pResult->m_ClientID, "MineTee world save failed.");
 	}
+}
+
+void CGameContext::ConMtReloadBlocks(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	if(!dynamic_cast<CGameControllerMineTee *>(pSelf->GetController()))
+		return;
+	const bool Success = pSelf->ReloadBlocks();
+	dbg_msg("minetee_test", "reloadblocks: %s", Success ? "definitions reloaded" : "reload failed; previous definitions retained");
+	if(pResult->m_ClientID >= 0)
+		pSelf->SendChatTarget(pResult->m_ClientID, Success ? "Block definitions reloaded." : "Block reload failed; previous definitions retained.");
+}
+
+void CGameContext::ConMtGen(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	if(!dynamic_cast<CGameControllerMineTee *>(pSelf->GetController()) || !pSelf->Layers()->MineTeeLayer())
+		return;
+	const int Seed = pSelf->Config()->m_SvMapGenerationSeed;
+	pSelf->m_MapGen.FillMap(Seed);
+	if(!pSelf->SaveMap())
+	{
+		dbg_msg("minetee_test", "gen seed=%d: map save failed; reload not queued", Seed);
+		if(pResult->m_ClientID >= 0)
+			pSelf->SendChatTarget(pResult->m_ClientID, "MineTee generation failed to save the map.");
+		return;
+	}
+	// Reload through the normal map lifecycle so collision, download data and
+	// connected clients all observe the same newly generated world.
+	pSelf->Console()->ExecuteLine("reload");
+	dbg_msg("minetee_test", "gen seed=%d: map saved; reload queued", Seed);
+	if(pResult->m_ClientID >= 0)
+		pSelf->SendChatTarget(pResult->m_ClientID, "MineTee world generated and saved; map reload queued.");
 }
 
 // test helper: print the mt-break tiles around the caller so tooling can pick
@@ -472,6 +509,64 @@ void CGameContext::ConMtKill(IConsole::IResult *pResult, void *pUserData)
 	dbg_msg("minetee_test", "kill target=%d killer=%d weapon=%d: completed", Target, Killer, Weapon);
 }
 
+void CGameContext::ConMtTestShotgun(IConsole::IResult *pResult, void *pUserData)
+{
+	CGameContext *pSelf = (CGameContext *)pUserData;
+	if(pResult->NumArguments() != 2)
+		return;
+	const int ShooterId = pResult->GetInteger(0);
+	const int TargetId = pResult->GetInteger(1);
+	if(ShooterId == TargetId || ShooterId < 0 || TargetId < 0 ||
+		ShooterId >= MAX_CLIENTS || TargetId >= MAX_CLIENTS ||
+		!pSelf->m_apPlayers[ShooterId] || !pSelf->m_apPlayers[TargetId])
+	{
+		dbg_msg("minetee_test", "shotgun: invalid shooter/target");
+		return;
+	}
+	CCharacter *pShooter = pSelf->m_apPlayers[ShooterId]->GetCharacter();
+	CCharacter *pTarget = pSelf->m_apPlayers[TargetId]->GetCharacter();
+	if(!pShooter || !pTarget || !pShooter->IsAlive() || !pTarget->IsAlive())
+	{
+		dbg_msg("minetee_test", "shotgun: characters are not alive");
+		return;
+	}
+
+	// Put the target exactly at the common pellet spawn point. The test then
+	// ticks only projectiles created by this shot, independently of map terrain.
+	const vec2 Direction(1.0f, 0.0f);
+	const vec2 TargetPos = pShooter->m_Pos + Direction * pShooter->GetProximityRadius() * 0.75f;
+	pTarget->m_Pos = TargetPos;
+	CCharacterCore TargetCore = pTarget->GetCore();
+	TargetCore.m_Pos = TargetPos;
+	TargetCore.m_Vel = vec2(0.0f, 0.0f);
+	pTarget->SetCore(TargetCore);
+	pTarget->SetHealth(10);
+
+	pSelf->m_apPlayers[ShooterId]->m_aInventory[0] = {WEAPON_SHOTGUN + 1, 1};
+	pShooter->SetInventoryItem(0);
+	pShooter->ResetInput();
+	std::vector<int> vOldProjectileIds;
+	for(CEntity *pEntity = pSelf->m_World.FindFirst(CGameWorld::ENTTYPE_PROJECTILE); pEntity; pEntity = pEntity->TypeNext())
+		vOldProjectileIds.push_back(pEntity->GetID());
+	CNetObj_PlayerInput Input = {};
+	Input.m_TargetX = 64;
+	pShooter->OnDirectInput(&Input);
+	Input.m_Fire = 1;
+	pShooter->OnDirectInput(&Input);
+
+	int NumCreated = 0;
+	for(CEntity *pEntity = pSelf->m_World.FindFirst(CGameWorld::ENTTYPE_PROJECTILE); pEntity; pEntity = pEntity->TypeNext())
+	{
+		if(std::find(vOldProjectileIds.begin(), vOldProjectileIds.end(), pEntity->GetID()) != vOldProjectileIds.end())
+			continue;
+		++NumCreated;
+		static_cast<CProjectile *>(pEntity)->Tick();
+	}
+	const CCharacterCore TargetCoreAfter = pTarget->GetCore();
+	dbg_msg("minetee_test", "shotgun shooter=%d target=%d created=%d health=%d velocity=(%g,%g)",
+		ShooterId, TargetId, NumCreated, pTarget->Health(), TargetCoreAfter.m_Vel.x, TargetCoreAfter.m_Vel.y);
+}
+
 void CGameContext::ConMtDropFailAfter(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = (CGameContext *)pUserData;
@@ -568,6 +663,18 @@ void CGameContext::ConMtInventory(IConsole::IResult *pResult, void *pUserData)
 // B3 crafting UI for clients without a drag-and-drop window: /recipe lists the
 // blocks.json recipes (or one recipe in detail), /craft runs a recipe straight
 // out of the inventory. The drag-and-drop path stays the craft-table window.
+static const char *WeaponCellName(int CellId)
+{
+	static const char *s_apNames[] = {"Hammer", "Gun", "Shotgun", "Grenade", "Laser", "Ninja"};
+	if(CellId >= 1 && CellId <= NUM_WEAPONS)
+		return s_apNames[CellId - 1];
+	if(CellId == MT_EXTENDED_WEAPON_CELL_STONE)
+		return "Hammer Stone";
+	if(CellId == MT_EXTENDED_WEAPON_CELL_IRON)
+		return "Hammer Iron";
+	return "?";
+}
+
 void CGameContext::ConMtRecipe(IConsole::IResult *pResult, void *pUserData)
 {
 	CGameContext *pSelf = (CGameContext *)pUserData;
@@ -576,7 +683,30 @@ void CGameContext::ConMtRecipe(IConsole::IResult *pResult, void *pUserData)
 
 	if(pResult->NumArguments() == 1)
 	{
-		const int BlockId = pResult->GetInteger(0);
+		const char *pIdText = pResult->GetString(0);
+		const char *pCellText = str_startswith(pIdText, "cell:");
+		const bool WeaponArgument = pCellText != nullptr;
+		const int BlockId = WeaponArgument ? str_toint(pCellText) : pResult->GetInteger(0);
+		if(WeaponArgument)
+		{
+			CCellData aRecipe[NUM_MT_CELLS_CRAFT - 1];
+			CCellData Result;
+			if(!IsWeaponCell(BlockId) || !GetWeaponRecipe(BlockId, aRecipe, &Result))
+			{
+				pSelf->SendChatTarget(pResult->m_ClientID, "That weapon has no craft recipe.");
+				return;
+			}
+			str_format(aBuf, sizeof(aBuf), "recipe for cell %d=%s x%d, cells:", BlockId, WeaponCellName(BlockId), Result.m_Amount);
+			pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
+			for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
+			{
+				if(aRecipe[Cell].m_ItemId == 0)
+					continue;
+				str_format(aBuf, sizeof(aBuf), " cell %d: %d x%d", Cell, aRecipe[Cell].m_ItemId, aRecipe[Cell].m_Amount);
+				pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
+			}
+			return;
+		}
 		const CBlockManager::CBlockInfo *pInfo = pBlocks->GetBlockInfo(BlockId);
 		if(!pInfo || BlockId <= 0)
 		{
@@ -624,7 +754,17 @@ void CGameContext::ConMtRecipe(IConsole::IResult *pResult, void *pUserData)
 		str_format(aBuf, sizeof(aBuf), "#%d %s x%d", q, pInfo->m_aName, pInfo->m_CraftNum);
 		pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
 	}
-	str_format(aBuf, sizeof(aBuf), "%d craftable blocks, /recipe <id> for one, /craft <id> to make it.", Num);
+	for(int CellId : {1, 2, 3, 4, 5, MT_EXTENDED_WEAPON_CELL_STONE, MT_EXTENDED_WEAPON_CELL_IRON})
+	{
+		CCellData aRecipe[NUM_MT_CELLS_CRAFT - 1];
+		CCellData Result;
+		if(!GetWeaponRecipe(CellId, aRecipe, &Result))
+			continue;
+		++Num;
+		str_format(aBuf, sizeof(aBuf), "#cell:%d %s x%d", CellId, WeaponCellName(CellId), Result.m_Amount);
+		pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
+	}
+	str_format(aBuf, sizeof(aBuf), "%d craftable recipes, /recipe <id> for one, /craft <id> to make it.", Num);
 	pSelf->SendChatTarget(pResult->m_ClientID, aBuf);
 }
 
@@ -638,12 +778,24 @@ void CGameContext::ConMtCraft(IConsole::IResult *pResult, void *pUserData)
 	if(!pController)
 		return;
 
-	const int BlockId = pResult->GetInteger(0);
+	const char *pIdText = pResult->GetString(0);
+	const char *pCellText = str_startswith(pIdText, "cell:");
+	const bool WeaponArgument = pCellText != nullptr;
+	const int BlockId = WeaponArgument ? str_toint(pCellText) : pResult->GetInteger(0);
 	char aBuf[128];
-	if(pController->CraftRecipeFromInventory(pResult->m_ClientID, BlockId))
+	const bool ExtendedWeapon = WeaponArgument;
+	const bool Crafted = ExtendedWeapon && IsWeaponCell(BlockId) ?
+							 pController->CraftWeaponRecipeFromInventory(pResult->m_ClientID, BlockId) :
+							 (!ExtendedWeapon && pController->CraftRecipeFromInventory(pResult->m_ClientID, BlockId));
+	if(Crafted)
 	{
-		const CBlockManager::CBlockInfo *pInfo = pSelf->BlockManager()->GetBlockInfo(BlockId);
-		str_format(aBuf, sizeof(aBuf), "Crafted %d=%s.", BlockId, pInfo && pInfo->m_aName[0] ? pInfo->m_aName : "?");
+		if(ExtendedWeapon)
+			str_format(aBuf, sizeof(aBuf), "Crafted %d=%s.", BlockId, WeaponCellName(BlockId));
+		else
+		{
+			const CBlockManager::CBlockInfo *pInfo = pSelf->BlockManager()->GetBlockInfo(BlockId);
+			str_format(aBuf, sizeof(aBuf), "Crafted %d=%s.", BlockId, pInfo && pInfo->m_aName[0] ? pInfo->m_aName : "?");
+		}
 	}
 	else
 		str_format(aBuf, sizeof(aBuf), "Cannot craft %d: no recipe or no materials.", BlockId);
@@ -690,7 +842,7 @@ void CGameContext::ConMtGive(IConsole::IResult *pResult, void *pUserData)
 
 	const int BlockId = pResult->GetInteger(BlockArg);
 	const CBlockManager::CBlockInfo *pBlockInfo = pSelf->BlockManager()->GetBlockInfo(BlockId);
-	if(!pBlockInfo)
+	if(!pBlockInfo || !IsValidBlockId(BlockId))
 	{
 		pSelf->SendChatTarget(Target, "Unknown block id (see blocks.json).");
 		return;
@@ -735,7 +887,8 @@ void CGameContext::ConMtGiveCell(IConsole::IResult *pResult, void *pUserData)
 		return;
 	}
 	if(CellId <= 0 || CellId > 255 ||
-		(CellId > NUM_WEAPONS && (CellId - NUM_WEAPONS <= 0 || !pSelf->BlockManager()->GetBlockInfo(CellId - NUM_WEAPONS))))
+		(!IsWeaponCell(CellId) &&
+			(!IsBlockCell(CellId) || !pSelf->BlockManager()->GetBlockInfo(CellId - NUM_WEAPONS))))
 	{
 		pSelf->SendChatTarget(Target, "Unknown weapon or block cell id.");
 		return;

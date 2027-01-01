@@ -105,6 +105,10 @@ static bool g_DebugSnaps = false;
 static bool g_CapabilitiesHandled = false;
 static bool g_ServerExtendedCells = false;
 static bool g_ClientExtendedCells = true;
+static bool g_ServerLargeInput = false;
+static bool g_ClientLargeInput = true;
+static bool g_ServerPickupArt = false;
+static bool g_ClientPickupArt = true;
 static bool g_SendCapabilities = true;
 
 struct CScriptLine
@@ -222,7 +226,13 @@ static void SendClientCapabilities()
 		dbg_msg("mtcli", "-> capabilities response disabled");
 		return;
 	}
-	const int Flags = g_ClientExtendedCells && g_ServerExtendedCells ? CLIENTCAPFLAG_MINETEEEXTENDEDCELLS : 0;
+	int Flags = 0;
+	if(g_ClientExtendedCells && g_ServerExtendedCells)
+		Flags |= CLIENTCAPFLAG_MINETEEEXTENDEDCELLS;
+	if(g_ClientLargeInput && g_ServerLargeInput)
+		Flags |= CLIENTCAPFLAG_MINETEE_LARGEINPUT;
+	if(g_ClientPickupArt && g_ServerPickupArt)
+		Flags |= CLIENTCAPFLAG_MINETEE_PICKUPART;
 	const CUuid Uuid = CalculateUuid("capabilities@ddnet.tw");
 	SendMessage(1, &Uuid, [Flags](CPacker &Msg) {
 		Msg.AddInt(CLIENTCAP_CURVERSION);
@@ -299,15 +309,34 @@ static void SendPlayerInput()
 // Cl_MtInput: active block, open inventory pulse, wanted tile, put pulse, use pulse
 static void SendMtInput(bool PutBlock, int ActiveBlock, bool OpenInventory, int X, int Y, bool UseBlock)
 {
-	SendGameExt("mtinput@msg.minetee.ddnet.tw", [=](CPacker &Msg) {
-		Msg.AddInt(PutBlock ? ActiveBlock : 0);
-		Msg.AddInt(OpenInventory ? 1 : 0);
-		Msg.AddInt(X);
-		Msg.AddInt(Y);
-		Msg.AddInt(PutBlock ? 1 : 0);
-		Msg.AddInt(UseBlock ? 1 : 0);
-	});
-	dbg_msg("mtcli", "-> MT_INPUT put=%d blk=%d inv=%d x=%d y=%d use=%d", PutBlock, ActiveBlock, OpenInventory, X, Y, UseBlock);
+	const bool Large = X < -1 || X > 1023 || Y < -1 || Y > 1023;
+	if(Large && g_ServerLargeInput && g_ClientLargeInput)
+	{
+		SendGameExt("mtinputlarge@msg.minetee.ddnet.tw", [=](CPacker &Msg) {
+			Msg.AddInt(PutBlock ? ActiveBlock : 0);
+			Msg.AddInt(OpenInventory ? 1 : 0);
+			Msg.AddInt(X);
+			Msg.AddInt(Y);
+			Msg.AddInt(PutBlock ? 1 : 0);
+			Msg.AddInt(UseBlock ? 1 : 0);
+		});
+	}
+	else
+	{
+		// Without the extension, an out-of-range placement cannot be represented.
+		// Keep inventory pulses but do not turn them into a clamped tile action.
+		const bool LegacyPut = PutBlock && !Large;
+		const bool LegacyUse = UseBlock && !Large;
+		SendGameExt("mtinput@msg.minetee.ddnet.tw", [=](CPacker &Msg) {
+			Msg.AddInt(LegacyPut ? ActiveBlock : 0);
+			Msg.AddInt(OpenInventory ? 1 : 0);
+			Msg.AddInt(Large ? -1 : X);
+			Msg.AddInt(Large ? -1 : Y);
+			Msg.AddInt(LegacyPut ? 1 : 0);
+			Msg.AddInt(LegacyUse ? 1 : 0);
+		});
+	}
+	dbg_msg("mtcli", "-> MT_INPUT put=%d blk=%d inv=%d x=%d y=%d use=%d large=%d", PutBlock, ActiveBlock, OpenInventory, X, Y, UseBlock, Large);
 }
 
 static void SendMtMoveCell(int From, int To, int Qty)
@@ -965,6 +994,22 @@ static void HandleSnapshot(CUnpacker &Unpacker, int Msg)
 		}
 	}
 
+	static int s_LastLaserLogTick = -1;
+	if(s_LastLaserLogTick != GameTick)
+	{
+		for(const auto &It : g_SnapItems)
+		{
+			if((int)(It.first >> 16) == NETOBJTYPE_LASER && It.second.size() >= 5)
+			{
+				dbg_msg("mtcli", "   laser id=%d to=(%d,%d) from=(%d,%d) start=%d",
+					(int)(It.first & 0xFFFF), It.second[0], It.second[1],
+					It.second[2], It.second[3], It.second[4]);
+				s_LastLaserLogTick = GameTick;
+				break;
+			}
+		}
+	}
+
 	// keep the character position fresh for the script's put aiming; this port writes
 	// CCharacterCore::Write without the usual 256 scaling, so the snap holds raw pixels
 	if(g_MyClientId >= 0)
@@ -1071,8 +1116,10 @@ static void HandleCapabilities(CUnpacker &Unpacker)
 	}
 	g_CapabilitiesHandled = true;
 	g_ServerExtendedCells = Version >= 6 && (Flags & SERVERCAPFLAG_MINETEEEXTENDEDCELLS) != 0;
-	dbg_msg("mtcli", "<- CAPABILITIES version=%d flags=0x%x extended=%s", Version, Flags,
-		g_ServerExtendedCells ? "yes" : "no");
+	g_ServerLargeInput = Version >= 6 && (Flags & SERVERCAPFLAG_MINETEE_LARGEINPUT) != 0;
+	g_ServerPickupArt = Version >= 6 && (Flags & SERVERCAPFLAG_MINETEE_PICKUPART) != 0;
+	dbg_msg("mtcli", "<- CAPABILITIES version=%d flags=0x%x extended=%s large-input=%s pickup-art=%s", Version, Flags,
+		g_ServerExtendedCells ? "yes" : "no", g_ServerLargeInput ? "yes" : "no", g_ServerPickupArt ? "yes" : "no");
 	SendClientCapabilities();
 }
 
@@ -1090,6 +1137,8 @@ static void HandleSysMsg(CUnpacker &Unpacker, int Msg)
 		{
 			g_CapabilitiesHandled = true;
 			g_ServerExtendedCells = false;
+			g_ServerLargeInput = false;
+			g_ServerPickupArt = false;
 			dbg_msg("mtcli", "<- MAP_CHANGE without capabilities");
 		}
 		const char *pName = Unpacker.GetString(-1);
@@ -1192,6 +1241,32 @@ static void HandleGameMsg(CUnpacker &Unpacker, int Msg)
 		dbg_msg("mtcli", "<- READYTOENTER");
 		SendEnterGame();
 		break;
+	case NETMSGTYPE_SV_EXTRAPROJECTILE:
+	{
+		const int NumProjectiles = Unpacker.GetInt();
+		if(NumProjectiles < 0 || NumProjectiles > 32 || Unpacker.Error())
+		{
+			dbg_msg("mtcli", "<- Sv_ExtraProjectile invalid count=%d", NumProjectiles);
+			break;
+		}
+		dbg_msg("mtcli", "<- Sv_ExtraProjectile count=%d", NumProjectiles);
+		for(int ProjectileIndex = 0; ProjectileIndex < NumProjectiles; ++ProjectileIndex)
+		{
+			CNetObj_Projectile Projectile = {};
+			int *pInts = (int *)&Projectile;
+			for(unsigned IntIndex = 0; IntIndex < sizeof(CNetObj_Projectile) / sizeof(int); ++IntIndex)
+				pInts[IntIndex] = Unpacker.GetInt();
+			if(Unpacker.Error())
+			{
+				dbg_msg("mtcli", "<- Sv_ExtraProjectile truncated at=%d", ProjectileIndex);
+				break;
+			}
+			dbg_msg("mtcli", "   projectile=%d type=%d start=%d pos=(%d,%d) vel=(%d,%d)",
+				ProjectileIndex, Projectile.m_Type, Projectile.m_StartTick,
+				Projectile.m_X, Projectile.m_Y, Projectile.m_VelX, Projectile.m_VelY);
+		}
+		break;
+	}
 	default:
 		dbg_msg("mtcli", "<- game msg %d", Msg);
 		break;

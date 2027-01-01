@@ -7,6 +7,9 @@
 #include <engine/storage.h>
 
 #include <engine/shared/config.h>
+#include <engine/shared/protocol_ex.h>
+
+#include <game/generated/protocol.h>
 
 #if defined(CONF_VIDEORECORDER)
 #include <engine/shared/video.h>
@@ -1127,6 +1130,26 @@ bool CDemoPlayer::GetDemoInfo(IStorage *pStorage, IConsole *pConsole, const char
 	return true;
 }
 
+namespace
+{
+bool IsMineTeeInitialStateMessage(const void *pData, int Size)
+{
+	CUnpacker Unpacker;
+	Unpacker.Reset(pData, Size);
+	CMsgPacker Packer(NETMSG_EX, true);
+	int Msg = 0;
+	bool Sys = false;
+	CUuid Uuid;
+	if(UnpackMessageID(&Msg, &Sys, &Uuid, &Unpacker, &Packer) == UNPACKMESSAGE_ERROR)
+		return false;
+	if(Sys)
+		return Msg == NETMSG_CAPABILITIES;
+	return Msg == NETMSGTYPE_SV_TILEMODIF || Msg == NETMSGTYPE_SV_MTCELLS ||
+		Msg == NETMSGTYPE_SV_MTCHESTCELLS || Msg == NETMSGTYPE_SV_MTLIGHT ||
+		Msg == NETMSGTYPE_SV_TUNEPARAMS;
+}
+}
+
 class CDemoRecordingListener : public CDemoPlayer::IListener
 {
 public:
@@ -1135,6 +1158,18 @@ public:
 	bool m_Stop;
 	int m_StartTick;
 	int m_EndTick;
+	bool m_InitialMessagesWritten;
+	std::vector<std::vector<unsigned char>> m_vInitialMessages;
+
+	void WriteInitialMessages()
+	{
+		if(m_InitialMessagesWritten)
+			return;
+		for(const auto &vMessage : m_vInitialMessages)
+			m_pDemoRecorder->RecordMessage(vMessage.data(), static_cast<int>(vMessage.size()));
+		m_vInitialMessages.clear();
+		m_InitialMessagesWritten = true;
+	}
 
 	void OnDemoPlayerSnapshot(void *pData, int Size) override
 	{
@@ -1143,17 +1178,49 @@ public:
 		if(m_EndTick != -1 && pInfo->m_Info.m_CurrentTick > m_EndTick)
 			m_Stop = true;
 		else if(m_StartTick == -1 || pInfo->m_Info.m_CurrentTick >= m_StartTick)
+		{
+			WriteInitialMessages();
 			m_pDemoRecorder->RecordSnapshot(pInfo->m_Info.m_CurrentTick, pData, Size);
+		}
 	}
 
 	void OnDemoPlayerMessage(void *pData, int Size) override
 	{
 		const CDemoPlayer::CPlaybackInfo *pInfo = m_pDemoPlayer->Info();
+		const int CurrentTick = pInfo->m_Info.m_CurrentTick;
 
-		if(m_EndTick != -1 && pInfo->m_Info.m_CurrentTick > m_EndTick)
+		if(m_EndTick != -1 && CurrentTick > m_EndTick)
+		{
 			m_Stop = true;
-		else if(m_StartTick == -1 || pInfo->m_Info.m_CurrentTick >= m_StartTick)
+		}
+		else if(m_StartTick == -1)
+		{
 			m_pDemoRecorder->RecordMessage(pData, Size);
+		}
+		else if(CurrentTick == -1)
+		{
+			// Only messages before the source demo's first tick marker belong to
+			// its initial state. Ordinary messages from earlier ticks must not
+			// leak into a slice that starts at a later tick.
+			auto *pBytes = static_cast<unsigned char *>(pData);
+			m_vInitialMessages.emplace_back(pBytes, pBytes + Size);
+		}
+		else if(CurrentTick < m_StartTick)
+		{
+			// Tick zero is the source world's initial state. Later ticks contribute
+			// only message-driven MineTee state needed to interpret the first
+			// selected snapshot; unrelated chat and input messages stay excluded.
+			if(CurrentTick == 0 || IsMineTeeInitialStateMessage(pData, Size))
+			{
+				auto *pBytes = static_cast<unsigned char *>(pData);
+				m_vInitialMessages.emplace_back(pBytes, pBytes + Size);
+			}
+		}
+		else
+		{
+			WriteInitialMessages();
+			m_pDemoRecorder->RecordMessage(pData, Size);
+		}
 	}
 };
 
@@ -1197,6 +1264,7 @@ void CDemoEditor::Slice(const char *pDemo, const char *pDst, int StartTick, int 
 	Listener.m_Stop = false;
 	Listener.m_StartTick = StartTick;
 	Listener.m_EndTick = EndTick;
+	Listener.m_InitialMessagesWritten = StartTick == -1;
 	DemoPlayer.SetListener(&Listener);
 
 	DemoPlayer.Play();

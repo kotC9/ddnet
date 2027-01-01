@@ -9,11 +9,14 @@
 
 #include <game/client/gameclient.h>
 #include <game/client/render.h>
+#include <game/generated/client_data.h>
 
 #include <game/layers.h>
 #include <game/block_manager.h>
 #include <game/mapitems.h>
 #include <game/mapitems_ex.h>
+#include <game/minetee_render.h>
+#include <game/server/cell_data.h>
 
 #include <game/client/components/camera.h>
 #include <game/client/components/mapimages.h>
@@ -642,8 +645,8 @@ void CMapLayers::Rebuild(bool ShowLoading, int Group, int Layer)
 									Flags = ((CTile *)pTiles)[y * pTMap->m_Width + x].m_Flags;
 								}
 
-								const CBlockManager::CBlockInfo *pSwayInfo = IsMineTeeLayer && Index != 0 ? m_pClient->BlockManager()->GetBlockInfo(Index) : nullptr;
-								const bool Sway = pSwayInfo && pSwayInfo->m_Effects.m_Sway;
+								const bool Dynamic = IsMineTeeLayer && MtTileNeedsDynamicRender((CTile *)pTiles,
+									pTMap->m_Width, pTMap->m_Height, x, y, m_pClient->BlockManager());
 
 								//the amount of tiles handled before this tile
 								int TilesHandledCount = vtmpTiles.size();
@@ -653,7 +656,7 @@ void CMapLayers::Rebuild(bool ShowLoading, int Group, int Layer)
 								if(IsSpeedupLayer && CurOverlay == 0)
 									AddAsSpeedup = true;
 
-								if(!Sway && AddTile(vtmpTiles, vtmpTileTexCoords, Index, Flags, x, y, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate))
+								if(!Dynamic && AddTile(vtmpTiles, vtmpTileTexCoords, Index, Flags, x, y, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate))
 									Visuals.m_pTilesOfLayer[y * pTMap->m_Width + x].Draw(true);
 
 								//do the border tiles
@@ -662,17 +665,17 @@ void CMapLayers::Rebuild(bool ShowLoading, int Group, int Layer)
 									if(y == 0)
 									{
 										Visuals.m_BorderTopLeft.SetIndexBufferByteOffset((offset_ptr32)(vtmpBorderCorners.size()));
-										if(!Sway && AddTile(vtmpBorderCorners, vtmpBorderCornersTexCoords, Index, Flags, 0, 0, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{-32, -32}))
+										if(!Dynamic && AddTile(vtmpBorderCorners, vtmpBorderCornersTexCoords, Index, Flags, 0, 0, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{-32, -32}))
 											Visuals.m_BorderTopLeft.Draw(true);
 									}
 									else if(y == pTMap->m_Height - 1)
 									{
 										Visuals.m_BorderBottomLeft.SetIndexBufferByteOffset((offset_ptr32)(vtmpBorderCorners.size()));
-										if(!Sway && AddTile(vtmpBorderCorners, vtmpBorderCornersTexCoords, Index, Flags, 0, 0, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{-32, 0}))
+										if(!Dynamic && AddTile(vtmpBorderCorners, vtmpBorderCornersTexCoords, Index, Flags, 0, 0, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{-32, 0}))
 											Visuals.m_BorderBottomLeft.Draw(true);
 									}
 									Visuals.m_vBorderLeft[y].SetIndexBufferByteOffset((offset_ptr32)(vtmpBorderLeftTiles.size()));
-									if(!Sway && AddTile(vtmpBorderLeftTiles, vtmpBorderLeftTilesTexCoords, Index, Flags, 0, y, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{-32, 0}))
+									if(!Dynamic && AddTile(vtmpBorderLeftTiles, vtmpBorderLeftTilesTexCoords, Index, Flags, 0, y, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{-32, 0}))
 										Visuals.m_vBorderLeft[y].Draw(true);
 								}
 								else if(x == pTMap->m_Width - 1)
@@ -680,29 +683,29 @@ void CMapLayers::Rebuild(bool ShowLoading, int Group, int Layer)
 									if(y == 0)
 									{
 										Visuals.m_BorderTopRight.SetIndexBufferByteOffset((offset_ptr32)(vtmpBorderCorners.size()));
-										if(!Sway && AddTile(vtmpBorderCorners, vtmpBorderCornersTexCoords, Index, Flags, 0, 0, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{0, -32}))
+										if(!Dynamic && AddTile(vtmpBorderCorners, vtmpBorderCornersTexCoords, Index, Flags, 0, 0, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{0, -32}))
 											Visuals.m_BorderTopRight.Draw(true);
 									}
 									else if(y == pTMap->m_Height - 1)
 									{
 										Visuals.m_BorderBottomRight.SetIndexBufferByteOffset((offset_ptr32)(vtmpBorderCorners.size()));
-										if(!Sway && AddTile(vtmpBorderCorners, vtmpBorderCornersTexCoords, Index, Flags, 0, 0, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{0, 0}))
+										if(!Dynamic && AddTile(vtmpBorderCorners, vtmpBorderCornersTexCoords, Index, Flags, 0, 0, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{0, 0}))
 											Visuals.m_BorderBottomRight.Draw(true);
 									}
 									Visuals.m_vBorderRight[y].SetIndexBufferByteOffset((offset_ptr32)(vtmpBorderRightTiles.size()));
-									if(!Sway && AddTile(vtmpBorderRightTiles, vtmpBorderRightTilesTexCoords, Index, Flags, 0, y, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{0, 0}))
+									if(!Dynamic && AddTile(vtmpBorderRightTiles, vtmpBorderRightTilesTexCoords, Index, Flags, 0, y, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{0, 0}))
 										Visuals.m_vBorderRight[y].Draw(true);
 								}
 								if(y == 0)
 								{
 									Visuals.m_vBorderTop[x].SetIndexBufferByteOffset((offset_ptr32)(vtmpBorderTopTiles.size()));
-									if(!Sway && AddTile(vtmpBorderTopTiles, vtmpBorderTopTilesTexCoords, Index, Flags, x, 0, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{0, -32}))
+									if(!Dynamic && AddTile(vtmpBorderTopTiles, vtmpBorderTopTilesTexCoords, Index, Flags, x, 0, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{0, -32}))
 										Visuals.m_vBorderTop[x].Draw(true);
 								}
 								else if(y == pTMap->m_Height - 1)
 								{
 									Visuals.m_vBorderBottom[x].SetIndexBufferByteOffset((offset_ptr32)(vtmpBorderBottomTiles.size()));
-									if(!Sway && AddTile(vtmpBorderBottomTiles, vtmpBorderBottomTilesTexCoords, Index, Flags, x, 0, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{0, 0}))
+									if(!Dynamic && AddTile(vtmpBorderBottomTiles, vtmpBorderBottomTilesTexCoords, Index, Flags, x, 0, pGroup, DoTextureCoords, AddAsSpeedup, AngleRotate, ivec2{0, 0}))
 										Visuals.m_vBorderBottom[x].Draw(true);
 								}
 							}
@@ -983,9 +986,15 @@ void CMapLayers::RebuildLayer(int Group, int Layer)
 		// A malformed/filtered layer can change the visual count. Fall back to a
 		// complete rebuild rather than leaving the render index arrays inconsistent.
 		for(auto *pVisual : aNewTileVisuals)
+		{
+			Graphics()->DeleteBufferContainer(pVisual->m_BufferContainerIndex, true);
 			delete pVisual;
+		}
 		for(auto *pVisual : aNewQuadVisuals)
+		{
+			Graphics()->DeleteBufferContainer(pVisual->m_BufferContainerIndex, true);
 			delete pVisual;
+		}
 		for(size_t i = 0; i < aOldTileVisuals.size(); ++i)
 			if(!aTileTarget[i])
 				m_vpTileLayerVisuals.push_back(aOldTileVisuals[i]);
@@ -1108,12 +1117,220 @@ void CMapLayers::RenderSwayTiles(CMapItemLayerTilemap *pTileLayer, const ColorRG
 			const float X = x * 32.0f;
 			const float Y = y * 32.0f;
 			const IGraphics::CFreeformItem Item(X + LeafOffX, Y, X + 32.0f + LeafOffX, Y,
-				X + 32.0f, Y + 32.0f, X, Y + 32.0f);
-			Graphics()->QuadsSetSubsetFree(x0, y0, x1, y1, x2, y2, x3, y3);
+				X, Y + 32.0f, X + 32.0f, Y + 32.0f);
+			Graphics()->QuadsSetSubsetFree(x0, y0, x1, y1, x3, y3, x2, y2);
 			Graphics()->QuadsDrawFreeform(&Item, 1);
 		}
 	}
 	Graphics()->QuadsEnd();
+}
+
+void CMapLayers::RenderMineTeeDynamicTiles(CMapItemLayerTilemap *pTileLayer, const ColorRGBA &Color)
+{
+	if(!pTileLayer || (pTileLayer != m_pLayers->MineTeeLayer() && pTileLayer != m_pLayers->MineTeeBGLayer() &&
+					 pTileLayer != m_pLayers->MineTeeFGLayer()) ||
+		pTileLayer->m_Width <= 0 || pTileLayer->m_Height <= 0 || pTileLayer->m_Image < 0 || pTileLayer->m_Image >= m_pImages->Num())
+		return;
+	CTile *pTiles = (CTile *)m_pLayers->Map()->GetData(pTileLayer->m_Data);
+	if(!pTiles)
+		return;
+
+	float ScreenX0, ScreenY0, ScreenX1, ScreenY1;
+	Graphics()->GetScreen(&ScreenX0, &ScreenY0, &ScreenX1, &ScreenY1);
+	if(ScreenX1 <= ScreenX0 || ScreenY1 <= ScreenY0)
+		return;
+	const int Width = pTileLayer->m_Width;
+	const int Height = pTileLayer->m_Height;
+	const int StartX = (int)(ScreenX0 / 32.0f) - 1;
+	const int StartY = (int)(ScreenY0 / 32.0f) - 1;
+	const int EndX = (int)(ScreenX1 / 32.0f) + 1;
+	const int EndY = (int)(ScreenY1 / 32.0f) + 1;
+	const float FinalTileSize = 32.0f / (ScreenX1 - ScreenX0) * Graphics()->ScreenWidth();
+	const float FinalTilesetScale = FinalTileSize / 32.0f;
+	if(FinalTilesetScale <= 0.0f)
+		return;
+	const float Frac = (1.25f / 1024.0f) * (1 / FinalTilesetScale);
+	const float Nudge = (0.5f / 1024.0f) * (1 / FinalTilesetScale);
+	const float Time = (float)time_get() / (float)time_freq();
+	const float FluidOffset = std::fmod(Time * 0.1f, 1.0f);
+
+	auto SetAtlasSubset = [&](int Index, int Flags) {
+		const int Tx = Index % 16;
+		const int Ty = Index / 16;
+		const int Px0 = Tx * (1024 / 16);
+		const int Py0 = Ty * (1024 / 16);
+		const int Px1 = Px0 + (1024 / 16) - 1;
+		const int Py1 = Py0 + (1024 / 16) - 1;
+		float X0 = Nudge + Px0 / 1024.0f + Frac;
+		float Y0 = Nudge + Py0 / 1024.0f + Frac;
+		float X1 = Nudge + Px1 / 1024.0f - Frac;
+		float Y1 = Nudge + Py0 / 1024.0f + Frac;
+		float X2 = Nudge + Px1 / 1024.0f - Frac;
+		float Y2 = Nudge + Py1 / 1024.0f - Frac;
+		float X3 = Nudge + Px0 / 1024.0f + Frac;
+		float Y3 = Nudge + Py1 / 1024.0f - Frac;
+		if(Flags & TILEFLAG_XFLIP)
+		{
+			X0 = X2;
+			X1 = X3;
+			X2 = X3;
+			X3 = X0;
+		}
+		if(Flags & TILEFLAG_YFLIP)
+		{
+			Y0 = Y3;
+			Y2 = Y1;
+			Y3 = Y1;
+			Y1 = Y0;
+		}
+		if(Flags & TILEFLAG_ROTATE)
+		{
+			float Temp = X0;
+			X0 = X3;
+			X3 = X2;
+			X2 = X1;
+			X1 = Temp;
+			Temp = Y0;
+			Y0 = Y3;
+			Y3 = Y2;
+			Y2 = Y1;
+			Y1 = Temp;
+		}
+		Graphics()->QuadsSetSubsetFree(X0, Y0, X1, Y1, X3, Y3, X2, Y2);
+	};
+
+	// Aspect rotation and half-tile flips change the base geometry, so these
+	// tiles were omitted from the static buffer by MtTileNeedsDynamicRender.
+	Graphics()->TextureSet(m_pImages->Get(pTileLayer->m_Image));
+	Graphics()->QuadsBegin();
+	Graphics()->SetColor(Color);
+	for(int Y = StartY; Y < EndY; ++Y)
+	{
+		for(int X = StartX; X < EndX; ++X)
+		{
+			const int TileX = clamp(X, 0, Width - 1);
+			const int TileY = clamp(Y, 0, Height - 1);
+			const CTile &Tile = pTiles[TileX + TileY * Width];
+			if(Tile.m_Index == 0)
+				continue;
+			const CBlockManager::CBlockInfo *pBlockInfo = m_pClient->BlockManager()->GetBlockInfo(Tile.m_Index);
+			if(!pBlockInfo || pBlockInfo->m_Effects.m_Sway || m_pClient->BlockManager()->IsFluid(Tile.m_Index))
+				continue;
+			const float Rotation = MtTileAspectRotation(pTiles, Width, Height, TileX, TileY, m_pClient->BlockManager());
+			if(Rotation == 0.0f && !pBlockInfo->m_HalfTile)
+				continue;
+
+			int Flags = Tile.m_Flags;
+			if(MtTileShouldFlipHalf(pTiles, Width, Height, TileX, TileY, m_pClient->BlockManager()))
+				Flags |= TILEFLAG_YFLIP;
+			SetAtlasSubset(Tile.m_Index, Flags);
+
+			const float TileXPos = X * 32.0f;
+			const float TileYPos = Y * 32.0f;
+			const float CenterX = TileXPos + 16.0f;
+			const float CenterY = TileYPos + 16.0f;
+			vec2 aPoints[4] = {
+				vec2(TileXPos, TileYPos),
+				vec2(TileXPos + 32.0f, TileYPos),
+				vec2(TileXPos + 32.0f, TileYPos + 32.0f),
+				vec2(TileXPos, TileYPos + 32.0f),
+			};
+			if(Rotation != 0.0f)
+			{
+				const float Cos = std::cos(Rotation);
+				const float Sin = std::sin(Rotation);
+				for(vec2 &Point : aPoints)
+				{
+					const vec2 Relative = Point - vec2(CenterX, CenterY);
+					Point = vec2(CenterX + Relative.x * Cos - Relative.y * Sin,
+						CenterY + Relative.x * Sin + Relative.y * Cos);
+				}
+			}
+			const IGraphics::CFreeformItem Item(aPoints[0].x, aPoints[0].y, aPoints[1].x, aPoints[1].y,
+				aPoints[3].x, aPoints[3].y, aPoints[2].x, aPoints[2].y);
+			Graphics()->QuadsDrawFreeform(&Item, 1);
+		}
+	}
+	Graphics()->QuadsEnd();
+
+	// Water and lava use their own scrolling textures. A/B are partial surface
+	// tiles; C/D retain the original full-tile fluid art.
+	for(int Y = StartY; Y < EndY; ++Y)
+	{
+		for(int X = StartX; X < EndX; ++X)
+		{
+			const int TileX = clamp(X, 0, Width - 1);
+			const int TileY = clamp(Y, 0, Height - 1);
+			const CTile &Tile = pTiles[TileX + TileY * Width];
+			if(Tile.m_Index == 0)
+				continue;
+			const CBlockManager::CBlockInfo *pBlockInfo = m_pClient->BlockManager()->GetBlockInfo(Tile.m_Index);
+			if(!pBlockInfo || pBlockInfo->m_Effects.m_Sway)
+				continue;
+			int FluidType = 0;
+			if(!m_pClient->BlockManager()->IsFluid(Tile.m_Index, &FluidType))
+				continue;
+
+			const bool Water = FluidType == CBlockManager::FLUID_WATER;
+			Graphics()->TextureSet(g_pData->m_aImages[Water ? IMAGE_MINETEE_FX_WATER : IMAGE_MINETEE_FX_LAVA].m_Id);
+			Graphics()->QuadsBegin();
+			Graphics()->SetColor(Color);
+			Graphics()->QuadsSetSubsetFree(0.0f, FluidOffset, 1.0f, FluidOffset,
+				0.0f, 1.0f + FluidOffset, 1.0f, 1.0f + FluidOffset);
+			const float TileXPos = X * 32.0f;
+			const float TileYPos = Y * 32.0f;
+			const bool Partial = Tile.m_Index == (Water ? CBlockManager::WATER_A : CBlockManager::LAVA_A) ||
+				Tile.m_Index == (Water ? CBlockManager::WATER_B : CBlockManager::LAVA_B);
+			if(Water && Partial)
+			{
+				const float Div = Tile.m_Index == CBlockManager::WATER_A ? 4.0f : 2.0f;
+				const float Wave = std::sin(TileX * 1.7f + Time * 4.0f) * 2.0f;
+				const float SurfaceY = TileYPos + 32.0f - 32.0f / Div + Wave;
+				const IGraphics::CFreeformItem Item(TileXPos, SurfaceY, TileXPos + 32.0f, SurfaceY,
+					TileXPos, TileYPos + 32.0f, TileXPos + 32.0f, TileYPos + 32.0f);
+				Graphics()->QuadsDrawFreeform(&Item, 1);
+			}
+			else
+			{
+				float HeightFraction = 1.0f;
+				if(!Water && Tile.m_Index == CBlockManager::LAVA_A)
+					HeightFraction = 0.25f;
+				else if(!Water && Tile.m_Index == CBlockManager::LAVA_B)
+					HeightFraction = 0.5f;
+				const float FluidHeight = 32.0f * HeightFraction;
+				const IGraphics::CQuadItem Item(TileXPos, TileYPos + 32.0f - FluidHeight, 32.0f, FluidHeight);
+				Graphics()->QuadsDrawTL(&Item, 1);
+			}
+			Graphics()->QuadsEnd();
+		}
+	}
+
+	// Damage overlays stay independent of the base tile pass so they also work
+	// for swaying, rotating and fluid-adjacent MineTee blocks.
+	Graphics()->TextureSet(g_pData->m_aImages[IMAGE_MAT_SHATTER].m_Id);
+	Graphics()->QuadsBegin();
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.8f * Color.a);
+	for(int Y = StartY; Y < EndY; ++Y)
+	{
+		for(int X = StartX; X < EndX; ++X)
+		{
+			const int TileX = clamp(X, 0, Width - 1);
+			const int TileY = clamp(Y, 0, Height - 1);
+			const CTile &Tile = pTiles[TileX + TileY * Width];
+			if(Tile.m_Index == 0)
+				continue;
+			const CBlockManager::CBlockInfo *pBlockInfo = m_pClient->BlockManager()->GetBlockInfo(Tile.m_Index);
+			if(!pBlockInfo || pBlockInfo->m_Health <= 0 || Tile.m_Reserved >= pBlockInfo->m_Health)
+				continue;
+			const int Reserved = clamp((int)Tile.m_Reserved, 0, pBlockInfo->m_Health);
+			const int Damage = clamp(9 - (Reserved * 9) / pBlockInfo->m_Health, 0, 9);
+			RenderTools()->SelectSprite(SPRITE_MAT_SHATTER01 + Damage);
+			const IGraphics::CQuadItem Item(X * 32.0f, Y * 32.0f, 32.0f, 32.0f);
+			Graphics()->QuadsDrawTL(&Item, 1);
+		}
+	}
+	Graphics()->QuadsEnd();
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 void CMapLayers::RenderTileLayer(int LayerIndex, ColorRGBA &Color, CMapItemLayerTilemap *pTileLayer, CMapItemGroup *pGroup)
@@ -1726,13 +1943,20 @@ void CMapLayers::OnRender()
 			if(!Client.m_Active)
 				continue;
 			int Weapon = Client.m_RenderCur.m_Weapon;
-			if(ClientID == LocalClient && Weapon <= NUM_WEAPONS)
+			const bool LocalDemoWire = ClientID == LocalClient && m_pClient->Client()->State() == IClient::STATE_DEMOPLAYBACK;
+			const bool LocalCell = ClientID == LocalClient && !LocalDemoWire && Weapon <= NUM_WEAPONS;
+			if(LocalCell)
 			{
 				const int Wanted = m_pClient->m_Controls.m_aInputData[g_Config.m_ClDummy].m_WantedWeapon;
 				if(Wanted >= 1 && Wanted <= NUM_MT_CELLS_HOTBAR)
 					Weapon = m_pClient->m_MineTee.CellItem(Wanted - 1);
 			}
-			if(Weapon > NUM_WEAPONS && Weapon - NUM_WEAPONS == CBlockManager::TORCH)
+			int BlockId = -1;
+			if(LocalCell && IsBlockCell(Weapon))
+				BlockId = Weapon - NUM_WEAPONS;
+			else if(!LocalCell && Weapon > MT_ORIGINAL_NUM_WEAPONS)
+				BlockId = Weapon - MT_ORIGINAL_NUM_WEAPONS;
+			if(BlockId == CBlockManager::TORCH)
 				vHeldTorches.push_back(Client.m_RenderPos);
 		}
 		if(m_pClient->Collision()->UpdateLayerLights(aLightScreen[0], aLightScreen[1], aLightScreen[2], aLightScreen[3], m_pClient->MtLightLevel(), &vHeldTorches))
@@ -1998,7 +2222,10 @@ void CMapLayers::OnRender()
 							RenderTileLayer(TileLayerCounter - 1, Color, pTMap, pGroup);
 						}
 						if(IsMineTeeLayer)
+						{
 							RenderSwayTiles(pTMap, Color);
+							RenderMineTeeDynamicTiles(pTMap, Color);
+						}
 					}
 				}
 				else if(pLayer->m_Type == LAYERTYPE_QUADS)
@@ -2069,7 +2296,10 @@ void CMapLayers::OnRender()
 						RenderTileLayer(TileLayerCounter - 1, Color, pTMap, pGroup);
 					}
 					if(IsMineTeeLayer)
+					{
 						RenderSwayTiles(pTMap, Color);
+						RenderMineTeeDynamicTiles(pTMap, Color);
+					}
 				}
 			}
 			else if(Render && EntityOverlayVal && IsSwitchLayer)

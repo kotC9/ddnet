@@ -10,6 +10,8 @@
 #include <engine/config.h>
 #include <engine/console.h>
 #include <engine/engine.h>
+#include <engine/gfx/image_loader.h>
+#include <engine/graphics.h>
 #include <engine/map.h>
 #include <engine/server.h>
 #include <engine/storage.h>
@@ -35,10 +37,14 @@
 #include <engine/shared/rust_version.h>
 #include <engine/shared/snapshot.h>
 
+#include <game/gamecore.h>
+#include <game/mapitems.h>
 #include <game/version.h>
 
 // DDRace
 #include <engine/shared/linereader.h>
+#include <cstddef>
+#include <limits>
 #include <vector>
 #include <zlib.h>
 
@@ -307,6 +313,8 @@ void CServer::CClient::Reset()
 	m_SnapRate = CClient::SNAPRATE_INIT;
 	m_Score = -1;
 	m_NextMapChunk = 0;
+	for(auto &pMapDownload : m_pMapDownload)
+		pMapDownload.reset();
 	m_Flags = 0;
 	m_ClientCapabilities = 0;
 	m_RedirectDropTime = 0;
@@ -339,6 +347,7 @@ CServer::CServer()
 	m_ReloadedWhenEmpty = false;
 	m_MapGenerated = false; // MineTee
 	m_aCurrentMap[0] = '\0';
+	m_aCurrentMapPath[0] = '\0';
 
 	m_RconClientID = IServer::RCON_CID_SERV;
 	m_RconAuthLevel = AUTHED_ADMIN;
@@ -361,11 +370,6 @@ CServer::CServer()
 
 CServer::~CServer()
 {
-	for(auto &pCurrentMapData : m_apCurrentMapData)
-	{
-		free(pCurrentMapData);
-	}
-
 	if(m_RunServer != UNINITIALIZED)
 	{
 		for(auto &Client : m_aClients)
@@ -876,7 +880,8 @@ int CServer::SendMsg(CMsgPacker *pMsg, int Flags, int ClientID)
 		if(RepackMsg(pMsg, Pack7, true))
 			return -1;
 
-		// write message to demo recorders
+		// Broadcasts belong to server and player demos alike. Fake bots have no
+		// network connection, but their snapshots and messages remain recordable.
 		if(!(Flags & MSGFLAG_NORECORD))
 		{
 			for(auto &Recorder : m_aDemoRecorder)
@@ -888,7 +893,7 @@ int CServer::SendMsg(CMsgPacker *pMsg, int Flags, int ClientID)
 		{
 			for(int i = 0; i < MAX_CLIENTS; i++)
 			{
-				if(m_aClients[i].m_State == CClient::STATE_INGAME)
+				if(i < MaxClients() && m_aClients[i].m_State == CClient::STATE_INGAME && !m_aClients[i].m_FakeClient)
 				{
 					CPacker *pPack = m_aClients[i].m_Sixup ? &Pack7 : &Pack6;
 					Packet.m_pData = pPack->Data();
@@ -905,11 +910,11 @@ int CServer::SendMsg(CMsgPacker *pMsg, int Flags, int ClientID)
 	}
 	else
 	{
-		// MineTee bot players occupy fake client slots above sv_max_clients.
-		// They have snapshots but no network connection, so their messages are
-		// intentionally dropped instead of indexing a nonexistent network slot.
-		if(ClientID >= MaxClients())
-			return 0;
+		if(ClientID >= MAX_CLIENTS)
+			return -1;
+		// MineTee bots occupy fake slots above sv_max_clients. They still need
+		// snapshots and demo messages, but never a CNetServer connection.
+		const bool HasNetworkConnection = !m_aClients[ClientID].m_FakeClient && ClientID < MaxClients();
 		CPacker Pack;
 		if(RepackMsg(pMsg, Pack, m_aClients[ClientID].m_Sixup))
 			return -1;
@@ -918,12 +923,12 @@ int CServer::SendMsg(CMsgPacker *pMsg, int Flags, int ClientID)
 		Packet.m_pData = Pack.Data();
 		Packet.m_DataSize = Pack.Size();
 
-		if(Antibot()->OnEngineServerMessage(ClientID, Packet.m_pData, Packet.m_DataSize, Flags))
+		if(HasNetworkConnection && Antibot()->OnEngineServerMessage(ClientID, Packet.m_pData, Packet.m_DataSize, Flags))
 		{
 			return 0;
 		}
 
-		// write message to demo recorders
+		// Filtering the network boundary must not discard demo recording.
 		if(!(Flags & MSGFLAG_NORECORD))
 		{
 			if(m_aDemoRecorder[ClientID].IsRecording())
@@ -932,7 +937,7 @@ int CServer::SendMsg(CMsgPacker *pMsg, int Flags, int ClientID)
 				m_aDemoRecorder[MAX_CLIENTS].RecordMessage(Pack.Data(), Pack.Size());
 		}
 
-		if(!(Flags & MSGFLAG_NOSEND))
+		if(HasNetworkConnection && !(Flags & MSGFLAG_NOSEND))
 			m_NetServer.Send(&Packet);
 	}
 
@@ -941,7 +946,7 @@ int CServer::SendMsg(CMsgPacker *pMsg, int Flags, int ClientID)
 
 void CServer::SendMsgRaw(int ClientID, const void *pData, int Size, int Flags)
 {
-	if(ClientID >= MaxClients())
+	if(ClientID < 0 || ClientID >= MaxClients() || m_aClients[ClientID].m_FakeClient)
 		return;
 	CNetChunk Packet;
 	mem_zero(&Packet, sizeof(CNetChunk));
@@ -978,8 +983,9 @@ void CServer::DoSnapshot()
 		m_aDemoRecorder[MAX_CLIENTS].RecordSnapshot(Tick(), aData, SnapshotSize);
 	}
 
-	// create snapshots for all clients
-	for(int i = 0; i < MaxClients(); i++)
+	// MineTee bots use fake slots above sv_max_clients. Build their snapshots
+	// through MAX_CLIENTS; SendMsg filters the nonexistent network connections.
+	for(int i = 0; i < MAX_CLIENTS; i++)
 	{
 		// client must be ingame to receive snapshots
 		if(m_aClients[i].m_State != CClient::STATE_INGAME)
@@ -1251,6 +1257,8 @@ int CServer::DelClientCallback(int ClientID, const char *pReason, void *pUser)
 	pThis->m_aClients[ClientID].m_FakeClient = false;
 	pThis->m_aPrevStates[ClientID] = CClient::STATE_EMPTY;
 	pThis->m_aClients[ClientID].m_Snapshots.PurgeAll();
+	for(auto &pMapDownload : pThis->m_aClients[ClientID].m_pMapDownload)
+		pMapDownload.reset();
 	pThis->m_aClients[ClientID].m_Sixup = false;
 	pThis->m_aClients[ClientID].m_RedirectDropTime = 0;
 
@@ -1277,7 +1285,7 @@ void CServer::GetMapInfo(char *pMapName, int MapNameSize, int *pMapSize, SHA256_
 	*pMapCrc = m_aCurrentMapCrc[MAP_TYPE_SIX];
 }
 
-void CServer::SendCapabilities(int ClientID)
+int CServer::GetCapabilitiesFlags()
 {
 	int Flags = SERVERCAPFLAG_DDNET |
 			    SERVERCAPFLAG_CHATTIMEOUTCODE |
@@ -1288,36 +1296,67 @@ void CServer::SendCapabilities(int ClientID)
 	// The extended cell messages are MineTee-only. Do not advertise them to
 	// clients of other gametypes, even though they use the same engine protocol.
 	if(str_comp_nocase(GameServer()->GameType(), "MineTee") == 0)
-		Flags |= SERVERCAPFLAG_MINETEEEXTENDEDCELLS;
+		Flags |= SERVERCAPFLAG_MINETEEEXTENDEDCELLS | SERVERCAPFLAG_MINETEE_LARGEINPUT | SERVERCAPFLAG_MINETEE_PICKUPART;
+	return Flags;
+}
 
+void CServer::SendCapabilities(int ClientID)
+{
 	CMsgPacker Msg(NETMSG_CAPABILITIES, true);
 	Msg.AddInt(SERVERCAP_CURVERSION); // version
-	Msg.AddInt(Flags); // flags
+	Msg.AddInt(GetCapabilitiesFlags()); // flags
 	SendMsg(&Msg, MSGFLAG_VITAL, ClientID);
+}
+
+void CServer::RecordCapabilities(int ClientID)
+{
+	dbg_assert(ClientID >= 0 && ClientID <= MAX_CLIENTS, "Invalid recorder client ID");
+	CMsgPacker Msg(NETMSG_CAPABILITIES, true);
+	Msg.AddInt(SERVERCAP_CURVERSION);
+	Msg.AddInt(GetCapabilitiesFlags());
+	CPacker Pack;
+	if(RepackMsg(&Msg, Pack, ClientID != MAX_CLIENTS && m_aClients[ClientID].m_Sixup))
+		return;
+	CDemoRecorder &Recorder = m_aDemoRecorder[ClientID];
+	if(Recorder.IsRecording())
+		Recorder.RecordMessage(Pack.Data(), Pack.Size());
 }
 
 void CServer::SendMap(int ClientID)
 {
-	int MapType = IsSixup(ClientID) ? MAP_TYPE_SIXUP : MAP_TYPE_SIX;
+	const int MapType = IsSixup(ClientID) ? MAP_TYPE_SIXUP : MAP_TYPE_SIX;
+	std::shared_ptr<CMapDownloadData> pDownload = m_pCurrentMapDownload[MapType];
+	if(!pDownload || pDownload->m_pData == nullptr || pDownload->m_Size == 0)
+	{
+		m_aClients[ClientID].m_pMapDownload[MapType].reset();
+		if(MapType == MAP_TYPE_SIXUP)
+		{
+			// A sixup client can outlive a map reload which disabled sixup. Close
+			// it instead of waiting for a snapshot that will never arrive.
+			m_NetServer.Drop(ClientID, "0.7 compatibility is disabled for this map");
+		}
+		return;
+	}
+	m_aClients[ClientID].m_pMapDownload[MapType] = pDownload;
 	{
 		CMsgPacker Msg(NETMSG_MAP_DETAILS, true);
 		Msg.AddString(GetMapName(), 0);
-		Msg.AddRaw(&m_aCurrentMapSha256[MapType].data, sizeof(m_aCurrentMapSha256[MapType].data));
-		Msg.AddInt(m_aCurrentMapCrc[MapType]);
-		Msg.AddInt(m_aCurrentMapSize[MapType]);
+		Msg.AddRaw(&pDownload->m_Sha256.data, sizeof(pDownload->m_Sha256.data));
+		Msg.AddInt(pDownload->m_Crc);
+		Msg.AddInt(pDownload->m_Size);
 		Msg.AddString("", 0); // HTTPS map download URL
 		SendMsg(&Msg, MSGFLAG_VITAL, ClientID);
 	}
 	{
 		CMsgPacker Msg(NETMSG_MAP_CHANGE, true);
 		Msg.AddString(GetMapName(), 0);
-		Msg.AddInt(m_aCurrentMapCrc[MapType]);
-		Msg.AddInt(m_aCurrentMapSize[MapType]);
+		Msg.AddInt(pDownload->m_Crc);
+		Msg.AddInt(pDownload->m_Size);
 		if(MapType == MAP_TYPE_SIXUP)
 		{
 			Msg.AddInt(Config()->m_SvMapWindow);
 			Msg.AddInt(1024 - 128);
-			Msg.AddRaw(m_aCurrentMapSha256[MapType].data, sizeof(m_aCurrentMapSha256[MapType].data));
+			Msg.AddRaw(pDownload->m_Sha256.data, sizeof(pDownload->m_Sha256.data));
 		}
 		SendMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH, ClientID);
 	}
@@ -1327,30 +1366,34 @@ void CServer::SendMap(int ClientID)
 
 void CServer::SendMapData(int ClientID, int Chunk)
 {
-	int MapType = IsSixup(ClientID) ? MAP_TYPE_SIXUP : MAP_TYPE_SIX;
-	unsigned int ChunkSize = 1024 - 128;
-	unsigned int Offset = Chunk * ChunkSize;
-	int Last = 0;
-
-	// drop faulty map data requests
-	if(Chunk < 0 || Offset > m_aCurrentMapSize[MapType])
-		return;
-
-	if(Offset + ChunkSize >= m_aCurrentMapSize[MapType])
+	const int MapType = IsSixup(ClientID) ? MAP_TYPE_SIXUP : MAP_TYPE_SIX;
+	std::shared_ptr<CMapDownloadData> pDownload = m_aClients[ClientID].m_pMapDownload[MapType];
+	if(!pDownload || pDownload->m_pData == nullptr || pDownload->m_Size == 0)
 	{
-		ChunkSize = m_aCurrentMapSize[MapType] - Offset;
-		Last = 1;
+		// Map data requests are valid only after SendMap advertised a nonempty
+		// snapshot. Disabled downloads have already cleared this client pointer.
+		m_aClients[ClientID].m_pMapDownload[MapType].reset();
+		return;
 	}
+	const unsigned ChunkSizeMax = 1024 - 128;
+	if(Chunk < 0)
+		return;
+	const uint64_t Offset64 = (uint64_t)(unsigned)Chunk * ChunkSizeMax;
+	if(Offset64 >= pDownload->m_Size)
+		return;
+	const unsigned Offset = (unsigned)Offset64;
+	const unsigned ChunkSize = minimum(ChunkSizeMax, pDownload->m_Size - Offset);
+	const int Last = Offset + ChunkSize == pDownload->m_Size;
 
 	CMsgPacker Msg(NETMSG_MAP_DATA, true);
 	if(MapType == MAP_TYPE_SIX)
 	{
 		Msg.AddInt(Last);
-		Msg.AddInt(m_aCurrentMapCrc[MAP_TYPE_SIX]);
+		Msg.AddInt(pDownload->m_Crc);
 		Msg.AddInt(Chunk);
 		Msg.AddInt(ChunkSize);
 	}
-	Msg.AddRaw(&m_apCurrentMapData[MapType][Offset], ChunkSize);
+	Msg.AddRaw(&pDownload->m_pData[Offset], ChunkSize);
 	SendMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH, ClientID);
 
 	if(Config()->m_Debug)
@@ -1559,7 +1602,7 @@ void CServer::ProcessClientPacket(CNetChunk *pPacket)
 			if(Unpacker.Error() || Version <= 0)
 				return;
 			m_aClients[ClientID].m_ClientCapabilities = Version >= CLIENTCAP_CURVERSION ?
-				(Flags & CLIENTCAPFLAG_MINETEEEXTENDEDCELLS) : 0;
+				(Flags & (CLIENTCAPFLAG_MINETEEEXTENDEDCELLS | CLIENTCAPFLAG_MINETEE_LARGEINPUT | CLIENTCAPFLAG_MINETEE_PICKUPART)) : 0;
 		}
 		else if(Msg == NETMSG_CLIENTVER)
 		{
@@ -2582,6 +2625,11 @@ void CServer::PumpNetwork(bool PacketWaiting)
 
 const char *CServer::GetMapName() const
 {
+	// The configured name may already name the next map while the old world is
+	// being saved. Saves and server info must use the map whose reader is live.
+	if(m_aCurrentMap[0] != '\0')
+		return m_aCurrentMap;
+
 	// get the name of the map without his path
 	const char *pMapShortName = &Config()->m_SvMap[0];
 	for(int i = 0; i < str_length(Config()->m_SvMap) - 1; i++)
@@ -2599,21 +2647,157 @@ bool CServer::IsMapGenerated() const
 
 // MineTee: the map generator fills the world in memory after this function's caller
 // captured the map file for download, so hand the rewritten datafile to the engine.
+void CServer::SetMapDownloadDataForType(int MapType, void *pData, unsigned Size)
+{
+	if(pData == nullptr || Size == 0)
+	{
+		free(pData);
+		m_pCurrentMapDownload[MapType].reset();
+		for(auto &Client : m_aClients)
+			Client.m_pMapDownload[MapType].reset();
+	}
+	else
+	{
+		const unsigned Crc = crc32(0, (const unsigned char *)pData, Size);
+		m_pCurrentMapDownload[MapType] = std::make_shared<CMapDownloadData>(pData, Size, Crc);
+	}
+	m_apCurrentMapData[MapType] = m_pCurrentMapDownload[MapType] ? m_pCurrentMapDownload[MapType]->m_pData : nullptr;
+	m_aCurrentMapSize[MapType] = m_pCurrentMapDownload[MapType] ? Size : 0;
+	m_aCurrentMapCrc[MapType] = m_pCurrentMapDownload[MapType] ? m_pCurrentMapDownload[MapType]->m_Crc : 0;
+	m_aCurrentMapSha256[MapType] = m_pCurrentMapDownload[MapType] ? m_pCurrentMapDownload[MapType]->m_Sha256 : SHA256_DIGEST{};
+}
+
 void CServer::SetMapDownloadData(void *pData, int Size)
 {
 	if(pData == nullptr || Size <= 0)
 		return;
 
-	free(m_apCurrentMapData[MAP_TYPE_SIX]);
-	m_apCurrentMapData[MAP_TYPE_SIX] = (unsigned char *)pData;
-	m_aCurrentMapSize[MAP_TYPE_SIX] = Size;
-	m_aCurrentMapSha256[MAP_TYPE_SIX] = sha256(pData, Size);
-	m_aCurrentMapCrc[MAP_TYPE_SIX] = crc32(0, (const unsigned char *)pData, Size);
+	SetMapDownloadDataForType(MAP_TYPE_SIX, pData, (unsigned)Size);
 
 	char aSha256[SHA256_MAXSTRSIZE];
 	sha256_str(m_aCurrentMapSha256[MAP_TYPE_SIX], aSha256, sizeof(aSha256));
 	dbg_msg("minetee", "generated map now downloads as %d bytes, sha256 %s", Size, aSha256);
 }
+
+namespace {
+enum class EMapFileStatus
+{
+	INVALID,
+	VALID,
+	UNMARKED_EMPTY_SKELETON,
+};
+
+bool HasMapGenerationMarker(CDataFileReader &Reader)
+{
+	// Keep in sync with CMapGen::GENERATION_COMPLETE_MARKER. The marker is
+	// private map metadata and deliberately does not alter network messages.
+	static constexpr unsigned char MARKER[] = {'M', 'T', 'G', 'E', 'N', 1, 0, 0, 0};
+	for(int Index = 0; Index < Reader.NumData(); ++Index)
+	{
+		const int Size = Reader.GetDataSize(Index);
+		if(Size == (int)sizeof(MARKER) && Reader.GetData(Index) &&
+			mem_comp(Reader.GetData(Index), MARKER, sizeof(MARKER)) == 0)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+EMapFileStatus InspectMapFile(IStorage *pStorage, const char *pPath)
+{
+	CDataFileReader Reader;
+	if(!Reader.Open(pStorage, pPath, IStorage::TYPE_ALL))
+		return EMapFileStatus::INVALID;
+	const CMapItemVersion *pVersion = static_cast<const CMapItemVersion *>(Reader.FindItem(MAPITEMTYPE_VERSION, 0));
+	if(!pVersion || pVersion->m_Version != CMapItemVersion::CURRENT_VERSION)
+		return EMapFileStatus::INVALID;
+	// A marked all-air world was intentionally emptied and must not be
+	// regenerated on the next boot.
+	if(HasMapGenerationMarker(Reader))
+		return EMapFileStatus::VALID;
+
+	bool FoundMineTeeLayer = false;
+	bool AllAir = true;
+	int LayersStart, LayersNum;
+	Reader.GetType(MAPITEMTYPE_LAYER, &LayersStart, &LayersNum);
+	for(int Index = 0; Index < LayersNum; ++Index)
+	{
+		int Type = 0;
+		void *pItem = Reader.GetItem(LayersStart + Index, &Type, nullptr);
+		const int ItemSize = Reader.GetItemSize(LayersStart + Index);
+		if(!pItem || ItemSize < (int)sizeof(CMapItemLayer))
+			return EMapFileStatus::INVALID;
+		const CMapItemLayer *pLayer = static_cast<const CMapItemLayer *>(pItem);
+		if(Type != MAPITEMTYPE_LAYER || pLayer->m_Type != LAYERTYPE_TILES)
+			continue;
+		// Original MineTee layer structs end at m_aName and predate DDNet's
+		// tele/speedup/front/switch/tune fields. Validate only the shared prefix.
+		if(ItemSize < (int)offsetof(CMapItemLayerTilemap, m_Tele))
+			return EMapFileStatus::INVALID;
+		const CMapItemLayerTilemap *pTilemap = static_cast<const CMapItemLayerTilemap *>(pItem);
+		if(pTilemap->m_Width <= 0 || pTilemap->m_Height <= 0 || pTilemap->m_Data < 0 ||
+			pTilemap->m_Data >= Reader.NumData())
+		{
+			return EMapFileStatus::INVALID;
+		}
+		const int64_t NumTiles = (int64_t)pTilemap->m_Width * pTilemap->m_Height;
+		if(NumTiles > std::numeric_limits<int>::max() / (int)sizeof(CTile))
+			return EMapFileStatus::INVALID;
+		const int RequiredSize = (int)NumTiles * (int)sizeof(CTile);
+		if(Reader.GetDataSize(pTilemap->m_Data) < RequiredSize)
+			return EMapFileStatus::INVALID;
+		const CTile *pTiles = static_cast<const CTile *>(Reader.GetData(pTilemap->m_Data));
+		if(!pTiles)
+			return EMapFileStatus::INVALID;
+		for(int64_t Tile = 0; Tile < NumTiles; ++Tile)
+			AllAir = AllAir && pTiles[Tile].m_Index == 0;
+
+		char aName[13];
+		IntsToStr(pTilemap->m_aName, sizeof(pTilemap->m_aName) / sizeof(int), aName);
+		aName[sizeof(aName) - 1] = '\0';
+		FoundMineTeeLayer = FoundMineTeeLayer || str_comp_nocase(aName, "mt-break") == 0;
+	}
+	if(FoundMineTeeLayer && AllAir)
+		return EMapFileStatus::UNMARKED_EMPTY_SKELETON;
+	return EMapFileStatus::VALID;
+}
+
+bool LoadMineteeTileset(IStorage *pStorage, CImageInfo *pImage)
+{
+	char aPath[IO_MAX_PATH_LENGTH];
+	IOHANDLE File = pStorage->OpenFile("mapres/minetee.png", IOFLAG_READ, IStorage::TYPE_ALL, aPath, sizeof(aPath));
+	if(!File)
+		return false;
+	io_seek(File, 0, IOSEEK_END);
+	const unsigned FileSize = io_tell(File);
+	io_seek(File, 0, IOSEEK_START);
+	if(FileSize == 0 || FileSize > 64 * 1024 * 1024)
+	{
+		io_close(File);
+		return false;
+	}
+	TImageByteBuffer ByteBuffer(FileSize);
+	const bool Read = io_read(File, ByteBuffer.data(), FileSize) == FileSize;
+	io_close(File);
+	if(!Read)
+		return false;
+
+	SImageByteBuffer ImageByteBuffer(&ByteBuffer);
+	uint8_t *pData = nullptr;
+	EImageFormat Format = IMAGE_FORMAT_R;
+	int PngliteIncompatible = 0;
+	if(!::LoadPNG(ImageByteBuffer, aPath, PngliteIncompatible, pImage->m_Width, pImage->m_Height, pData, Format) ||
+		(pImage->m_Width <= 0 || pImage->m_Height <= 0 || (Format != IMAGE_FORMAT_RGB && Format != IMAGE_FORMAT_RGBA)))
+	{
+		free(pData);
+		return false;
+	}
+	pImage->m_Format = Format == IMAGE_FORMAT_RGB ? CImageInfo::FORMAT_RGB : CImageInfo::FORMAT_RGBA;
+	pImage->m_pData = pData;
+	return true;
+}
+} // namespace
 
 // MineTee: write an empty MineTee world, ported part of MineTee's CServer::LoadMap generation hook
 bool CServer::GenerateMap(const char *pMapName)
@@ -2645,8 +2829,16 @@ bool CServer::GenerateMap(const char *pMapName)
 	// the map storage folder may not exist on a fresh server
 	Storage()->CreateFolder("maps", IStorage::TYPE_SAVE);
 
+	CImageInfo Tileset;
+	const CImageInfo *pTileset = nullptr;
+	if(LoadMineteeTileset(Storage(), &Tileset))
+		pTileset = &Tileset;
+	else
+		dbg_msg("mapgen", "MineTee tileset 'mapres/minetee.png' unavailable; using external map image fallback");
 	CDataFileWriter Writer;
-	if(!Writer.CreateEmptyMineTeeMap(Storage(), aBuf, Width, Height))
+	const bool Created = Writer.CreateEmptyMineTeeMap(Storage(), aBuf, Width, Height, pTileset);
+	free(Tileset.m_pData);
+	if(!Created)
 	{
 		dbg_msg("mapgen", "failed to generate map '%s'", pMapName);
 		return false;
@@ -2666,20 +2858,160 @@ void CServer::ChangeMap(const char *pMap)
 int CServer::LoadMap(const char *pMapName)
 {
 	m_MapReload = false;
-	m_MapGenerated = false; // MineTee
 
-	char aBuf[IO_MAX_PATH_LENGTH];
-	str_format(aBuf, sizeof(aBuf), "maps/%s.map", pMapName);
-	GameServer()->OnMapChange(aBuf, sizeof(aBuf));
-
-	if(!m_pMap->Load(aBuf))
+	// Keep a complete rollback snapshot. In particular, a late candidate read or
+	// map-reader failure must not strand clients on B's name or download data
+	// while the game context still belongs to A.
+	const bool OldMapGenerated = m_MapGenerated;
+	char aOldMap[IO_MAX_PATH_LENGTH];
+	char aOldMapPath[IO_MAX_PATH_LENGTH];
+	str_copy(aOldMap, m_aCurrentMap, sizeof(aOldMap));
+	str_copy(aOldMapPath, m_aCurrentMapPath, sizeof(aOldMapPath));
+	std::shared_ptr<CMapDownloadData> aOldDownloads[NUM_MAP_TYPES];
+	unsigned char *apOldMapData[NUM_MAP_TYPES];
+	unsigned OldMapSizes[NUM_MAP_TYPES];
+	unsigned OldMapCrcs[NUM_MAP_TYPES];
+	SHA256_DIGEST aOldMapSha256[NUM_MAP_TYPES];
+	for(int MapType = 0; MapType < NUM_MAP_TYPES; ++MapType)
 	{
-		// MineTee: generate a fresh world when the configured map file is missing
-		if(!Config()->m_SvMapGenerate || Storage()->FileExists(aBuf, IStorage::TYPE_SAVE) || !GenerateMap(pMapName))
-			return 0;
-		if(!m_pMap->Load(aBuf))
-			return 0;
-		m_MapGenerated = true;
+		aOldDownloads[MapType] = m_pCurrentMapDownload[MapType];
+		apOldMapData[MapType] = m_apCurrentMapData[MapType];
+		OldMapSizes[MapType] = m_aCurrentMapSize[MapType];
+		OldMapCrcs[MapType] = m_aCurrentMapCrc[MapType];
+		aOldMapSha256[MapType] = m_aCurrentMapSha256[MapType];
+	}
+	auto RestoreCurrentMap = [&]() {
+		if(aOldMap[0] != '\0')
+		{
+			char aRestorePath[IO_MAX_PATH_LENGTH];
+			str_copy(aRestorePath, aOldMapPath, sizeof(aRestorePath));
+			// A successful pre-reload SaveMap atomically replaces maps/A.map.
+			// Prefer that filled reader over the older original-world inode.
+			char aSavedMapPath[IO_MAX_PATH_LENGTH];
+			str_format(aSavedMapPath, sizeof(aSavedMapPath), "maps/%s.map", aOldMap);
+			if(Storage()->FileExists(aSavedMapPath, IStorage::TYPE_ALL))
+				str_copy(aRestorePath, aSavedMapPath, sizeof(aRestorePath));
+			if(aRestorePath[0] == '\0')
+				str_format(aRestorePath, sizeof(aRestorePath), "maps/%s.map", aOldMap);
+			if(!m_pMap->Load(aRestorePath))
+				dbg_msg("server", "failed to restore map '%s' from '%s'", aOldMap, aRestorePath);
+			str_copy(m_aCurrentMap, aOldMap, sizeof(m_aCurrentMap));
+			str_copy(m_aCurrentMapPath, aRestorePath, sizeof(m_aCurrentMapPath));
+		}
+		else
+		{
+			m_aCurrentMap[0] = '\0';
+			m_aCurrentMapPath[0] = '\0';
+		}
+		for(int MapType = 0; MapType < NUM_MAP_TYPES; ++MapType)
+		{
+			m_pCurrentMapDownload[MapType] = aOldDownloads[MapType];
+			m_apCurrentMapData[MapType] = apOldMapData[MapType];
+			m_aCurrentMapSize[MapType] = OldMapSizes[MapType];
+			m_aCurrentMapCrc[MapType] = OldMapCrcs[MapType];
+			m_aCurrentMapSha256[MapType] = aOldMapSha256[MapType];
+		}
+		m_MapGenerated = OldMapGenerated;
+		return 0;
+	};
+
+	m_MapGenerated = false;
+	char aMapPath[IO_MAX_PATH_LENGTH];
+	char aWorldMapPath[IO_MAX_PATH_LENGTH];
+	str_format(aMapPath, sizeof(aMapPath), "maps/%s.map", pMapName);
+	str_format(aWorldMapPath, sizeof(aWorldMapPath), "worlds/%s/%s.map", pMapName, pMapName);
+	const bool MapFileExists = Storage()->FileExists(aMapPath, IStorage::TYPE_ALL);
+	const bool WorldMapFileExists = Storage()->FileExists(aWorldMapPath, IStorage::TYPE_ALL);
+	const EMapFileStatus MapStatus = MapFileExists ? InspectMapFile(Storage(), aMapPath) : EMapFileStatus::INVALID;
+
+	char aSelectedPath[IO_MAX_PATH_LENGTH] = {0};
+	void *pMapData = nullptr;
+	unsigned MapDataSize = 0;
+	bool Generated = false;
+	auto TryCandidate = [&](const char *pCandidatePath) {
+		char aChangePath[IO_MAX_PATH_LENGTH];
+		str_copy(aChangePath, pCandidatePath, sizeof(aChangePath));
+		GameServer()->OnMapChange(aChangePath, sizeof(aChangePath));
+		void *pData = nullptr;
+		unsigned DataSize = 0;
+		if(!Storage()->ReadFile(aChangePath, IStorage::TYPE_ALL, &pData, &DataSize) || pData == nullptr || DataSize == 0)
+		{
+			free(pData);
+			return false;
+		}
+		if(!m_pMap->Load(aChangePath))
+		{
+			free(pData);
+			return false;
+		}
+		str_copy(aSelectedPath, pCandidatePath, sizeof(aSelectedPath));
+		pMapData = pData;
+		MapDataSize = DataSize;
+		return true;
+	};
+
+	bool Loaded = false;
+	if(MapFileExists && MapStatus != EMapFileStatus::INVALID)
+	{
+		// An unmarked all-air primary is only a replaceable generation skeleton.
+		// Never hide a valid original world behind that skeleton.
+		if(MapStatus != EMapFileStatus::UNMARKED_EMPTY_SKELETON ||
+			(!WorldMapFileExists && !Config()->m_SvMapGenerate))
+		{
+			Loaded = TryCandidate(aMapPath);
+		}
+	}
+	if(!Loaded && WorldMapFileExists)
+		Loaded = TryCandidate(aWorldMapPath);
+
+	const bool CanGenerate = Config()->m_SvMapGenerate && !WorldMapFileExists &&
+		(!MapFileExists || MapStatus == EMapFileStatus::UNMARKED_EMPTY_SKELETON);
+	if(!Loaded && CanGenerate && GenerateMap(pMapName))
+	{
+		Generated = true;
+		Loaded = TryCandidate(aMapPath);
+	}
+	if(!Loaded)
+	{
+		free(pMapData);
+		return RestoreCurrentMap();
+	}
+
+	// No failure returns remain after adopting the candidate. Existing clients
+	// keep their old shared download generation until this point.
+	SetMapDownloadDataForType(MAP_TYPE_SIX, pMapData, MapDataSize);
+	pMapData = nullptr;
+	str_copy(m_aCurrentMap, pMapName, sizeof(m_aCurrentMap));
+	str_copy(m_aCurrentMapPath, aSelectedPath, sizeof(m_aCurrentMapPath));
+	m_MapGenerated = Generated;
+
+	// MineTee's 0.7 map representation is not regenerated with the 0.6 world.
+	// Disable it only for MineTee maps and restore the setting from before the
+	// first MineTee map when a later map leaves that gametype. Repeated MineTee
+	// reloads must not overwrite the saved value with the temporary zero.
+	const bool MineTeeMap = str_comp_nocase(Config()->m_SvGametype, "minetee") == 0;
+	if(MineTeeMap)
+	{
+		if(!m_SixupDisabledForMineTee)
+		{
+			m_SvSixupBeforeMineTee = Config()->m_SvSixup;
+			m_SixupDisabledForMineTee = true;
+		}
+		if(Config()->m_SvSixup)
+		{
+			Config()->m_SvSixup = 0;
+			if(m_pRegister)
+				m_pRegister->OnConfigChange();
+			Console()->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "sixup", "disabling 0.7 compatibility for MineTee maps");
+		}
+	}
+	else if(m_SixupDisabledForMineTee)
+	{
+		Config()->m_SvSixup = m_SvSixupBeforeMineTee;
+		m_SixupDisabledForMineTee = false;
+		if(m_pRegister)
+			m_pRegister->OnConfigChange();
+		Console()->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "sixup", "restoring the previous 0.7 compatibility setting");
 	}
 
 	// stop recording when we change map
@@ -2702,58 +3034,41 @@ int CServer::LoadMap(const char *pMapName)
 	// reinit snapshot ids
 	m_IDPool.TimeoutIDs();
 
-	// get the crc of the map
-	m_aCurrentMapSha256[MAP_TYPE_SIX] = m_pMap->Sha256();
-	m_aCurrentMapCrc[MAP_TYPE_SIX] = m_pMap->Crc();
 	char aBufMsg[256];
 	char aSha256[SHA256_MAXSTRSIZE];
+	m_aCurrentMapSha256[MAP_TYPE_SIX] = m_pCurrentMapDownload[MAP_TYPE_SIX]->m_Sha256;
+	m_aCurrentMapCrc[MAP_TYPE_SIX] = m_pCurrentMapDownload[MAP_TYPE_SIX]->m_Crc;
 	sha256_str(m_aCurrentMapSha256[MAP_TYPE_SIX], aSha256, sizeof(aSha256));
-	str_format(aBufMsg, sizeof(aBufMsg), "%s sha256 is %s", aBuf, aSha256);
+	str_format(aBufMsg, sizeof(aBufMsg), "%s sha256 is %s", aSelectedPath, aSha256);
 	Console()->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "server", aBufMsg);
-
-	str_copy(m_aCurrentMap, pMapName);
-
-	// load complete map into memory for download
-	{
-		free(m_apCurrentMapData[MAP_TYPE_SIX]);
-		void *pData;
-		Storage()->ReadFile(aBuf, IStorage::TYPE_ALL, &pData, &m_aCurrentMapSize[MAP_TYPE_SIX]);
-		m_apCurrentMapData[MAP_TYPE_SIX] = (unsigned char *)pData;
-	}
 
 	// load sixup version of the map
 	if(Config()->m_SvSixup)
 	{
-		str_format(aBuf, sizeof(aBuf), "maps7/%s.map", pMapName);
-		void *pData;
-		if(!Storage()->ReadFile(aBuf, IStorage::TYPE_ALL, &pData, &m_aCurrentMapSize[MAP_TYPE_SIXUP]))
+		char aSixupPath[IO_MAX_PATH_LENGTH];
+		str_format(aSixupPath, sizeof(aSixupPath), "maps7/%s.map", pMapName);
+		void *pData = nullptr;
+		unsigned MapSize = 0;
+		if(!Storage()->ReadFile(aSixupPath, IStorage::TYPE_ALL, &pData, &MapSize) || pData == nullptr || MapSize == 0)
 		{
+			free(pData);
 			Config()->m_SvSixup = 0;
 			if(m_pRegister)
-			{
 				m_pRegister->OnConfigChange();
-			}
-			str_format(aBufMsg, sizeof(aBufMsg), "couldn't load map %s", aBuf);
+			str_format(aBufMsg, sizeof(aBufMsg), "couldn't load map %s", aSixupPath);
 			Console()->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "sixup", aBufMsg);
 			Console()->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "sixup", "disabling 0.7 compatibility");
 		}
 		else
 		{
-			free(m_apCurrentMapData[MAP_TYPE_SIXUP]);
-			m_apCurrentMapData[MAP_TYPE_SIXUP] = (unsigned char *)pData;
-
-			m_aCurrentMapSha256[MAP_TYPE_SIXUP] = sha256(m_apCurrentMapData[MAP_TYPE_SIXUP], m_aCurrentMapSize[MAP_TYPE_SIXUP]);
-			m_aCurrentMapCrc[MAP_TYPE_SIXUP] = crc32(0, m_apCurrentMapData[MAP_TYPE_SIXUP], m_aCurrentMapSize[MAP_TYPE_SIXUP]);
+			SetMapDownloadDataForType(MAP_TYPE_SIXUP, pData, MapSize);
 			sha256_str(m_aCurrentMapSha256[MAP_TYPE_SIXUP], aSha256, sizeof(aSha256));
-			str_format(aBufMsg, sizeof(aBufMsg), "%s sha256 is %s", aBuf, aSha256);
+			str_format(aBufMsg, sizeof(aBufMsg), "%s sha256 is %s", aSixupPath, aSha256);
 			Console()->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "sixup", aBufMsg);
 		}
 	}
 	if(!Config()->m_SvSixup)
-	{
-		free(m_apCurrentMapData[MAP_TYPE_SIXUP]);
-		m_apCurrentMapData[MAP_TYPE_SIXUP] = 0;
-	}
+		SetMapDownloadDataForType(MAP_TYPE_SIXUP, nullptr, 0);
 
 	for(int i = 0; i < MAX_CLIENTS; i++)
 		m_aPrevStates[i] = m_aClients[i].m_State;
@@ -2933,17 +3248,38 @@ int CServer::Run()
 			// load new map
 			if(m_MapReload || m_CurrentGameTick >= MAX_TICK) // force reload to make sure the ticks stay within a valid range
 			{
+				// Persist client data and save the old world while both its name and
+				// map reader still belong to the current map.
+				for(int i = 0; i < MAX_CLIENTS; i++)
+				{
+					if(m_aClients[i].m_State == CClient::STATE_INGAME)
+					{
+						m_aClients[i].m_HasPersistentData = GameServer()->OnClientDataPersist(i, m_aClients[i].m_pPersistentData);
+					}
+				}
+				const bool PreMapChangeSaved = GameServer()->OnPreMapChange();
+				if(!PreMapChangeSaved)
+				{
+					// Keep playing A. In particular, do not leave sv_map pointing at B
+					// after a failed pre-save or retry the same change every tick.
+					m_MapReload = false;
+					str_copy(Config()->m_SvMap, m_aCurrentMap, sizeof(Config()->m_SvMap));
+					GameServer()->OnMapLoadFailed(false);
+					Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "server", "map change aborted because the current world could not be saved");
+				}
 				// load map
-				if(LoadMap(Config()->m_SvMap))
+				else if(LoadMap(Config()->m_SvMap))
 				{
 					// new map loaded
 
-					// ask the game to for the data it wants to persist past a map change
-					for(int i = 0; i < MAX_CLIENTS; i++)
+					// A map reload can disable sixup. Drop those connections while
+					// the old game context is still alive, before resetting clients.
+					if(!Config()->m_SvSixup)
 					{
-						if(m_aClients[i].m_State == CClient::STATE_INGAME)
+						for(int ClientID = 0; ClientID < MAX_CLIENTS; ++ClientID)
 						{
-							m_aClients[i].m_HasPersistentData = GameServer()->OnClientDataPersist(i, m_aClients[i].m_pPersistentData);
+							if(m_aClients[ClientID].m_Sixup && m_aClients[ClientID].m_State != CClient::STATE_EMPTY)
+								m_NetServer.Drop(ClientID, "0.7 compatibility is disabled for this map");
 						}
 					}
 
@@ -2958,9 +3294,12 @@ int CServer::Run()
 							continue;
 
 						bool HasPersistentData = m_aClients[ClientID].m_HasPersistentData;
+						const bool FakeClient = m_aClients[ClientID].m_FakeClient;
 						m_aClients[ClientID].Reset();
 						m_aClients[ClientID].m_HasPersistentData = HasPersistentData;
-						m_aClients[ClientID].m_State = CClient::STATE_CONNECTING;
+						// InitClientBot accepts only empty slots. Real peers reconnect in
+						// CONNECTING, while fake bots are recreated by InitBots on every map.
+						m_aClients[ClientID].m_State = FakeClient ? CClient::STATE_EMPTY : CClient::STATE_CONNECTING;
 					}
 
 					m_GameStartTime = time_get();
@@ -2992,6 +3331,7 @@ int CServer::Run()
 				}
 				else
 				{
+					GameServer()->OnMapLoadFailed(true);
 					str_format(aBuf, sizeof(aBuf), "failed to load map. mapname='%s'", Config()->m_SvMap);
 					Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "server", aBuf);
 					str_copy(Config()->m_SvMap, m_aCurrentMap);
@@ -3579,6 +3919,7 @@ void CServer::DemoRecorder_HandleAutoStart()
 		str_timestamp(aDate, sizeof(aDate));
 		str_format(aFilename, sizeof(aFilename), "demos/%s_%s.demo", "auto/autorecord", aDate);
 		m_aDemoRecorder[MAX_CLIENTS].Start(Storage(), m_pConsole, aFilename, GameServer()->NetVersion(), m_aCurrentMap, m_aCurrentMapSha256[MAP_TYPE_SIX], m_aCurrentMapCrc[MAP_TYPE_SIX], "server", m_aCurrentMapSize[MAP_TYPE_SIX], m_apCurrentMapData[MAP_TYPE_SIX]);
+		RecordCapabilities(MAX_CLIENTS);
 		if(Config()->m_SvAutoDemoMax)
 		{
 			// clean up auto recorded demos
@@ -3610,6 +3951,7 @@ void CServer::StartRecord(int ClientID)
 		char aFilename[IO_MAX_PATH_LENGTH];
 		str_format(aFilename, sizeof(aFilename), "demos/%s_%d_%d_tmp.demo", m_aCurrentMap, m_NetServer.Address().port, ClientID);
 		m_aDemoRecorder[ClientID].Start(Storage(), Console(), aFilename, GameServer()->NetVersion(), m_aCurrentMap, m_aCurrentMapSha256[MAP_TYPE_SIX], m_aCurrentMapCrc[MAP_TYPE_SIX], "server", m_aCurrentMapSize[MAP_TYPE_SIX], m_apCurrentMapData[MAP_TYPE_SIX]);
+		RecordCapabilities(ClientID);
 	}
 }
 
@@ -3644,6 +3986,7 @@ void CServer::ConRecord(IConsole::IResult *pResult, void *pUser)
 		str_format(aFilename, sizeof(aFilename), "demos/demo_%s.demo", aDate);
 	}
 	pServer->m_aDemoRecorder[MAX_CLIENTS].Start(pServer->Storage(), pServer->Console(), aFilename, pServer->GameServer()->NetVersion(), pServer->m_aCurrentMap, pServer->m_aCurrentMapSha256[MAP_TYPE_SIX], pServer->m_aCurrentMapCrc[MAP_TYPE_SIX], "server", pServer->m_aCurrentMapSize[MAP_TYPE_SIX], pServer->m_apCurrentMapData[MAP_TYPE_SIX]);
+	pServer->RecordCapabilities(MAX_CLIENTS);
 }
 
 void CServer::ConStopRecord(IConsole::IResult *pResult, void *pUser)

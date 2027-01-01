@@ -275,9 +275,13 @@ void CClient::SendClientCapabilities()
 	// Answer only the capabilities the server actually advertised. In
 	// particular, a non-MineTee server must never receive an extended-cell
 	// capability response from this client.
-	const int Flags = ServerHasCapability(SERVERCAPFLAG_MINETEEEXTENDEDCELLS) ?
-						  CLIENTCAPFLAG_MINETEEEXTENDEDCELLS :
-						  0;
+	int Flags = 0;
+	if(ServerHasCapability(SERVERCAPFLAG_MINETEEEXTENDEDCELLS))
+		Flags |= CLIENTCAPFLAG_MINETEEEXTENDEDCELLS;
+	if(ServerHasCapability(SERVERCAPFLAG_MINETEE_LARGEINPUT))
+		Flags |= CLIENTCAPFLAG_MINETEE_LARGEINPUT;
+	if(ServerHasCapability(SERVERCAPFLAG_MINETEE_PICKUPART))
+		Flags |= CLIENTCAPFLAG_MINETEE_PICKUPART;
 	CMsgPacker Msg(NETMSG_CAPABILITIES, true);
 	Msg.AddInt(CLIENTCAP_CURVERSION);
 	Msg.AddInt(Flags);
@@ -1414,7 +1418,7 @@ static CServerCapabilities GetServerCapabilities(int Version, int Flags)
 	if(Version >= 5)
 		Result.m_Flags |= Flags & SERVERCAPFLAG_SYNCWEAPONINPUT;
 	if(Version >= 6)
-		Result.m_Flags |= Flags & SERVERCAPFLAG_MINETEEEXTENDEDCELLS;
+		Result.m_Flags |= Flags & (SERVERCAPFLAG_MINETEEEXTENDEDCELLS | SERVERCAPFLAG_MINETEE_LARGEINPUT | SERVERCAPFLAG_MINETEE_PICKUPART);
 	return Result;
 }
 
@@ -3748,6 +3752,20 @@ void CClient::Con_DemoSpeed(IConsole::IResult *pResult, void *pUserData)
 	pSelf->m_DemoPlayer.SetSpeed(pResult->GetFloat(0));
 }
 
+void CClient::RecordServerCapabilities(CDemoRecorder &Recorder)
+{
+	if(!Recorder.IsRecording() || !m_ServerSentCapabilities)
+		return;
+	// Capabilities arrive before auto, replay and race recorders start. Store the
+	// current advertisement so playback can enable the same extensions.
+	CMsgPacker Msg(NETMSG_CAPABILITIES, true);
+	Msg.AddInt(SERVERCAP_CURVERSION);
+	Msg.AddInt(m_ServerCapabilities.m_Flags);
+	CPacker Pack;
+	RepackMsg(&Msg, Pack);
+	Recorder.RecordMessage(Pack.Data(), Pack.Size());
+}
+
 void CClient::DemoRecorder_Start(const char *pFilename, bool WithTimestamp, int Recorder, bool Verbose)
 {
 	if(State() != IClient::STATE_ONLINE)
@@ -3768,18 +3786,7 @@ void CClient::DemoRecorder_Start(const char *pFilename, bool WithTimestamp, int 
 			str_format(aFilename, sizeof(aFilename), "demos/%s.demo", pFilename);
 
 		m_aDemoRecorder[Recorder].Start(Storage(), m_pConsole, aFilename, GameClient()->NetVersion(), m_aCurrentMap, m_pMap->Sha256(), m_pMap->Crc(), "client", m_pMap->MapSize(), 0, m_pMap->File());
-		if(m_aDemoRecorder[Recorder].IsRecording() && m_ServerSentCapabilities)
-		{
-			// Capabilities are sent before the map and before auto-demo recording
-			// starts. Store the current advertisement so playback can enable the
-			// same MineTee extensions without a network response.
-			CMsgPacker Msg(NETMSG_CAPABILITIES, true);
-			Msg.AddInt(SERVERCAP_CURVERSION);
-			Msg.AddInt(m_ServerCapabilities.m_Flags);
-			CPacker Pack;
-			RepackMsg(&Msg, Pack);
-			m_aDemoRecorder[Recorder].RecordMessage(Pack.Data(), Pack.Size());
-		}
+		RecordServerCapabilities(m_aDemoRecorder[Recorder]);
 	}
 }
 
@@ -4689,7 +4696,10 @@ void CClient::RaceRecord_Start(const char *pFilename)
 	if(State() != IClient::STATE_ONLINE)
 		m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "demorec/record", "client is not online");
 	else
+	{
 		m_aDemoRecorder[RECORDER_RACE].Start(Storage(), m_pConsole, pFilename, GameClient()->NetVersion(), m_aCurrentMap, m_pMap->Sha256(), m_pMap->Crc(), "client", m_pMap->MapSize(), 0, m_pMap->File());
+		RecordServerCapabilities(m_aDemoRecorder[RECORDER_RACE]);
+	}
 }
 
 void CClient::RaceRecord_Stop()

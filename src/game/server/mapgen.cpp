@@ -12,6 +12,18 @@
 #include <game/layers.h>
 #include <game/mapitems.h>
 
+namespace
+{
+// Private data-block metadata; it does not alter map items or network messages.
+constexpr unsigned char GENERATION_COMPLETE_MARKER[] = {'M', 'T', 'G', 'E', 'N', 1, 0, 0, 0};
+
+bool IsGenerationCompleteMarker(const void *pData, int Size)
+{
+	return pData != nullptr && Size == (int)sizeof(GENERATION_COMPLETE_MARKER) &&
+	       mem_comp(pData, GENERATION_COMPLETE_MARKER, sizeof(GENERATION_COMPLETE_MARKER)) == 0;
+}
+} // namespace
+
 CMapGen::CMapGen()
 {
 	m_pLayers = 0x0;
@@ -142,6 +154,19 @@ void CMapGen::FillMap(int Seed)
 	dbg_msg("mapgen", "map successfully generated in %.5fs", (float)(time_get()-TotalTime)/time_freq());
 }
 
+bool CMapGen::IsGenerationComplete() const
+{
+	if(m_pLayers == nullptr || m_pLayers->Map() == nullptr)
+		return false;
+	IMap *pMap = m_pLayers->Map();
+	for(int Index = 0; Index < pMap->NumData(); ++Index)
+	{
+		if(IsGenerationCompleteMarker(pMap->GetData(Index), pMap->GetDataSize(Index)))
+			return true;
+	}
+	return false;
+}
+
 // MineTee: ported part of MineTee's CGameContext::OnSendMap, which re-serialized the
 // in-memory map right before handing it to the client downloader. The server engine
 // captured the map file before FillMap() ran, so write the filled datafile here and
@@ -176,11 +201,15 @@ bool CMapGen::WriteFilledMap(IStorage *pStorage, const char *pFileName, void **p
 		{
 			int Size = pMap->GetDataSize(i);
 			void *pData = pMap->GetData(i);
+			if(IsGenerationCompleteMarker(pData, Size))
+				continue; // write one current marker below
 			if(!pData || Size <= 0)
 				Writer.AddData(0, nullptr);
 			else if(Writer.AddData(Size, pData) == -1)
 				return false;
 		}
+		if(Writer.AddData(sizeof(GENERATION_COMPLETE_MARKER), GENERATION_COMPLETE_MARKER) == -1)
+			return false;
 
 		Writer.Finish();
 	}

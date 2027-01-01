@@ -343,8 +343,11 @@ void CKillMessages::OnRender()
 		x -= 32.0f;
 		if(m_aKillmsgs[r].m_Weapon >= 0)
 		{
-			Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeapons[m_aKillmsgs[r].m_Weapon]);
-			Graphics()->RenderQuadContainerAsSprite(m_SpriteQuadContainerIndex, 4 + m_aKillmsgs[r].m_Weapon, x, y + 28);
+			// Extended MineTee ids have no DDNet weapon sprite slot. Keep the
+			// kill feed readable with the hammer fallback.
+			const int Weapon = m_aKillmsgs[r].m_Weapon < NUM_WEAPONS ? m_aKillmsgs[r].m_Weapon : WEAPON_HAMMER;
+			Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeapons[Weapon]);
+			Graphics()->RenderQuadContainerAsSprite(m_SpriteQuadContainerIndex, 4 + Weapon, x, y + 28);
 		}
 		x -= 52.0f;
 

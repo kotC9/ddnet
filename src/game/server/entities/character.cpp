@@ -194,6 +194,17 @@ void CCharacter::SyncMineTeeInventoryWeapon()
 		return;
 	}
 
+	if(IsExtendedWeaponCell(Cell.m_ItemId))
+	{
+		// Stone and iron hammers use the hammer hit path but consume their own
+		// extended inventory stack rather than the wooden hammer stack.
+		if(m_Core.m_ActiveWeapon != WEAPON_HAMMER)
+			SetWeapon(WEAPON_HAMMER);
+		m_Core.m_aWeapons[WEAPON_HAMMER].m_Got = true;
+		m_Core.m_aWeapons[WEAPON_HAMMER].m_Ammo = Cell.m_Amount;
+		return;
+	}
+
 	// A block cell has no DDNet weapon of its own. Keep the hammer as the
 	// snapshot weapon but suppress its swing until a weapon cell is selected.
 	if(m_Core.m_ActiveWeapon != WEAPON_HAMMER)
@@ -527,7 +538,7 @@ void CCharacter::Construct()
 
 	CCellData &Cell = m_pPlayer->m_aInventory[m_ActiveInventoryItem];
 	const int ActiveItem = Cell.m_ItemId;
-	const bool Hammer = ActiveItem == WEAPON_HAMMER + 1;
+	const bool Hammer = ActiveItem == WEAPON_HAMMER + 1 || IsExtendedWeaponCell(ActiveItem);
 	const int ActiveBlock = ActiveItem - NUM_WEAPONS;
 	if(!Hammer && (ActiveItem <= NUM_WEAPONS || ActiveBlock <= 0 || ActiveBlock >= CBlockManager::MAX_BLOCKS || Cell.m_Amount == 0))
 		return;
@@ -579,6 +590,33 @@ void CCharacter::Construct()
 	}
 	pController->SyncInventoryCells();
 	m_ReloadTimer = Server()->TickSpeed() / 8;
+}
+
+void CCharacter::SendExtraProjectiles(const CNetObj_Projectile *pProjectiles, int NumProjectiles)
+{
+	if(pProjectiles == nullptr || NumProjectiles <= 0 || NumProjectiles > 32 ||
+		str_comp_nocase(GameServer()->GameType(), "MineTee") != 0)
+		return;
+
+	CMsgPacker Msg(NETMSGTYPE_SV_EXTRAPROJECTILE, false, true); // MineTee-only; retain it in 0.6 demos
+	Msg.AddInt(NumProjectiles);
+	for(int Index = 0; Index < NumProjectiles; ++Index)
+	{
+		const int *pInts = (const int *)&pProjectiles[Index];
+		for(unsigned Int = 0; Int < sizeof(CNetObj_Projectile) / sizeof(int); ++Int)
+			Msg.AddInt(pInts[Int]);
+	}
+
+	// Record once for demos. Capable live peers receive the same message without
+	// a second server-demo record; old peers continue using snapshots.
+	Server()->SendMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NOSEND, SERVER_DEMO_CLIENT);
+	for(int ClientID = 0; ClientID < Server()->MaxClients(); ++ClientID)
+	{
+		if(!Server()->ClientIngame(ClientID) || Server()->IsSixup(ClientID) ||
+			!Server()->ClientHasCapability(ClientID, CLIENTCAPFLAG_MINETEEEXTENDEDCELLS))
+			continue;
+		Server()->SendMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientID);
+	}
 }
 
 void CCharacter::FireWeapon()
@@ -652,8 +690,12 @@ void CCharacter::FireWeapon()
 		Antibot()->OnHammerFire(m_pPlayer->GetCID());
 
 		// MineTee: every swing spends one pickaxe item from the inventory, the
-		// original FireWeapon removes the stack when it runs out (:556-561)
-		if(!GameServer()->GetController()->ConsumeSwingStack(m_pPlayer->GetCID(), WEAPON_HAMMER + 1))
+		// original FireWeapon removes the stack when it runs out (:556-561).
+		// Extended hammers spend their own cell, not the wooden hammer cell.
+		const int ActiveCellItemId = m_ActiveInventoryItem >= 0 && m_ActiveInventoryItem < NUM_MT_CELLS_HOTBAR ?
+									 m_pPlayer->m_aInventory[m_ActiveInventoryItem].m_ItemId :
+									 WEAPON_HAMMER + 1;
+		if(!GameServer()->GetController()->ConsumeSwingStack(m_pPlayer->GetCID(), ActiveCellItemId))
 		{
 			m_ReloadTimer = Server()->TickSpeed() / 8;
 			break;
@@ -717,8 +759,9 @@ void CCharacter::FireWeapon()
 			vec2 Temp = pTarget->m_Core.m_Vel + normalize(Dir + vec2(0.f, -1.1f)) * 10.0f;
 			Temp = ClampVel(pTarget->m_MoveRestrictions, Temp);
 			Temp -= pTarget->m_Core.m_Vel;
+			const int DamageWeapon = IsExtendedWeaponCell(ActiveCellItemId) ? ActiveCellItemId : m_Core.m_ActiveWeapon;
 			pTarget->TakeDamage((vec2(0.f, -1.0f) + Temp) * Strength, g_pData->m_Weapons.m_Hammer.m_pBase->m_Damage,
-				m_pPlayer->GetCID(), m_Core.m_ActiveWeapon);
+				m_pPlayer->GetCID(), DamageWeapon);
 			pTarget->UnFreeze();
 
 			if(m_FreezeHammer)
@@ -752,7 +795,7 @@ void CCharacter::FireWeapon()
 			else
 				Lifetime = (int)(Server()->TickSpeed() * TuningList()[m_TuneZone].m_GunLifetime);
 
-			new CProjectile(
+			CProjectile *pProj = new CProjectile(
 				GameWorld(),
 				WEAPON_GUN, // Type
 				m_pPlayer->GetCID(), // Owner
@@ -762,8 +805,17 @@ void CCharacter::FireWeapon()
 				false, // Freeze
 				false, // Explosive
 				-1, // SoundImpact
-				MouseTarget // InitDir
+				MouseTarget, // InitDir
+				str_comp_nocase(GameServer()->GameType(), "MineTee") == 0 ? 1 : 0, // MineTee damage
+				0.0f, // Force
+				WEAPON_GUN // Weapon
 			);
+			if(str_comp_nocase(GameServer()->GameType(), "MineTee") == 0)
+			{
+				CNetObj_Projectile Extra;
+				pProj->FillInfo(&Extra);
+				SendExtraProjectiles(&Extra, 1);
+			}
 
 			GameServer()->CreateSound(m_Pos, SOUND_GUN_FIRE, TeamMask()); // NOLINT(clang-analyzer-unix.Malloc)
 		}
@@ -772,13 +824,27 @@ void CCharacter::FireWeapon()
 
 	case WEAPON_SHOTGUN:
 	{
-		float LaserReach;
-		if(!m_TuneZone)
-			LaserReach = Tuning()->m_LaserReach;
-		else
-			LaserReach = TuningList()[m_TuneZone].m_LaserReach;
-
-		new CLaser(&GameServer()->m_World, m_Pos, Direction, LaserReach, m_pPlayer->GetCID(), WEAPON_SHOTGUN);
+		// Restore MineTee's five original spread projectiles. DDNet's single
+		// laser was only a placeholder and did not reproduce this weapon.
+		const int ShotSpread = 2;
+		const float Spreading[] = {-0.185f, -0.070f, 0, 0.070f, 0.185f};
+		CNetObj_Projectile aExtra[ShotSpread * 2 + 1];
+		for(int Index = -ShotSpread; Index <= ShotSpread; ++Index)
+		{
+			float Angle = std::atan2(Direction.y, Direction.x) + Spreading[Index + ShotSpread];
+			const float VelocityFactor = 1 - (absolute(Index) / (float)ShotSpread);
+			const float Speed = mix((float)Tuning()->m_ShotgunSpeeddiff, 1.0f, VelocityFactor);
+			const int Lifetime = (int)(Server()->TickSpeed() * Tuning()->m_ShotgunLifetime);
+			CProjectile *pProj = new CProjectile(
+				GameWorld(), WEAPON_SHOTGUN, m_pPlayer->GetCID(), ProjStartPos,
+				vec2(cosf(Angle), sinf(Angle)) * Speed, Lifetime,
+				false, false, -1, MouseTarget,
+				str_comp_nocase(GameServer()->GameType(), "MineTee") == 0 ? 1 : 0,
+				0.0f, WEAPON_SHOTGUN);
+			if(str_comp_nocase(GameServer()->GameType(), "MineTee") == 0)
+			pProj->FillInfo(&aExtra[Index + ShotSpread]);
+		}
+		SendExtraProjectiles(aExtra, ShotSpread * 2 + 1);
 		GameServer()->CreateSound(m_Pos, SOUND_SHOTGUN_FIRE, TeamMask()); // NOLINT(clang-analyzer-unix.Malloc)
 	}
 	break;
@@ -791,7 +857,7 @@ void CCharacter::FireWeapon()
 		else
 			Lifetime = (int)(Server()->TickSpeed() * TuningList()[m_TuneZone].m_GrenadeLifetime);
 
-		new CProjectile(
+		CProjectile *pProj = new CProjectile(
 			GameWorld(),
 			WEAPON_GRENADE, // Type
 			m_pPlayer->GetCID(), // Owner
@@ -801,8 +867,17 @@ void CCharacter::FireWeapon()
 			false, // Freeze
 			true, // Explosive
 			SOUND_GRENADE_EXPLODE, // SoundImpact
-			MouseTarget // MouseTarget
+			MouseTarget, // MouseTarget
+			str_comp_nocase(GameServer()->GameType(), "MineTee") == 0 ? 1 : 0, // MineTee damage
+			0.0f, // Force
+			WEAPON_GRENADE // Weapon
 		);
+		if(str_comp_nocase(GameServer()->GameType(), "MineTee") == 0)
+		{
+			CNetObj_Projectile Extra;
+			pProj->FillInfo(&Extra);
+			SendExtraProjectiles(&Extra, 1);
+		}
 
 		GameServer()->CreateSound(m_Pos, SOUND_GRENADE_FIRE, TeamMask());
 	}
@@ -949,9 +1024,10 @@ void CCharacter::OnDirectInput(CNetObj_PlayerInput *pNewInput)
 		HandleWeaponSwitch();
 		DoInventoryItemSwitch();
 		const bool Paint = (m_LatestInput.m_PlayerFlags & (MineTee::PLAYERFLAG_BGPAINT | MineTee::PLAYERFLAG_FGPAINT)) != 0;
+		const int ActiveCellItemId = m_ActiveInventoryItem >= 0 && m_ActiveInventoryItem < NUM_MT_CELLS_HOTBAR ?
+									 m_pPlayer->m_aInventory[m_ActiveInventoryItem].m_ItemId : 0;
 		const bool ConstructItem = m_ActiveInventoryItem >= 0 && m_ActiveInventoryItem < NUM_MT_CELLS_HOTBAR &&
-			(m_pPlayer->m_aInventory[m_ActiveInventoryItem].m_ItemId == WEAPON_HAMMER + 1 ||
-				m_pPlayer->m_aInventory[m_ActiveInventoryItem].m_ItemId > NUM_WEAPONS);
+			(ActiveCellItemId == WEAPON_HAMMER + 1 || IsExtendedWeaponCell(ActiveCellItemId) || IsBlockCell(ActiveCellItemId));
 		if(Paint && ConstructItem)
 			Construct();
 		else
@@ -1263,12 +1339,30 @@ void CCharacter::Die(int Killer, int Weapon, bool SendKillMsg)
 	// send the kill message
 	if(SendKillMsg && (Team() == TEAM_FLOCK || Teams()->Count(Team()) == 1 || Teams()->GetTeamState(Team()) == CGameTeams::TEAMSTATE_OPEN || Teams()->TeamLocked(Team()) == false))
 	{
+		const int WireWeapon = (IsBlockCell(Weapon) || IsExtendedWeaponCell(Weapon)) ?
+								   MtWireWeaponFromCell(Weapon) : Weapon;
 		CNetMsg_Sv_KillMsg Msg;
 		Msg.m_Killer = Killer;
 		Msg.m_Victim = m_pPlayer->GetCID();
-		Msg.m_Weapon = Weapon;
+		Msg.m_Weapon = WireWeapon;
 		Msg.m_ModeSpecial = ModeSpecial;
-		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL, -1);
+
+		// Record the extended representation once for server/player demos, then
+		// send per-client fallbacks without duplicating demo messages.
+		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NOSEND, SERVER_DEMO_CLIENT);
+		for(int ClientID = 0; ClientID < Server()->MaxClients(); ++ClientID)
+		{
+			if(!Server()->ClientIngame(ClientID))
+				continue;
+			CNetMsg_Sv_KillMsg ClientMsg = Msg;
+			if(WireWeapon >= MT_ORIGINAL_WEAPON_HAMMER_STONE &&
+				(Server()->IsSixup(ClientID) ||
+					!Server()->ClientHasCapability(ClientID, CLIENTCAPFLAG_MINETEEEXTENDEDCELLS)))
+			{
+				ClientMsg.m_Weapon = WEAPON_HAMMER;
+			}
+			Server()->SendPackMsg(&ClientMsg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientID);
+		}
 	}
 
 	// a nice sound
@@ -1353,17 +1447,17 @@ void CCharacter::SnapCharacter(int SnappingClient, int ID)
 			Weapon = WEAPON_NINJA;
 	}
 
-	// MineTee block cells use the original extended weapon representation for
-	// remote MineTee clients. Keep the local prediction and demo streams on the
-	// ordinary six-weapon IDs; the local cell mirror handles held-block lights.
-	if(m_pPlayer->GetCID() != SnappingClient && SnappingClient != SERVER_DEMO_CLIENT &&
-		!Server()->IsSixup(SnappingClient) && str_comp_nocase(GameServer()->GameType(), "MineTee") == 0 &&
-		Server()->ClientHasCapability(SnappingClient, CLIENTCAPFLAG_MINETEEEXTENDEDCELLS) &&
+	// Remote MineTee-capable clients use the original nine-weapon wire numbering.
+	// Local prediction stays on DDNet weapon ids; old peers retain the hammer.
+	if(m_pPlayer->GetCID() != SnappingClient && !Server()->IsSixup(SnappingClient) &&
+		str_comp_nocase(GameServer()->GameType(), "MineTee") == 0 &&
+		(SnappingClient == SERVER_DEMO_CLIENT ||
+			Server()->ClientHasCapability(SnappingClient, CLIENTCAPFLAG_MINETEEEXTENDEDCELLS)) &&
 		m_ActiveInventoryItem >= 0 && m_ActiveInventoryItem < NUM_MT_CELLS_HOTBAR)
 	{
 		const CCellData &Cell = m_pPlayer->m_aInventory[m_ActiveInventoryItem];
-		if(Cell.m_ItemId > NUM_WEAPONS)
-			Weapon = Cell.m_ItemId;
+		if(IsBlockCell(Cell.m_ItemId) || IsExtendedWeaponCell(Cell.m_ItemId))
+			Weapon = MtWireWeaponFromCell(Cell.m_ItemId);
 	}
 
 	// solo, collision, jetpack and ninjajetpack prediction

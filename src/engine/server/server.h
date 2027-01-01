@@ -99,6 +99,33 @@ public:
 	static void ConBanRegionRange(class IConsole::IResult *pResult, void *pUser);
 };
 
+enum
+{
+	MAP_TYPE_SIX = 0,
+	MAP_TYPE_SIXUP,
+	NUM_MAP_TYPES
+};
+
+// Owns one immutable map download generation. Clients retain a shared pointer
+// until their transfer is reset, while autosaves can replace the server's copy.
+class CMapDownloadData
+{
+public:
+	CMapDownloadData(void *pData, unsigned Size, unsigned Crc) :
+		m_pData((unsigned char *)pData),
+		m_Size(Size),
+		m_Crc(Crc),
+		m_Sha256(pData != nullptr ? sha256(pData, Size) : SHA256_DIGEST{})
+	{
+	}
+	~CMapDownloadData() { free(m_pData); }
+
+	unsigned char *m_pData;
+	unsigned m_Size;
+	unsigned m_Crc;
+	SHA256_DIGEST m_Sha256;
+};
+
 class CServer : public IServer
 {
 	friend class CServerLogger;
@@ -195,6 +222,7 @@ public:
 		int m_AuthKey;
 		int m_AuthTries;
 		int m_NextMapChunk;
+		std::shared_ptr<CMapDownloadData> m_pMapDownload[NUM_MAP_TYPES];
 		int m_Flags;
 		bool m_ShowIps;
 		bool m_DebugDummy;
@@ -258,24 +286,21 @@ public:
 	bool m_MapReload;
 	bool m_ReloadedWhenEmpty;
 	bool m_MapGenerated; // MineTee: the current map file was created on the fly
+	bool m_SixupDisabledForMineTee = false;
+	int m_SvSixupBeforeMineTee = 0;
 	int m_RconClientID;
 	int m_RconAuthLevel;
 	int m_PrintCBIndex;
 	char m_aShutdownReason[128];
 	void *m_pPersistentData;
 
-	enum
-	{
-		MAP_TYPE_SIX = 0,
-		MAP_TYPE_SIXUP,
-		NUM_MAP_TYPES
-	};
-
 	char m_aCurrentMap[IO_MAX_PATH_LENGTH];
+	char m_aCurrentMapPath[IO_MAX_PATH_LENGTH];
 	SHA256_DIGEST m_aCurrentMapSha256[NUM_MAP_TYPES];
 	unsigned m_aCurrentMapCrc[NUM_MAP_TYPES];
 	unsigned char *m_apCurrentMapData[NUM_MAP_TYPES];
 	unsigned int m_aCurrentMapSize[NUM_MAP_TYPES];
+	std::shared_ptr<CMapDownloadData> m_pCurrentMapDownload[NUM_MAP_TYPES];
 
 	CDemoRecorder m_aDemoRecorder[MAX_CLIENTS + 1];
 	CAuthManager m_AuthManager;
@@ -351,7 +376,9 @@ public:
 	static int ClientRejoinCallback(int ClientID, void *pUser);
 
 	void SendRconType(int ClientID, bool UsernameReq);
+	int GetCapabilitiesFlags();
 	void SendCapabilities(int ClientID);
+	void RecordCapabilities(int ClientID);
 	void SendMap(int ClientID);
 	void SendMapData(int ClientID, int Chunk);
 	void SendConnectionReady(int ClientID);
@@ -409,6 +436,7 @@ public:
 	const char *GetMapName() const override;
 	bool IsMapGenerated() const override;
 	void SetMapDownloadData(void *pData, int Size) override;
+	void SetMapDownloadDataForType(int MapType, void *pData, unsigned Size);
 	int LoadMap(const char *pMapName);
 	// MineTee: write an empty MineTee world to maps/<name>.map, returns whether it succeeded
 	bool GenerateMap(const char *pMapName);

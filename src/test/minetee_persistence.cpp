@@ -1,7 +1,10 @@
 #include "test.h"
 #include <gtest/gtest.h>
 
+#include <engine/shared/packer.h>
+#include <engine/shared/protocol_ex.h>
 #include <engine/storage.h>
+#include <game/client/components/items.h>
 #include <game/server/minetee_persistence.h>
 #include <game/server/entities/health.h>
 
@@ -116,6 +119,74 @@ std::vector<unsigned char> LegacyV2FixtureBytes()
 	AppendValue(&Bytes, SpawnType);
 	AppendValue(&Bytes, NumSpawnRegs);
 	const vec2 MapSpawn(123.5f, -45.25f);
+	AppendValue(&Bytes, MapSpawn);
+	return Bytes;
+}
+
+std::vector<unsigned char> LegacyV1FixtureBytes(int FirstItemId = 1)
+{
+	// Independent copy of the native structs written by MineTee v1.
+	struct ChestDisk
+	{
+		unsigned m_NumItems;
+		unsigned char m_aOwnerKey[32];
+		void *m_apItems;
+	};
+	struct SignDisk
+	{
+		char m_aText[MAX_INPUT_SIZE];
+		unsigned char m_aOwnerKey[32];
+	};
+
+	std::vector<unsigned char> Bytes;
+	const short Version = 1;
+	const unsigned ItemCount = 3;
+	AppendValue(&Bytes, Version);
+	AppendValue(&Bytes, ItemCount);
+
+	const unsigned ChestType = TYPE_CHESTS;
+	const unsigned NumChests = 1;
+	AppendValue(&Bytes, ChestType);
+	AppendValue(&Bytes, NumChests);
+	const int ChestId = 3;
+	AppendValue(&Bytes, ChestId);
+	ChestDisk StoredChest = {};
+	StoredChest.m_NumItems = NUM_MT_CELLS_CHEST;
+	for(unsigned Key = 0; Key < sizeof(StoredChest.m_aOwnerKey); ++Key)
+		StoredChest.m_aOwnerKey[Key] = (unsigned char)(Key + 1);
+	StoredChest.m_apItems = reinterpret_cast<void *>(0x1); // serialized pointer, never read
+	AppendValue(&Bytes, StoredChest);
+	CCellData aItems[NUM_MT_CELLS_CHEST] = {
+		{1, 7},
+		{2, 1},
+		{3, 1},
+		{4, 1},
+		{5, 1},
+		{6, 1},
+		{7, 1},
+		{8, 1},
+		{99, 255},
+	};
+	aItems[0].m_ItemId = (unsigned char)FirstItemId;
+	AppendBytes(&Bytes, aItems, sizeof(aItems));
+
+	const unsigned SignType = TYPE_SIGNS;
+	const unsigned NumSigns = 1;
+	AppendValue(&Bytes, SignType);
+	AppendValue(&Bytes, NumSigns);
+	const int SignId = 5;
+	AppendValue(&Bytes, SignId);
+	SignDisk StoredSign = {};
+	str_copy(StoredSign.m_aText, "v1 sign", sizeof(StoredSign.m_aText));
+	for(unsigned Key = 0; Key < sizeof(StoredSign.m_aOwnerKey); ++Key)
+		StoredSign.m_aOwnerKey[Key] = (unsigned char)(Key + 33);
+	AppendValue(&Bytes, StoredSign);
+
+	const unsigned SpawnType = TYPE_MAP_SPAWN;
+	const unsigned NumSpawnRegs = 1;
+	AppendValue(&Bytes, SpawnType);
+	AppendValue(&Bytes, NumSpawnRegs);
+	const vec2 MapSpawn(12.5f, -8.25f);
 	AppendValue(&Bytes, MapSpawn);
 	return Bytes;
 }
@@ -278,15 +349,42 @@ TEST_F(CMineteePersistenceTest, ExtendedChestCapacitiesAndAliases)
 	EXPECT_EQ(Reloaded.m_Chests[3].m_apItems[35].m_Amount, 255);
 }
 
-TEST_F(CMineteePersistenceTest, RejectsVersionOneWithoutChangingWorld)
+TEST_F(CMineteePersistenceTest, LoadsV1AndMigratesOnSave)
 {
-	const CMineteeWorldData Source = MakeWorld();
-	ASSERT_TRUE(SaveMineteeWorld(m_pStorage.get(), "minetee.dat", Source.m_Chests, Source.m_ChestAliases, Source.m_Signs,
-		Source.m_MapSpawn, 16));
-	std::vector<unsigned char> Bytes = ReadBytes(m_pStorage.get(), "minetee.dat");
-	ASSERT_GE(Bytes.size(), sizeof(short));
-	const short VersionOne = 1;
-	mem_copy(Bytes.data(), &VersionOne, sizeof(VersionOne));
+	const std::vector<unsigned char> Fixture = LegacyV1FixtureBytes();
+	ASSERT_TRUE(WriteBytes(m_pStorage.get(), "minetee.dat", Fixture));
+
+	CMineteeWorldData Loaded;
+	ASSERT_TRUE(LoadMineteeWorld(m_pStorage.get(), "minetee.dat", 16, &Loaded));
+	ASSERT_EQ(Loaded.m_Chests.size(), 1U);
+	ASSERT_EQ(Loaded.m_Signs.size(), 1U);
+	EXPECT_TRUE(Loaded.m_ChestAliases.empty());
+	EXPECT_EQ(Loaded.m_Chests[3].m_NumItems, (unsigned)NUM_MT_CELLS_CHEST);
+	const int aExpectedItems[NUM_MT_CELLS_CHEST] = {1, 2, 3, 4, 5, 6, 248, 249, 96};
+	for(unsigned Cell = 0; Cell < NUM_MT_CELLS_CHEST; ++Cell)
+		EXPECT_EQ(Loaded.m_Chests[3].m_apItems[Cell].m_ItemId, aExpectedItems[Cell]);
+	EXPECT_EQ(Loaded.m_Chests[3].m_apItems[0].m_Amount, 7);
+	EXPECT_EQ(Loaded.m_Chests[3].m_apItems[8].m_Amount, 255);
+	EXPECT_STREQ(Loaded.m_Chests[3].m_aOwner, "");
+	EXPECT_STREQ(Loaded.m_Signs[5].m_aText, "v1 sign");
+	EXPECT_STREQ(Loaded.m_Signs[5].m_aOwner, "");
+	EXPECT_FLOAT_EQ(Loaded.m_MapSpawn.x, 12.5f);
+	EXPECT_FLOAT_EQ(Loaded.m_MapSpawn.y, -8.25f);
+
+	ASSERT_TRUE(SaveMineteeWorld(m_pStorage.get(), "minetee.dat", Loaded.m_Chests, Loaded.m_ChestAliases,
+		Loaded.m_Signs, Loaded.m_MapSpawn, 16));
+	CMineteeWorldData Migrated;
+	ASSERT_TRUE(LoadMineteeWorld(m_pStorage.get(), "minetee.dat", 16, &Migrated));
+	EXPECT_EQ(Migrated.m_Chests[3].m_apItems[6].m_ItemId, MT_EXTENDED_WEAPON_CELL_STONE);
+	EXPECT_EQ(Migrated.m_Chests[3].m_apItems[7].m_ItemId, MT_EXTENDED_WEAPON_CELL_IRON);
+	EXPECT_EQ(Migrated.m_Chests[3].m_apItems[8].m_ItemId, 96);
+	EXPECT_STREQ(Migrated.m_Signs[5].m_aText, "v1 sign");
+}
+
+TEST_F(CMineteePersistenceTest, RejectsDamagedVersionOneWithoutChangingWorld)
+{
+	std::vector<unsigned char> Bytes = LegacyV1FixtureBytes();
+	Bytes.pop_back(); // truncated spawn
 	ASSERT_TRUE(WriteBytes(m_pStorage.get(), "minetee.dat", Bytes));
 
 	CMineteeWorldData Loaded = MakeWorld();
@@ -296,6 +394,23 @@ TEST_F(CMineteePersistenceTest, RejectsVersionOneWithoutChangingWorld)
 	EXPECT_EQ(Loaded.m_Chests.size(), OldChestCount);
 	EXPECT_FLOAT_EQ(Loaded.m_MapSpawn.x, OldSpawn.x);
 	EXPECT_FLOAT_EQ(Loaded.m_MapSpawn.y, OldSpawn.y);
+	EXPECT_EQ(ReadBytes(m_pStorage.get(), "minetee.dat"), Bytes);
+}
+
+TEST_F(CMineteePersistenceTest, RejectsUnrepresentableV1CellsWithoutChangingWorld)
+{
+	// Original block id zero (cell 9) and block ids 242/243 (cells 251/252)
+	// would become weapon cells instead of blocks after migration.
+	for(int InvalidId : {9, 251, 252})
+	{
+		const std::vector<unsigned char> Fixture = LegacyV1FixtureBytes(InvalidId);
+		ASSERT_TRUE(WriteBytes(m_pStorage.get(), "minetee.dat", Fixture));
+		CMineteeWorldData Loaded = MakeWorld();
+		const size_t OldChestCount = Loaded.m_Chests.size();
+		EXPECT_FALSE(LoadMineteeWorld(m_pStorage.get(), "minetee.dat", 16, &Loaded));
+		EXPECT_EQ(Loaded.m_Chests.size(), OldChestCount);
+		EXPECT_EQ(ReadBytes(m_pStorage.get(), "minetee.dat"), Fixture);
+	}
 }
 
 TEST_F(CMineteePersistenceTest, RejectsInvalidCountsWithoutChangingWorld)
@@ -523,6 +638,254 @@ TEST(MineteeCells, WeaponRecipesProduceHotbarCells)
 	EXPECT_EQ(EmptyResult.m_ItemId, 0);
 	EXPECT_EQ(EmptyResult.m_Amount, 0);
 	EXPECT_EQ(NUM_WEAPONS, 6);
+}
+
+TEST(MineteeCells, ExtendedHammersDoNotAliasBlockCells)
+{
+	EXPECT_TRUE(IsWeaponCell(MT_EXTENDED_WEAPON_CELL_STONE));
+	EXPECT_TRUE(IsWeaponCell(MT_EXTENDED_WEAPON_CELL_IRON));
+	EXPECT_FALSE(IsBlockCell(MT_EXTENDED_WEAPON_CELL_STONE));
+	EXPECT_FALSE(IsBlockCell(MT_EXTENDED_WEAPON_CELL_IRON));
+	EXPECT_FALSE(IsValidBlockId(242));
+	EXPECT_FALSE(IsValidBlockId(243));
+	EXPECT_TRUE(IsValidBlockId(249));
+	EXPECT_FALSE(IsValidBlockId(250));
+	EXPECT_FALSE(IsValidBlockId(255));
+	EXPECT_EQ(MtWireWeaponFromCell(NUM_WEAPONS + 1), MT_ORIGINAL_NUM_WEAPONS + 1);
+	EXPECT_EQ(MtWireWeaponFromCell(MT_EXTENDED_WEAPON_CELL_STONE), MT_ORIGINAL_WEAPON_HAMMER_STONE);
+	EXPECT_EQ(MtWireWeaponFromCell(MT_EXTENDED_WEAPON_CELL_IRON), MT_ORIGINAL_WEAPON_HAMMER_IRON);
+	EXPECT_EQ(MtPredictionWeaponFromWire(WEAPON_GUN), WEAPON_GUN);
+	EXPECT_EQ(MtPredictionWeaponFromWire(MT_ORIGINAL_WEAPON_HAMMER_STONE), WEAPON_HAMMER);
+	EXPECT_EQ(MtPredictionWeaponFromWire(MT_ORIGINAL_WEAPON_HAMMER_IRON), WEAPON_HAMMER);
+	EXPECT_EQ(MtPredictionWeaponFromWire(MT_ORIGINAL_NUM_WEAPONS + 1), WEAPON_HAMMER);
+	EXPECT_TRUE(IsWeaponCell(NUM_WEAPONS)); // ninja is not a death-drop block
+}
+
+TEST(MineteeCells, OriginalStoneAndIronHammerRecipes)
+{
+	for(int CellId : {MT_EXTENDED_WEAPON_CELL_STONE, MT_EXTENDED_WEAPON_CELL_IRON})
+	{
+		CCellData aCraft[NUM_MT_CELLS_CRAFT] = {};
+		CCellData aRecipe[NUM_MT_CELLS_CRAFT - 1];
+		CCellData Expected;
+		ASSERT_TRUE(GetWeaponRecipe(CellId, aRecipe, &Expected));
+		for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
+		{
+			if(aRecipe[Cell].m_ItemId != 0)
+				aCraft[Cell] = {aRecipe[Cell].m_ItemId, (unsigned char)(aRecipe[Cell].m_Amount + 1)};
+		}
+		CCellData aMatched[NUM_MT_CELLS_CRAFT - 1];
+		CCellData Result;
+		ASSERT_TRUE(MatchWeaponRecipe(aCraft, aMatched, &Result));
+		EXPECT_EQ(Result.m_ItemId, CellId);
+		EXPECT_EQ(Result.m_Amount, 255);
+	}
+	CCellData aRecipe[NUM_MT_CELLS_CRAFT - 1];
+	CCellData Result;
+	EXPECT_FALSE(GetWeaponRecipe(NUM_WEAPONS, aRecipe, &Result)); // ninja
+	EXPECT_FALSE(GetWeaponRecipe(250, aRecipe, &Result));
+}
+
+TEST(MineteeCells, WeaponInventoryMatcherUsesBoundedStacks)
+{
+	CCellData aRecipe[NUM_MT_CELLS_CRAFT - 1];
+	CCellData Result;
+	ASSERT_TRUE(GetWeaponRecipe(MT_EXTENDED_WEAPON_CELL_STONE, aRecipe, &Result));
+	CCellData aInventory[NUM_MT_CELLS_INVENTORY] = {};
+	aInventory[0] = {NUM_WEAPONS + 1, 6};
+	aInventory[1] = {NUM_WEAPONS + 40, 2};
+	int aCellIdx[NUM_MT_CELLS_CRAFT - 1];
+	int aCellAmt[NUM_MT_CELLS_CRAFT - 1];
+	ASSERT_TRUE(MatchInventoryRecipe(aRecipe, aInventory, NUM_MT_CELLS_INVENTORY, aCellIdx, aCellAmt));
+	EXPECT_EQ(aCellAmt[0], 2);
+	EXPECT_EQ(aCellAmt[1], 2);
+	EXPECT_EQ(aCellAmt[2], 2);
+	EXPECT_EQ(aCellAmt[4], 1);
+	EXPECT_EQ(aCellAmt[7], 1);
+	aInventory[0].m_Amount = 1;
+	EXPECT_FALSE(MatchInventoryRecipe(aRecipe, aInventory, NUM_MT_CELLS_INVENTORY, aCellIdx, aCellAmt));
+}
+
+TEST(MineteeCells, WeaponInventoryMatcherBacktracksUnequalRequirements)
+{
+	CCellData aRecipe[NUM_MT_CELLS_CRAFT - 1] = {};
+	const int ItemId = NUM_WEAPONS + 10;
+	aRecipe[0] = {(unsigned char)ItemId, 2};
+	aRecipe[1] = {(unsigned char)ItemId, 3};
+	aRecipe[2] = {(unsigned char)ItemId, 1};
+
+	CCellData aInventory[NUM_MT_CELLS_INVENTORY] = {};
+	aInventory[0] = {(unsigned char)ItemId, 4};
+	aInventory[1] = {(unsigned char)ItemId, 2};
+	int aCellIdx[NUM_MT_CELLS_CRAFT - 1];
+	int aCellAmt[NUM_MT_CELLS_CRAFT - 1];
+
+	// First-fit consumes two units from the four-unit stack for the first
+	// position, leaving neither stack large enough for the three-unit position.
+	// Assigning the first position to the two-unit stack makes all three fit.
+	ASSERT_TRUE(MatchInventoryRecipe(aRecipe, aInventory, NUM_MT_CELLS_INVENTORY, aCellIdx, aCellAmt));
+	EXPECT_EQ(aCellIdx[0], 1);
+	EXPECT_EQ(aCellIdx[1], 0);
+	EXPECT_EQ(aCellIdx[2], 0);
+	EXPECT_EQ(aCellAmt[0], 2);
+	EXPECT_EQ(aCellAmt[1], 3);
+	EXPECT_EQ(aCellAmt[2], 1);
+
+	aInventory[1].m_Amount = 1;
+	EXPECT_FALSE(MatchInventoryRecipe(aRecipe, aInventory, NUM_MT_CELLS_INVENTORY, aCellIdx, aCellAmt));
+}
+
+TEST(MineteeCells, WeaponRecipeSkipsAirWithFullInventory)
+{
+	CCellData aRecipe[NUM_MT_CELLS_CRAFT - 1];
+	CCellData Result;
+	ASSERT_TRUE(GetWeaponRecipe(MT_EXTENDED_WEAPON_CELL_STONE, aRecipe, &Result));
+
+	CCellData aInventory[NUM_MT_CELLS_INVENTORY];
+	for(CCellData &Cell : aInventory)
+		Cell = {100, 255};
+	// Two exact stacks feed every concrete position. After consumption they
+	// provide only two empty cells, fewer than the four air positions required
+	// by the old stand-in matcher. Every inventory slot starts occupied.
+	aInventory[0] = {NUM_WEAPONS + 1, 6};
+	aInventory[1] = {NUM_WEAPONS + 40, 2};
+	aInventory[2] = {MT_EXTENDED_WEAPON_CELL_STONE, 1};
+
+	int aCellIdx[NUM_MT_CELLS_CRAFT - 1];
+	int aCellAmt[NUM_MT_CELLS_CRAFT - 1];
+	ASSERT_TRUE(MatchInventoryRecipe(aRecipe, aInventory, NUM_MT_CELLS_INVENTORY, aCellIdx, aCellAmt));
+	CCellData aSim[NUM_MT_CELLS_INVENTORY];
+	mem_copy(aSim, aInventory, sizeof(aSim));
+	for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
+	{
+		if(aRecipe[Cell].m_ItemId == 0)
+		{
+			EXPECT_EQ(aCellIdx[Cell], -1);
+			EXPECT_EQ(aCellAmt[Cell], 0);
+			continue;
+		}
+		ASSERT_GE(aCellIdx[Cell], 0);
+		CCellData &Sim = aSim[aCellIdx[Cell]];
+		Sim.m_Amount -= aCellAmt[Cell];
+		if(Sim.m_Amount == 0)
+			Sim.m_ItemId = 0;
+	}
+	ASSERT_TRUE(AddCellsToInventory(aSim, NUM_MT_CELLS_INVENTORY, Result.m_ItemId, Result.m_Amount));
+	EXPECT_EQ(aSim[2].m_ItemId, MT_EXTENDED_WEAPON_CELL_STONE);
+	EXPECT_EQ(aSim[2].m_Amount, 255);
+	EXPECT_EQ(aSim[0].m_ItemId, MT_EXTENDED_WEAPON_CELL_STONE);
+	EXPECT_EQ(aSim[0].m_Amount, 1);
+}
+
+TEST(MineteeProtocol, ExtendedWeaponAndLargeInputRoundTrip)
+{
+	CNetObjHandler Handler;
+	CNetObj_Character Character = {};
+	Character.m_Weapon = MINETEE_NUM_WEAPONS + CBlockManager::MAX_BLOCKS;
+	CUnpacker CharacterUnpacker;
+	CharacterUnpacker.Reset((const unsigned char *)&Character, sizeof(Character));
+	CNetObj_Character *pCharacter = (CNetObj_Character *)Handler.SecureUnpackObj(NETOBJTYPE_CHARACTER, &CharacterUnpacker);
+	ASSERT_NE(pCharacter, nullptr);
+	EXPECT_EQ(pCharacter->m_Weapon, MINETEE_NUM_WEAPONS + CBlockManager::MAX_BLOCKS);
+
+	CNetMsg_Sv_KillMsg KillMsg = {};
+	KillMsg.m_Killer = 1;
+	KillMsg.m_Victim = 2;
+	KillMsg.m_Weapon = MINETEE_NUM_WEAPONS + CBlockManager::MAX_BLOCKS - 1;
+	CMsgPacker KillPacker(KillMsg.ms_MsgID, false);
+	ASSERT_FALSE(KillMsg.Pack(&KillPacker));
+	CUnpacker KillUnpacker;
+	KillUnpacker.Reset(KillPacker.Data(), KillPacker.Size());
+	CNetMsg_Sv_KillMsg *pKillMsg = (CNetMsg_Sv_KillMsg *)Handler.SecureUnpackMsg(KillMsg.ms_MsgID, &KillUnpacker);
+	ASSERT_NE(pKillMsg, nullptr);
+	EXPECT_EQ(pKillMsg->m_Weapon, KillMsg.m_Weapon);
+
+	CNetMsg_Cl_MtInputLarge Input = {};
+	Input.m_ActiveBlock = 9;
+	Input.m_OpenInventory = 1;
+	Input.m_WantedX = 9999;
+	Input.m_WantedY = 799;
+	Input.m_PutBlock = 1;
+	Input.m_UseBlock = 1;
+	CMsgPacker InputPacker(Input.ms_MsgID, false);
+	ASSERT_FALSE(Input.Pack(&InputPacker));
+	CUnpacker InputUnpacker;
+	InputUnpacker.Reset(InputPacker.Data(), InputPacker.Size());
+	CNetMsg_Cl_MtInputLarge *pInput = (CNetMsg_Cl_MtInputLarge *)Handler.SecureUnpackMsg(Input.ms_MsgID, &InputUnpacker);
+	ASSERT_NE(pInput, nullptr);
+	EXPECT_EQ(pInput->m_WantedX, 9999);
+	EXPECT_EQ(pInput->m_WantedY, 799);
+	EXPECT_EQ(pInput->m_ActiveBlock, 9);
+}
+
+TEST(MineteeProtocol, LegacyInputStillRejectsLargeCoordinates)
+{
+	CNetMsg_Cl_MtInput Input = {};
+	Input.m_WantedX = 1024;
+	Input.m_WantedY = 1023;
+	CMsgPacker Packer(Input.ms_MsgID, false);
+	ASSERT_FALSE(Input.Pack(&Packer));
+	CUnpacker Unpacker;
+	Unpacker.Reset(Packer.Data(), Packer.Size());
+	CNetObjHandler Handler;
+	EXPECT_EQ(Handler.SecureUnpackMsg(Input.ms_MsgID, &Unpacker), nullptr);
+	EXPECT_STREQ(Handler.FailedMsgOn(), "m_WantedX");
+}
+
+TEST(MineteeProtocol, PickupTypesAndCapabilityBits)
+{
+	CNetObj_Pickup Pickup = {};
+	Pickup.m_Type = 255;
+	Pickup.m_Subtype = 255;
+	CUnpacker Unpacker;
+	Unpacker.Reset((const unsigned char *)&Pickup, sizeof(Pickup));
+	CNetObjHandler Handler;
+	const CNetObj_Pickup *pPickup = (const CNetObj_Pickup *)Handler.SecureUnpackObj(NETOBJTYPE_PICKUP, &Unpacker);
+	ASSERT_NE(pPickup, nullptr);
+	EXPECT_EQ(pPickup->m_Type, 255);
+	EXPECT_EQ(pPickup->m_Subtype, 255);
+	EXPECT_EQ(SERVERCAPFLAG_MINETEE_PICKUPART, 1 << 8);
+	EXPECT_EQ(CLIENTCAPFLAG_MINETEE_PICKUPART, 1 << 2);
+}
+
+TEST(MineteeProjectiles, SimultaneousBurstsAreStored)
+{
+	CExtraProjectileBuffer Buffer;
+	for(int Index = 0; Index < MAX_CLIENTS * 5; ++Index)
+	{
+		CNetObj_Projectile Projectile = {};
+		Projectile.m_Type = Index % NUM_WEAPONS;
+		Projectile.m_StartTick = 100;
+		Projectile.m_X = Index;
+		ASSERT_TRUE(Buffer.Add(&Projectile));
+	}
+	EXPECT_EQ(Buffer.Count(), MAX_CLIENTS * 5);
+	for(int Index = 0; Index < MAX_CLIENTS * 5; ++Index)
+	{
+		const CNetObj_Projectile *pProjectile = Buffer.At(Index);
+		ASSERT_NE(pProjectile, nullptr);
+		EXPECT_EQ(pProjectile->m_StartTick, 100);
+		EXPECT_EQ(pProjectile->m_X, Index);
+	}
+	EXPECT_EQ(Buffer.At(MAX_CLIENTS * 5), nullptr);
+}
+
+TEST(MineteeProjectiles, BurstsExpireByStartTick)
+{
+	CExtraProjectileBuffer Buffer;
+	for(int Index = 0; Index < 10; ++Index)
+	{
+		CNetObj_Projectile Projectile = {};
+		Projectile.m_Type = WEAPON_GUN;
+		Projectile.m_StartTick = Index < 5 ? 100 : 101;
+		ASSERT_TRUE(Buffer.Add(&Projectile));
+	}
+	Buffer.ExpireBefore(101);
+	ASSERT_EQ(Buffer.Count(), 5);
+	for(int Index = 0; Index < 5; ++Index)
+		EXPECT_EQ(Buffer.At(Index)->m_StartTick, 101);
+	Buffer.Reset();
+	EXPECT_EQ(Buffer.Count(), 0);
 }
 
 TEST(MineteeCells, WeaponRecipeFailuresAreAtomic)

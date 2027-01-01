@@ -147,8 +147,13 @@ bool CBlockManager::Init(const char *pBlocksData, int BlocksDataSize)
 		}
 		str_copy(pBlockInfo->m_aName, Name.u.string.ptr, sizeof(pBlockInfo->m_aName));
 
-		pBlockInfo->m_Health = JsonInt((*pJsonObject)["health"], 1);
+		const int Health = JsonInt((*pJsonObject)["health"], 1);
+		if(Health < 0 || Health > 255)
+			return ParseFailure("health must be between 0 and 255");
+		pBlockInfo->m_Health = Health;
 		pBlockInfo->m_LightSize = JsonInt((*pJsonObject)["lightSize"], 0);
+		if(pBlockInfo->m_LightSize < 0)
+			return ParseFailure("lightSize must not be negative");
 		const json_value &JsonCraftNum = (*pJsonObject)["craftNum"];
 		if(JsonCraftNum.type != json_none && !JsonIntValue(JsonCraftNum, &pBlockInfo->m_CraftNum))
 			return ParseFailure("craftNum must be a representable integer");

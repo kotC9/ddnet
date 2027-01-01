@@ -73,6 +73,7 @@ public:
 	void ResetHook();
 	void ResetInput();
 	void FireWeapon();
+	void SendExtraProjectiles(const CNetObj_Projectile *pProjectiles, int NumProjectiles);
 	void Construct();
 
 	virtual void Die(int Killer, int Weapon, bool SendKillMsg = true);
@@ -93,6 +94,7 @@ public:
 	// MineTee monsters and the dune boss use health above the player HUD's
 	// ten-heart cap. The setter keeps the original 0..999 authority range.
 	void SetHealth(int Health) { m_Health = clamp(Health, 0, 999); }
+	int Health() const { return m_Health; }
 	bool IncreaseArmor(int Amount);
 	// Apply both food rewards or neither. Each value still clamps at 10; if
 	// either pool is already full, the complete pickup is rejected.

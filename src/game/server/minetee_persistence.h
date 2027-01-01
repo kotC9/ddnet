@@ -13,9 +13,10 @@
 
 class IStorage;
 
-// Chunk types inside worlds/<map>/minetee.dat, see SaveData / LoadData. Version 2
-// replaced the MineTee 0.7 RSA client key ownership (MINETEE_USER_KEY_SIZE bytes)
-// with the 64 byte auth / address identity string, so old saves are rejected.
+// Chunk types inside worlds/<map>/minetee.dat, see SaveData / LoadData. Version 1
+// stores native legacy chest/sign structs and is migrated on the next save.
+// Version 2 replaced the MineTee 0.7 RSA client key ownership (32 bytes) with
+// the 64 byte auth / address identity string.
 // Version 3 adds logical chest capacities above the legacy nine cells and a
 // separate merged-chest alias table. Version 2 remains the on-disk format for
 // saves whose chests all fit in the legacy layout.
@@ -75,7 +76,9 @@ bool SaveMineteeWorld(IStorage *pStorage, const char *pFilePath,
 	const std::map<int, CChest> &rChests, const std::map<int, int> &rChestAliases,
 	const std::map<int, CSign> &rSigns, vec2 MapSpawn, unsigned NumTiles);
 
-// Read and validate a v2 or v3 world-data file. On success, pWorldData receives
+// Read and validate a v1, v2 or v3 world-data file. V1 owner keys are discarded
+// because they cannot be mapped to account identities; cells, signs and spawn migrate.
+// On success, pWorldData receives
 // the complete parsed world; on failure it is left unchanged.
 bool LoadMineteeWorld(IStorage *pStorage, const char *pFilePath, unsigned NumTiles, CMineteeWorldData *pWorldData);
 

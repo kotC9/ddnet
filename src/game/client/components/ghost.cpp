@@ -5,6 +5,7 @@
 #include <engine/storage.h>
 
 #include <game/client/race.h>
+#include <game/server/cell_data.h>
 
 #include "ghost.h"
 #include "menus.h"
@@ -34,7 +35,7 @@ void CGhost::GetGhostCharacter(CGhostCharacter *pGhostChar, const CNetObj_Charac
 	pGhostChar->m_VelY = 0;
 	pGhostChar->m_Angle = pChar->m_Angle;
 	pGhostChar->m_Direction = pChar->m_Direction;
-	int Weapon = pChar->m_Weapon;
+	int Weapon = MtPredictionWeaponFromWire(pChar->m_Weapon);
 	if(pDDnetChar != nullptr && pDDnetChar->m_FreezeEnd != 0)
 	{
 		Weapon = WEAPON_NINJA;

@@ -1413,6 +1413,8 @@ bool CCollision::ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags
 			m_pTiles[TilePos].m_Index = m_pBlockManager->IsFluid(Index, &FluidType) ? 0 : TILE_SOLID;
 			m_pTiles[TilePos].m_Flags = 0;
 		}
+		if(Regen)
+			SkipChanged = RegenerateSkip(m_pTiles, m_Width, m_Height, Pos, Index == 0) || SkipChanged;
 		if(pChanged)
 			*pChanged = SkipChanged || mem_comp(&OldMineTeeTile, &pTiles[TilePos], sizeof(CTile)) != 0 ||
 				mem_comp(&OldGameTile, &m_pTiles[TilePos], sizeof(CTile)) != 0;
@@ -1438,8 +1440,9 @@ bool CCollision::ModifTile(ivec2 Pos, int Group, int Layer, int Index, int Flags
 		m_pTiles[TilePos].m_Index = Index;
 		m_pTiles[TilePos].m_Flags = Flags;
 		m_pTiles[TilePos].m_Reserved = 1;
+		const bool SkipChanged = Regen && RegenerateSkip(m_pTiles, m_Width, m_Height, Pos, Index == 0);
 		if(pChanged)
-			*pChanged = mem_comp(&OldTile, &m_pTiles[TilePos], sizeof(CTile)) != 0;
+			*pChanged = SkipChanged || mem_comp(&OldTile, &m_pTiles[TilePos], sizeof(CTile)) != 0;
 	}
 
 	return true;

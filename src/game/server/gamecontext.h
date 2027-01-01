@@ -91,6 +91,7 @@ class CGameContext : public IGameServer
 	CBlockManager m_BlockManager;
 	CMapGen m_MapGen; // MineTee: world generator
 	bool m_MapSaveEnabled = false;
+	bool m_MapSavedForReload = false;
 	protocol7::CNetObjHandler m_NetObjHandler7;
 	CNetObjHandler m_NetObjHandler;
 	CTuningParams m_Tuning;
@@ -180,6 +181,8 @@ public:
 	void Clear();
 	// Persist the current MineTee tile layers when the map has a save-backed file.
 	bool SaveMap();
+	// Reload blocks.json without discarding the current definitions on failure.
+	bool ReloadBlocks();
 
 	CEventHandler m_Events;
 	CPlayer *m_apPlayers[MAX_CLIENTS];
@@ -291,7 +294,7 @@ public:
 	void SendMtChestCells(int ClientID, int NumItems, const unsigned char *pItemIds, const unsigned char *pAmounts);
 	// MineTee: broadcast the ambient day/night darkness for the mt-light overlay;
 	// vanilla clients ignore the extended message
-	void SendMtLight(int LightLevel);
+	void SendMtLight(int LightLevel, int ClientID);
 	void SendStartWarning(int ClientID, const char *pMessage);
 	void SendEmoticon(int ClientID, int Emoticon, int TargetClientID);
 	void SendWeaponPickup(int ClientID, int Weapon);
@@ -315,6 +318,8 @@ public:
 	void OnInit(const void *pPersistentData) override;
 	void OnConsoleInit() override;
 	void OnMapChange(char *pNewMapName, int MapNameSize) override;
+	bool OnPreMapChange() override;
+	void OnMapLoadFailed(bool ReaderReplaced) override;
 	void OnShutdown(void *pPersistentData) override;
 
 	void OnTick() override;
@@ -340,6 +345,8 @@ public:
 	static void ConMtGive(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtGiveCell(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtSaveMap(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtReloadBlocks(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtGen(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtDumpArea(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtLightLevel(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtSetTime(IConsole::IResult *pResult, void *pUserData);
@@ -355,6 +362,7 @@ public:
 	static void ConMtInspect(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtSpawnInfo(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtKill(IConsole::IResult *pResult, void *pUserData);
+	static void ConMtTestShotgun(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtInventory(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtPetInfo(IConsole::IResult *pResult, void *pUserData);
 	static void ConMtDropFailAfter(IConsole::IResult *pResult, void *pUserData);
@@ -369,6 +377,7 @@ public:
 	void OnShowOthersNetMessage(const CNetMsg_Cl_ShowOthers *pMsg, int ClientID);
 	void OnShowDistanceNetMessage(const CNetMsg_Cl_ShowDistance *pMsg, int ClientID);
 	void OnMtInputNetMessage(const CNetMsg_Cl_MtInput *pMsg, int ClientID);
+	void OnMtInputLargeNetMessage(const CNetMsg_Cl_MtInputLarge *pMsg, int ClientID);
 	void OnMtMoveCellNetMessage(const CNetMsg_Cl_MtMoveCell *pMsg, int ClientID);
 	void OnMtMoveChestCellNetMessage(const CNetMsg_Cl_MtMoveChestCell *pMsg, int ClientID);
 	void OnMtDropItemNetMessage(const CNetMsg_Cl_MtDropItem *pMsg, int ClientID);

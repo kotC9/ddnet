@@ -2,6 +2,8 @@
 /* If you are missing that file, acquire a complete release at https://github.com/CytraL/MineTee */
 #include "minetee_item.h"
 
+#include <engine/shared/protocol_ex.h>
+
 #include <game/server/cell_data.h>
 #include <game/server/entities/character.h>
 #include <game/server/gamecontext.h>
@@ -159,6 +161,36 @@ void CMineteeItem::Snap(int SnappingClient)
 		// MineTee packed the full item id into the type and the stack into m_Subtype
 		Type += m_Subtype;
 		Subtype = m_Amount;
+	}
+
+	const bool HasPickupArt = SnappingClient < 0 || Server()->ClientHasCapability(SnappingClient, CLIENTCAPFLAG_MINETEE_PICKUPART);
+	if(!HasPickupArt)
+	{
+		// Older DDNet clients still interpret these numbers as armor pickups.
+		// Preserve a useful vanilla fallback until they negotiate pickup art.
+		if(m_Type == MTITEM_BLOCK)
+		{
+			Type = POWERUP_ARMOR;
+			Subtype = 0;
+		}
+		else if(m_Type == MTITEM_FOOD)
+		{
+			Type = POWERUP_HEALTH;
+			Subtype = 0;
+		}
+		else if(m_Type == MTITEM_DROPITEM)
+		{
+			if(IsWeaponCell(m_Subtype))
+			{
+				Type = POWERUP_WEAPON;
+				Subtype = m_Subtype >= 1 && m_Subtype <= NUM_WEAPONS ? m_Subtype - 1 : WEAPON_HAMMER;
+			}
+			else
+			{
+				Type = POWERUP_ARMOR;
+				Subtype = 0;
+			}
+		}
 	}
 
 	GameServer()->SnapPickup(CSnapContext(SnappingClientVersion, Sixup), GetID(), m_Pos, Type, Subtype, 0);

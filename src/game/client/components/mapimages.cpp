@@ -140,7 +140,7 @@ void CMapImages::OnMapLoadImpl(class CLayers *pLayers, IMap *pMap)
 			str_format(aPath, sizeof(aPath), "mapres/%s.png", pName);
 			m_aTextures[i] = Graphics()->LoadTexture(aPath, IStorage::TYPE_ALL, LoadFlag);
 		}
-		else if(Format == CImageInfo::FORMAT_RGBA)
+		else if(Format == CImageInfo::FORMAT_RGBA || Format == CImageInfo::FORMAT_RGB)
 		{
 			void *pData = pMap->GetData(pImg->m_ImageData);
 			char aTexName[IO_MAX_PATH_LENGTH];

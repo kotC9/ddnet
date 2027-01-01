@@ -2043,6 +2043,7 @@ set_src(GAME_SHARED GLOB src/game
   mapitems_ex.cpp
   mapitems_ex.h
   mapitems_ex_types.h
+  minetee_render.h
   prng.cpp
   prng.h
   teamscore.cpp
@@ -2645,6 +2646,7 @@ if(SERVER)
   set(LIBS_SERVER
     ${MINIUPNPC_LIBRARIES}
     ${MYSQL_LIBRARIES}
+    ${PNG_LIBRARIES}
     ${TARGET_ANTIBOT}
     rust_engine_shared
 
@@ -2656,6 +2658,7 @@ if(SERVER)
     ${DEPS}
     ${SERVER_SRC}
     ${SERVER_ICON}
+    $<TARGET_OBJECTS:engine-gfx>
     $<TARGET_OBJECTS:engine-shared>
     $<TARGET_OBJECTS:game-shared>
     $<TARGET_OBJECTS:rust-bridge-shared>
@@ -2810,6 +2813,7 @@ if(GTEST_FOUND OR DOWNLOAD_GTEST)
     compression.cpp
     csv.cpp
     datafile.cpp
+    demo.cpp
     fs.cpp
     git_revision.cpp
     hash.cpp

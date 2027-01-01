@@ -3,11 +3,16 @@
 #include <engine/demo.h>
 #include <engine/graphics.h>
 #include <engine/shared/config.h>
+#include <engine/shared/protocol_ex.h>
+#include <engine/textrender.h>
 
 #include <game/generated/client_data.h>
 #include <game/generated/protocol.h>
 
+#include <game/block_manager.h>
+#include <game/layers.h>
 #include <game/mapitems.h>
+#include <game/server/cell_data.h>
 
 #include <game/client/gameclient.h>
 #include <game/client/laser_data.h>
@@ -22,6 +27,7 @@
 #include <game/client/components/effects.h>
 
 #include "items.h"
+#include "mapimages.h"
 
 void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemID)
 {
@@ -140,59 +146,137 @@ void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemID)
 
 void CItems::RenderPickup(const CNetObj_Pickup *pPrev, const CNetObj_Pickup *pCurrent, bool IsPredicted)
 {
-	int CurWeapon = clamp(pCurrent->m_Subtype, 0, NUM_WEAPONS - 1);
-	int QuadOffset = 2;
-	float Angle = 0.0f;
-	float IntraTick = IsPredicted ? Client()->PredIntraGameTick(g_Config.m_ClDummy) : Client()->IntraGameTick(g_Config.m_ClDummy);
+	int PickupType = pCurrent->m_Type;
+	int PickupSubtype = pCurrent->m_Subtype;
+	const float IntraTick = IsPredicted ? Client()->PredIntraGameTick(g_Config.m_ClDummy) : Client()->IntraGameTick(g_Config.m_ClDummy);
 	vec2 Pos = mix(vec2(pPrev->m_X, pPrev->m_Y), vec2(pCurrent->m_X, pCurrent->m_Y), IntraTick);
-	if(pCurrent->m_Type == POWERUP_HEALTH)
-	{
-		QuadOffset = m_PickupHealthOffset;
-		Graphics()->TextureSet(GameClient()->m_GameSkin.m_SpritePickupHealth);
-	}
-	else if(pCurrent->m_Type == POWERUP_ARMOR)
-	{
-		QuadOffset = m_PickupArmorOffset;
-		Graphics()->TextureSet(GameClient()->m_GameSkin.m_SpritePickupArmor);
-	}
-	else if(pCurrent->m_Type == POWERUP_WEAPON)
-	{
-		QuadOffset = m_aPickupWeaponOffset[CurWeapon];
-		Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpritePickupWeapons[CurWeapon]);
-	}
-	else if(pCurrent->m_Type == POWERUP_NINJA)
-	{
-		QuadOffset = m_PickupNinjaOffset;
-		m_pClient->m_Effects.PowerupShine(Pos, vec2(96, 18), 1.0f);
-		Pos.x -= 10.0f;
-		Graphics()->TextureSet(GameClient()->m_GameSkin.m_SpritePickupNinja);
-	}
-	else if(pCurrent->m_Type >= POWERUP_ARMOR_SHOTGUN && pCurrent->m_Type <= POWERUP_ARMOR_LASER)
-	{
-		QuadOffset = m_aPickupWeaponArmorOffset[pCurrent->m_Type - POWERUP_ARMOR_SHOTGUN];
-		Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpritePickupWeaponArmor[pCurrent->m_Type - POWERUP_ARMOR_SHOTGUN]);
-	}
-	Graphics()->QuadsSetRotation(0);
-	Graphics()->SetColor(1.f, 1.f, 1.f, 1.f);
-	Graphics()->QuadsSetRotation(Angle);
 
 	static float s_Time = 0.0f;
 	static float s_LastLocalTime = LocalTime();
-	float Offset = Pos.y / 32.0f + Pos.x / 32.0f;
+	const float Offset = Pos.y / 32.0f + Pos.x / 32.0f;
 	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
 	{
 		const IDemoPlayer::CInfo *pInfo = DemoPlayer()->BaseInfo();
 		if(!pInfo->m_Paused)
 			s_Time += (LocalTime() - s_LastLocalTime) * pInfo->m_Speed;
 	}
-	else
+	else if(m_pClient->m_Snap.m_pGameInfoObj && !(m_pClient->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_PAUSED))
 	{
-		if(m_pClient->m_Snap.m_pGameInfoObj && !(m_pClient->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_PAUSED))
-			s_Time += LocalTime() - s_LastLocalTime;
+		s_Time += LocalTime() - s_LastLocalTime;
 	}
 	Pos += direction(s_Time * 2.0f + Offset) * 2.5f;
 	s_LastLocalTime = LocalTime();
 
+	// Live peers negotiate custom pickup art. Fresh demos replay the same
+	// capability message; older demos and old clients retain vanilla pickup art.
+	const bool HasPickupArt = Client()->ServerHasCapability(SERVERCAPFLAG_MINETEE_PICKUPART);
+	const CMapItemLayerTilemap *pMineTeeLayer = Layers()->MineTeeLayer();
+	IGraphics::CTextureHandle MineTeeAtlas;
+	if(HasPickupArt && pMineTeeLayer && pMineTeeLayer->m_Image >= 0 && pMineTeeLayer->m_Image < m_pClient->m_MapImages.Num())
+		MineTeeAtlas = m_pClient->m_MapImages.Get(pMineTeeLayer->m_Image);
+	const bool HasMineTeeAtlas = !MineTeeAtlas.IsNullTexture();
+
+	auto RenderDropAmount = [&](int Amount) {
+		if(Amount <= 0)
+			return;
+		char aBuf[16];
+		str_format(aBuf, sizeof(aBuf), "x%i", Amount);
+		TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
+		TextRender()->Text(Pos.x, Pos.y - 5.0f, 16.0f, aBuf, -1.0f);
+	};
+
+	if(HasPickupArt)
+	{
+		// MineTee's original pickup type numbers share the DDNet armor range.
+		// Interpret them only on MineTee servers; vanilla keeps its armor ids.
+		if(PickupType == 4) // block
+		{
+			if(HasMineTeeAtlas && PickupSubtype > 0 && PickupSubtype < CBlockManager::MAX_BLOCKS)
+			{
+				Graphics()->TextureSet(MineTeeAtlas);
+				RenderTools()->RenderTile(PickupSubtype, Pos + vec2(7.5f, 3.5f), 16.0f, 1.0f, 0.0f);
+				Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+				return;
+			}
+			PickupType = POWERUP_ARMOR;
+			PickupSubtype = 0;
+		}
+		else if(PickupType == 5) // food
+		{
+			if(PickupSubtype >= 0 && PickupSubtype <= 1 && !g_pData->m_aImages[IMAGE_MINETEE_FOOD].m_Id.IsNullTexture())
+			{
+				Graphics()->TextureSet(g_pData->m_aImages[IMAGE_MINETEE_FOOD].m_Id);
+				Graphics()->QuadsBegin();
+				Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+				RenderTools()->SelectSprite(SPRITE_FOOD01 + PickupSubtype);
+				RenderTools()->DrawSprite(Pos.x, Pos.y, 64.0f);
+				Graphics()->QuadsEnd();
+				return;
+			}
+			PickupType = POWERUP_HEALTH;
+			PickupSubtype = 0;
+		}
+		else if(PickupType >= 6) // dropped inventory cell + stack amount
+		{
+			const int ItemId = PickupType - 6;
+			const int Amount = clamp(PickupSubtype, 0, 255);
+			if(IsBlockCell(ItemId) && HasMineTeeAtlas)
+			{
+				Graphics()->TextureSet(MineTeeAtlas);
+				RenderTools()->RenderTile(ItemId - NUM_WEAPONS, Pos + vec2(7.5f, 3.5f), 16.0f, 1.0f, 0.0f);
+				RenderDropAmount(Amount);
+				Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+				return;
+			}
+			if(IsWeaponCell(ItemId))
+			{
+				const int Weapon = ItemId >= 1 && ItemId <= NUM_WEAPONS ? ItemId - 1 : WEAPON_HAMMER;
+				Graphics()->TextureSet(g_pData->m_aImages[IMAGE_GAME].m_Id);
+				Graphics()->QuadsBegin();
+				Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+				RenderTools()->SelectSprite(g_pData->m_Weapons.m_aId[Weapon].m_pSpriteBody);
+				const IGraphics::CQuadItem Item(Pos.x, Pos.y, 24.0f, 16.0f);
+				Graphics()->QuadsDrawTL(&Item, 1);
+				Graphics()->QuadsEnd();
+				RenderDropAmount(Amount);
+				return;
+			}
+			PickupType = POWERUP_ARMOR;
+			PickupSubtype = 0;
+		}
+	}
+
+	const int CurWeapon = clamp(PickupSubtype, 0, NUM_WEAPONS - 1);
+	int QuadOffset = 2;
+	if(PickupType == POWERUP_HEALTH)
+	{
+		QuadOffset = m_PickupHealthOffset;
+		Graphics()->TextureSet(GameClient()->m_GameSkin.m_SpritePickupHealth);
+	}
+	else if(PickupType == POWERUP_ARMOR)
+	{
+		QuadOffset = m_PickupArmorOffset;
+		Graphics()->TextureSet(GameClient()->m_GameSkin.m_SpritePickupArmor);
+	}
+	else if(PickupType == POWERUP_WEAPON)
+	{
+		QuadOffset = m_aPickupWeaponOffset[CurWeapon];
+		Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpritePickupWeapons[CurWeapon]);
+	}
+	else if(PickupType == POWERUP_NINJA)
+	{
+		QuadOffset = m_PickupNinjaOffset;
+		m_pClient->m_Effects.PowerupShine(Pos, vec2(96, 18), 1.0f);
+		Pos.x -= 10.0f;
+		Graphics()->TextureSet(GameClient()->m_GameSkin.m_SpritePickupNinja);
+	}
+	else if(PickupType >= POWERUP_ARMOR_SHOTGUN && PickupType <= POWERUP_ARMOR_LASER)
+	{
+		QuadOffset = m_aPickupWeaponArmorOffset[PickupType - POWERUP_ARMOR_SHOTGUN];
+		Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpritePickupWeaponArmor[PickupType - POWERUP_ARMOR_SHOTGUN]);
+	}
+	Graphics()->QuadsSetRotation(0);
+	Graphics()->SetColor(1.f, 1.f, 1.f, 1.f);
 	Graphics()->RenderQuadContainerAsSprite(m_ItemsQuadContainerIndex, QuadOffset, Pos.x, Pos.y);
 }
 
@@ -354,6 +438,41 @@ void CItems::RenderLaser(const CLaserData *pCurrent, bool IsPredicted)
 		Graphics()->SetColor(InnerColor.r, InnerColor.g, InnerColor.b, Alpha);
 		Graphics()->RenderQuadContainerAsSprite(m_ItemsQuadContainerIndex, m_aParticleSplatOffset[CurParticle], Pos.x, Pos.y, 20.f / 24.f, 20.f / 24.f);
 	}
+}
+
+void CItems::OnReset()
+{
+	m_ExtraProjectiles.Reset();
+}
+
+void CItems::AddExtraProjectile(const CNetObj_Projectile *pProjectile)
+{
+	m_ExtraProjectiles.Add(pProjectile);
+}
+
+bool CItems::IsExtraProjectileRendered(const CNetObj_Projectile *pProjectile) const
+{
+	if(pProjectile == nullptr)
+		return false;
+	const CProjectileData Data = ExtractProjectileInfo(NETOBJTYPE_PROJECTILE, pProjectile, &m_pClient->m_GameWorld, nullptr);
+	auto Matches = [&Data](CGameWorld *pWorld) {
+		for(CEntity *pEntity = pWorld->FindFirst(CGameWorld::ENTTYPE_PROJECTILE); pEntity;
+			pEntity = pEntity->NextEntity())
+		{
+			const auto *pCandidate = static_cast<const CProjectile *>(pEntity);
+			const CProjectileData Candidate = pCandidate->GetData();
+			if(Candidate.m_Type == Data.m_Type && Candidate.m_StartTick == Data.m_StartTick &&
+				distance(Candidate.m_StartPos, Data.m_StartPos) < 0.01f &&
+				distance(Candidate.m_StartVel, Data.m_StartVel) < 0.01f)
+				return true;
+		}
+		return false;
+	};
+	if(Matches(&m_pClient->m_GameWorld))
+		return true;
+	if(!GameClient()->Predict() || !GameClient()->AntiPingGunfire())
+		return false;
+	return Matches(&m_pClient->m_PredictedWorld);
 }
 
 void CItems::OnRender()
@@ -536,6 +655,18 @@ void CItems::OnRender()
 					static_cast<const CNetObj_GameData *>(pPrevGameData), m_pClient->m_Snap.m_pGameDataObj);
 			}
 		}
+	}
+
+	// Direct MineTee messages provide the firing pulse and demo compatibility.
+	// Snapshots remain authoritative for motion; skip duplicates from both worlds.
+	m_ExtraProjectiles.ExpireBefore(Client()->GameTick(g_Config.m_ClDummy));
+	for(int Index = 0; Index < m_ExtraProjectiles.Count(); ++Index)
+	{
+		const CNetObj_Projectile *pProjectile = m_ExtraProjectiles.At(Index);
+		if(IsExtraProjectileRendered(pProjectile))
+			continue;
+		CProjectileData Data = ExtractProjectileInfo(NETOBJTYPE_PROJECTILE, pProjectile, &m_pClient->m_GameWorld, nullptr);
+		RenderProjectile(&Data, Index);
 	}
 
 	Graphics()->QuadsSetRotation(0);

@@ -81,6 +81,12 @@ public:
 	template<class T, typename std::enable_if<!protocol7::is_sixup<T>::value, int>::type = 0>
 	inline int SendPackMsg(const T *pMsg, int Flags, int ClientID)
 	{
+		if(ClientID == SERVER_DEMO_CLIENT && (Flags & MSGFLAG_NOSEND))
+		{
+			// A canonical recording is written once by CServer::SendMsg, not once
+			// for every live recipient below.
+			return SendPackMsgTranslate(pMsg, Flags, SERVER_DEMO_CLIENT);
+		}
 		int Result = 0;
 		if(ClientID == -1)
 		{
@@ -98,6 +104,8 @@ public:
 	template<class T, typename std::enable_if<protocol7::is_sixup<T>::value, int>::type = 1>
 	inline int SendPackMsg(const T *pMsg, int Flags, int ClientID)
 	{
+		if(ClientID == SERVER_DEMO_CLIENT && (Flags & MSGFLAG_NOSEND))
+			return SendPackMsgOne(pMsg, Flags, SERVER_DEMO_CLIENT);
 		int Result = 0;
 		if(ClientID == -1)
 		{
@@ -164,7 +172,7 @@ public:
 	template<class T>
 	int SendPackMsgOne(const T *pMsg, int Flags, int ClientID)
 	{
-		dbg_assert(ClientID != -1, "SendPackMsgOne called with -1");
+		dbg_assert(ClientID != -1 || (Flags & MSGFLAG_NOSEND), "SendPackMsgOne called with -1 without MSGFLAG_NOSEND");
 		CMsgPacker Packer(T::ms_MsgID, false, protocol7::is_sixup<T>::value);
 
 		if(pMsg->Pack(&Packer))
@@ -294,6 +302,11 @@ public:
 	virtual void OnInit(const void *pPersistentData) = 0;
 	virtual void OnConsoleInit() = 0;
 	virtual void OnMapChange(char *pNewMapName, int MapNameSize) = 0;
+	// Save the current world before the engine replaces its map reader.
+	// False aborts the pending map change.
+	virtual bool OnPreMapChange() = 0;
+	// Allow the current world to be saved again if loading the next map failed.
+	virtual void OnMapLoadFailed(bool ReaderReplaced) = 0;
 	// `pPersistentData` may be null if this is the last time `IGameServer`
 	// is destroyed.
 	virtual void OnShutdown(void *pPersistentData) = 0;

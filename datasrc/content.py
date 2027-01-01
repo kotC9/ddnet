@@ -246,6 +246,10 @@ image_audio_source = Image("audio_source", "editor/audio_source.png")
 image_strongweak = Image("strongweak", "strong_weak.png")
 image_hud = Image("hud", "hud.png")
 image_extras = Image("extras", "extras.png")
+image_minetee_fx_water = Image("minetee_fx_water", "fx_water.png")
+image_minetee_fx_lava = Image("minetee_fx_lava", "fx_lava.png")
+image_minetee_food = Image("minetee_food", "minetee-food.png")
+image_mat_shatter = Image("mat_shatter", "mat_shatter.png")
 
 container.images.Add(image_null)
 container.images.Add(image_game)
@@ -263,6 +267,11 @@ container.images.Add(image_audio_source)
 container.images.Add(image_strongweak)
 container.images.Add(image_hud)
 container.images.Add(image_extras)
+# MineTee rendering assets are appended to preserve all existing image ids.
+container.images.Add(image_minetee_fx_water)
+container.images.Add(image_minetee_fx_lava)
+container.images.Add(image_minetee_food)
+container.images.Add(image_mat_shatter)
 
 container.pickups.Add(Pickup("health"))
 container.pickups.Add(Pickup("armor"))
@@ -284,6 +293,8 @@ set_audio_source = SpriteSet("audio_source", image_audio_source, 1, 1)
 set_strongweak = SpriteSet("strongweak", image_strongweak, 2, 1)
 set_hud = SpriteSet("hud", image_hud, 16, 16)
 set_extras = SpriteSet("extras", image_extras, 16, 16)
+set_minetee_food = SpriteSet("minetee_food", image_minetee_food, 2, 1)
+set_mat_shatter = SpriteSet("mat_shatter", image_mat_shatter, 10, 1)
 
 container.spritesets.Add(set_particles)
 container.spritesets.Add(set_game)
@@ -296,6 +307,8 @@ container.spritesets.Add(set_audio_source)
 container.spritesets.Add(set_strongweak)
 container.spritesets.Add(set_hud)
 container.spritesets.Add(set_extras)
+container.spritesets.Add(set_minetee_food)
+container.spritesets.Add(set_mat_shatter)
 
 container.sprites.Add(Sprite("part_slice", set_particles, 0,0,1,1))
 container.sprites.Add(Sprite("part_ball", set_particles, 1,0,1,1))
@@ -457,6 +470,12 @@ container.sprites.Add(Sprite("hud_dummy_hammer", set_hud, 6,6,2,2))
 container.sprites.Add(Sprite("hud_dummy_copy", set_hud, 8,6,2,2))
 
 container.sprites.Add(Sprite("part_snowflake", set_extras, 0,0,2,2))
+
+# MineTee food and material-damage sprites, appended after vanilla content.
+container.sprites.Add(Sprite("food01", set_minetee_food, 0, 0, 1, 1))
+container.sprites.Add(Sprite("food02", set_minetee_food, 1, 0, 1, 1))
+for shatter_index in range(10):
+	container.sprites.Add(Sprite("mat_shatter%02d" % (shatter_index + 1), set_mat_shatter, shatter_index, 0, 1, 1))
 
 
 anim = Animation("base")

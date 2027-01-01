@@ -4,6 +4,7 @@
 #include <game/collision.h>
 #include <game/generated/client_data.h>
 #include <game/mapitems.h>
+#include <game/server/cell_data.h>
 
 #include "character.h"
 #include "laser.h"
@@ -1182,6 +1183,9 @@ void CCharacter::ResetPrediction()
 
 void CCharacter::Read(CNetObj_Character *pChar, CNetObj_DDNetCharacter *pExtended, bool IsLocal)
 {
+	// Extended MineTee block/hammer ids have no prediction-array entry. Treat
+	// them as the hammer for prediction while retaining the raw id for snapshots.
+	const int Weapon = MtPredictionWeaponFromWire(pChar->m_Weapon);
 	m_Core.Read((const CNetObj_CharacterCore *)pChar);
 	m_IsLocal = IsLocal;
 
@@ -1243,7 +1247,7 @@ void CCharacter::Read(CNetObj_Character *pChar, CNetObj_DDNetCharacter *pExtende
 		}
 		// add weapon
 		if(pChar->m_Weapon != WEAPON_NINJA)
-			m_Core.m_aWeapons[pChar->m_Weapon].m_Got = true;
+			m_Core.m_aWeapons[Weapon].m_Got = true;
 
 		// jetpack
 		if(GameWorld()->m_WorldConfig.m_PredictWeapons && Tuning()->m_JetpackStrength > 0)
@@ -1314,9 +1318,9 @@ void CCharacter::Read(CNetObj_Character *pChar, CNetObj_DDNetCharacter *pExtende
 	// set the current weapon
 	if(pChar->m_Weapon != WEAPON_NINJA)
 	{
-		m_Core.m_aWeapons[pChar->m_Weapon].m_Ammo = (GameWorld()->m_WorldConfig.m_InfiniteAmmo || GameWorld()->m_WorldConfig.m_IsDDRace || pChar->m_Weapon == WEAPON_HAMMER) ? -1 : pChar->m_AmmoCount;
-		if(pChar->m_Weapon != m_Core.m_ActiveWeapon)
-			SetActiveWeapon(pChar->m_Weapon);
+		m_Core.m_aWeapons[Weapon].m_Ammo = (GameWorld()->m_WorldConfig.m_InfiniteAmmo || GameWorld()->m_WorldConfig.m_IsDDRace || Weapon == WEAPON_HAMMER) ? -1 : pChar->m_AmmoCount;
+		if(Weapon != m_Core.m_ActiveWeapon)
+			SetActiveWeapon(Weapon);
 	}
 
 	// reset all input except direction and hook for non-local players (as in vanilla prediction)

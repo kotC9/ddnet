@@ -7,6 +7,7 @@
 #include <base/log.h>
 #include <base/math.h>
 #include <base/system.h>
+#include <engine/graphics.h>
 #include <engine/storage.h>
 
 // MineTee: CreateEmptyMineTeeMap builds datafile map items
@@ -967,11 +968,23 @@ void StrToIntsLocal(int *pInts, int Num, const char *pStr)
 
 } // anonymous namespace
 
-// MineTee: ported from MineTee's engine/shared/datafile.cpp's engine/shared/datafile.cpp (CDataFileWriter::CreateEmptyMineTeeMap),
-// written without the optional embedded tileset and with the DDNet layer image fields set.
-bool CDataFileWriter::CreateEmptyMineTeeMap(class IStorage *pStorage, const char *pFilename, int Width, int Height)
+// MineTee: ported from MineTee's CDataFileWriter::CreateEmptyMineTeeMap. The
+// optional tileset makes generated maps self-contained for clients and downloads.
+bool CDataFileWriter::CreateEmptyMineTeeMap(class IStorage *pStorage, const char *pFilename, int Width, int Height, const CImageInfo *pTileset)
 {
 	dbg_msg("CDataFileWriter", "saving empty MineTee map to '%s'...", pFilename);
+
+	const int64_t NumTiles = (int64_t)Width * Height;
+	if(Width <= 0 || Height <= 0 || NumTiles > std::numeric_limits<int>::max() / (int)sizeof(CTile) ||
+		(pTileset && (pTileset->m_pData == nullptr || pTileset->m_Width <= 0 || pTileset->m_Height <= 0 ||
+			(pTileset->m_Format != CImageInfo::FORMAT_RGB && pTileset->m_Format != CImageInfo::FORMAT_RGBA))))
+		return false;
+	if(pTileset)
+	{
+		const int64_t ImageSize = (int64_t)pTileset->m_Width * pTileset->m_Height * CImageInfo::PixelSize(pTileset->m_Format);
+		if(ImageSize > std::numeric_limits<int>::max())
+			return false;
+	}
 
 	if(!Open(pStorage, pFilename))
 	{
@@ -1004,18 +1017,30 @@ bool CDataFileWriter::CreateEmptyMineTeeMap(class IStorage *pStorage, const char
 
 	// save images
 	{
-		CMapItemImage Item;
-		Item.m_Version = CMapItemImage::CURRENT_VERSION;
+		CMapItemImage_v2 Item;
+		Item.m_Version = pTileset ? CMapItemImage_v2::CURRENT_VERSION : CMapItemImage::CURRENT_VERSION;
 		char aName[12];
 		mem_zero(aName, sizeof(aName));
 		str_copy(aName, "minetee", sizeof(aName));
 		Item.m_ImageName = AddDataString(aName);
-		Item.m_External = 1;
-		// v1 images default to RGBA, MineTee clients load their own tileset for this image name
-		Item.m_Width = 1024;
-		Item.m_Height = 1024;
-		Item.m_ImageData = -1;
-		AddItem(MAPITEMTYPE_IMAGE, 0, sizeof(Item), &Item);
+		if(pTileset)
+		{
+			Item.m_External = 0;
+			Item.m_Format = pTileset->m_Format;
+			Item.m_Width = pTileset->m_Width;
+			Item.m_Height = pTileset->m_Height;
+			Item.m_ImageData = AddData((int)((int64_t)Item.m_Width * Item.m_Height * CImageInfo::PixelSize(pTileset->m_Format)), pTileset->m_pData);
+		}
+		else
+		{
+			// Compatibility fallback for writers without an embedded tileset.
+			Item.m_External = 1;
+			Item.m_Format = CImageInfo::FORMAT_RGBA;
+			Item.m_Width = 1024;
+			Item.m_Height = 1024;
+			Item.m_ImageData = -1;
+		}
+		AddItem(MAPITEMTYPE_IMAGE, 0, pTileset ? sizeof(Item) : sizeof(CMapItemImage), &Item);
 	}
 
 	// Background Layer

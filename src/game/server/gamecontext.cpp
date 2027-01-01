@@ -2,6 +2,8 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "gamecontext.h"
 
+#include <limits>
+#include <utility>
 #include <vector>
 
 #include "teeinfo.h"
@@ -88,6 +90,7 @@ void CGameContext::Construct(int Resetting)
 	mem_zero(&m_aPlayerHasInput, sizeof(m_aPlayerHasInput));
 
 	m_pController = 0;
+	m_MapSavedForReload = false;
 	m_aVoteCommand[0] = 0;
 	m_VoteType = VOTE_TYPE_UNKNOWN;
 	m_VoteCloseTime = 0;
@@ -166,10 +169,13 @@ void CGameContext::Clear()
 
 bool CGameContext::SaveMap()
 {
-	if(!m_MapSaveEnabled)
-		return true;
-	if(!m_Layers.MineTeeLayer() || !m_Layers.Map())
+	if(!m_MapSaveEnabled || !m_Layers.MineTeeLayer() || !m_Layers.Map())
 		return false;
+	if(!Storage()->FolderExists("maps", IStorage::TYPE_SAVE) &&
+		!Storage()->CreateFolder("maps", IStorage::TYPE_SAVE))
+	{
+		return false;
+	}
 
 	char aMapPath[IO_MAX_PATH_LENGTH];
 	char aTempMapPath[IO_MAX_PATH_LENGTH];
@@ -620,8 +626,21 @@ int CGameContext::SendTileModif(int ClientID, ivec2 Pos, int Group, int Layer, i
 	Msg.m_Flags = Flags;
 	Msg.m_Reserved = Reserved;
 
-	// Extended message: vanilla clients ignore it, demos skip it
-	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientID);
+	// Record the canonical message once. Live delivery is recipient-specific and
+	// must not append another copy to any demo recorder.
+	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NOSEND, SERVER_DEMO_CLIENT);
+	if(ClientID == -1)
+	{
+		for(int Recipient = 0; Recipient < Server()->MaxClients(); ++Recipient)
+		{
+			if(Server()->ClientIngame(Recipient))
+				Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, Recipient);
+		}
+	}
+	else
+	{
+		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientID);
+	}
 	return 0;
 }
 
@@ -645,16 +664,45 @@ void CGameContext::SendMtCells(int ClientID, int CellType, int Open, int NumItem
 		Msg.m_aAmount[i] = i < NumItems ? pAmounts[i] : 0;
 	}
 
-	// Extended message: vanilla clients ignore it, demos skip it
-	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientID);
+	// Store the extended representation before applying any legacy live fallback.
+	// In particular, stone/iron cells must not disappear from demos merely because
+	// one of the recipients cannot represent them.
+	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NOSEND, SERVER_DEMO_CLIENT);
+
+	auto SendToRecipient = [&](int Recipient) {
+		CNetMsg_Sv_MtCells ClientMsg = Msg;
+		if(!Server()->IsSixup(Recipient) &&
+			!Server()->ClientHasCapability(Recipient, CLIENTCAPFLAG_MINETEEEXTENDEDCELLS))
+		{
+			// Legacy clients have no extended hammer representation. Use the wooden
+			// hammer instead of exposing our two reserved ids as block 242/243.
+			for(int Cell = 0; Cell < MAX_MT_CELLS_MSG; ++Cell)
+			{
+				if(IsExtendedWeaponCell(ClientMsg.m_aItemId[Cell]))
+					ClientMsg.m_aItemId[Cell] = WEAPON_HAMMER + 1;
+			}
+		}
+		Server()->SendPackMsg(&ClientMsg, MSGFLAG_VITAL | MSGFLAG_NORECORD, Recipient);
+	};
+	if(ClientID == -1)
+	{
+		for(int Recipient = 0; Recipient < Server()->MaxClients(); ++Recipient)
+		{
+			if(Server()->ClientIngame(Recipient))
+				SendToRecipient(Recipient);
+		}
+	}
+	else if(ClientID >= 0)
+	{
+		SendToRecipient(ClientID);
+	}
 }
 
 void CGameContext::SendMtChestCells(int ClientID, int NumItems, const unsigned char *pItemIds, const unsigned char *pAmounts)
 {
-	// This message is MineTee-only and must never be sent before the peer has
-	// answered the corresponding server capability advertisement.
-	if(str_comp_nocase(GameType(), "MineTee") != 0 ||
-		!Server()->ClientHasCapability(ClientID, CLIENTCAPFLAG_MINETEEEXTENDEDCELLS))
+	// This message is MineTee-only. Capability gating applies only to live
+	// delivery below; demos always retain the complete extended chest data.
+	if(str_comp_nocase(GameType(), "MineTee") != 0)
 		return;
 	if(NumItems < 0 || NumItems > NUM_MT_CELLS_CHEST_MAX || (NumItems > 0 && (!pItemIds || !pAmounts)))
 		return;
@@ -667,17 +715,45 @@ void CGameContext::SendMtChestCells(int ClientID, int NumItems, const unsigned c
 		Msg.m_aAmount[i] = i < NumItems ? pAmounts[i] : 0;
 	}
 
-	// Extended message: unsupported clients retain the legacy chest view.
-	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientID);
+	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NOSEND, SERVER_DEMO_CLIENT);
+	auto SendToRecipient = [&](int Recipient) {
+		if(!Server()->ClientHasCapability(Recipient, CLIENTCAPFLAG_MINETEEEXTENDEDCELLS))
+			return;
+		// Unsupported clients retain the legacy nine-cell Sv_MtCells view.
+		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, Recipient);
+	};
+	if(ClientID == -1)
+	{
+		for(int Recipient = 0; Recipient < Server()->MaxClients(); ++Recipient)
+		{
+			if(Server()->ClientIngame(Recipient))
+				SendToRecipient(Recipient);
+		}
+	}
+	else if(ClientID >= 0)
+	{
+		SendToRecipient(ClientID);
+	}
 }
 
-void CGameContext::SendMtLight(int LightLevel)
+void CGameContext::SendMtLight(int LightLevel, int ClientID)
 {
 	CNetMsg_Sv_MtLight Msg;
 	Msg.m_LightLevel = LightLevel;
 
-	// Extended message: vanilla clients ignore it, demos skip it
-	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL, -1);
+	// Record one canonical light state for server demos. Live recipients get
+	// their own copy without duplicating the demo message.
+	if(ClientID >= 0)
+	{
+		Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, ClientID);
+		return;
+	}
+	Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NOSEND, SERVER_DEMO_CLIENT);
+	for(int Recipient = 0; Recipient < Server()->MaxClients(); ++Recipient)
+	{
+		if(Server()->ClientIngame(Recipient))
+			Server()->SendPackMsg(&Msg, MSGFLAG_VITAL | MSGFLAG_NORECORD, Recipient);
+	}
 }
 
 bool CGameContext::SnapLaserObject(const CSnapContext &Context, int SnapID, const vec2 &To, const vec2 &From, int StartTick, int Owner, int LaserType, int Subtype, int SwitchNumber)
@@ -1254,13 +1330,13 @@ void CGameContext::OnTick()
 	m_pController->Tick();
 
 	// MineTee: broadcast the ambient mt-light darkness whenever the day/night ramp
-	// steps and once per second so joining clients catch up quickly; the vanilla
-	// client ignores the extended message and mt-light stays as saved in the map
+	// steps and once per second as a fallback refresh; the vanilla client ignores
+	// the extended message and mt-light stays as saved in the map
 	const int MtLightLevel = m_pController->GetMtLightLevel();
 	if(MtLightLevel >= 0 && (MtLightLevel != m_MtLightLevelSent || Server()->Tick() % Server()->TickSpeed() == 0))
 	{
 		m_MtLightLevelSent = MtLightLevel;
-		SendMtLight(MtLightLevel);
+		SendMtLight(MtLightLevel, -1);
 	}
 
 	for(int i = 0; i < MAX_CLIENTS; i++)
@@ -1701,6 +1777,13 @@ void CGameContext::OnClientEnter(int ClientID)
 		m_TeeHistorian.RecordPlayerReady(ClientID);
 	}
 	m_pController->OnPlayerConnect(m_apPlayers[ClientID]);
+
+	if(auto *pMineTeeController = dynamic_cast<CGameControllerMineTee *>(m_pController))
+	{
+		const int LightLevel = pMineTeeController->GetMtLightLevel();
+		if(LightLevel >= 0)
+			SendMtLight(LightLevel, ClientID);
+	}
 
 	if(Server()->IsSixup(ClientID))
 	{
@@ -2252,6 +2335,9 @@ void CGameContext::OnMessage(int MsgID, CUnpacker *pUnpacker, int ClientID)
 		case NETMSGTYPE_CL_MTINPUT:
 			OnMtInputNetMessage(static_cast<CNetMsg_Cl_MtInput *>(pRawMsg), ClientID);
 			break;
+		case NETMSGTYPE_CL_MTINPUTLARGE:
+			OnMtInputLargeNetMessage(static_cast<CNetMsg_Cl_MtInputLarge *>(pRawMsg), ClientID);
+			break;
 		case NETMSGTYPE_CL_MTMOVECELL:
 			OnMtMoveCellNetMessage(static_cast<CNetMsg_Cl_MtMoveCell *>(pRawMsg), ClientID);
 			break;
@@ -2800,6 +2886,22 @@ void CGameContext::OnMtInputNetMessage(const CNetMsg_Cl_MtInput *pMsg, int Clien
 
 	// m_ActiveBlock is the hotbar slot index and travels with placements; the
 	// inventory and use keys are sent as one-tick pulses by the client
+	if(pMsg->m_OpenInventory)
+		m_pController->OnClientOpenInventory(ClientID);
+	if(pMsg->m_UseBlock)
+		m_pController->OnClientActiveBlock(ClientID, ivec2(pMsg->m_WantedX, pMsg->m_WantedY));
+	if(pMsg->m_PutBlock)
+		m_pController->OnClientPutBlock(ClientID, ivec2(pMsg->m_WantedX, pMsg->m_WantedY), pMsg->m_ActiveBlock);
+}
+
+void CGameContext::OnMtInputLargeNetMessage(const CNetMsg_Cl_MtInputLarge *pMsg, int ClientID)
+{
+	if(!Server()->ClientHasCapability(ClientID, CLIENTCAPFLAG_MINETEE_LARGEINPUT) ||
+		m_World.m_Paused || !m_pController)
+		return;
+	CPlayer *pPlayer = m_apPlayers[ClientID];
+	if(!pPlayer->GetCharacter() || !pPlayer->GetCharacter()->IsAlive())
+		return;
 	if(pMsg->m_OpenInventory)
 		m_pController->OnClientOpenInventory(ClientID);
 	if(pMsg->m_UseBlock)
@@ -3858,6 +3960,34 @@ void CGameContext::OnConsoleInit()
 	m_pConsole->SetUnknownCommandCallback(UnknownChatCommandCallback, this);
 }
 
+bool CGameContext::ReloadBlocks()
+{
+	void *pBlockData = nullptr;
+	unsigned BlockDataSize = 0;
+	if(!Storage()->ReadFile("blocks.json", IStorage::TYPE_ALL, &pBlockData, &BlockDataSize))
+	{
+		dbg_msg("blockmanager", "failed to load blocks.json, keeping current definitions");
+		return false;
+	}
+	if(pBlockData == nullptr || BlockDataSize == 0 || BlockDataSize > (unsigned)std::numeric_limits<int>::max())
+	{
+		free(pBlockData);
+		dbg_msg("blockmanager", "blocks.json is empty or too large, keeping current definitions");
+		return false;
+	}
+
+	CBlockManager Reloaded;
+	const bool Success = Reloaded.Init((const char *)pBlockData, (int)BlockDataSize);
+	free(pBlockData);
+	if(!Success)
+	{
+		dbg_msg("blockmanager", "failed to parse blocks.json, keeping current definitions");
+		return false;
+	}
+	m_BlockManager = std::move(Reloaded);
+	return true;
+}
+
 void CGameContext::OnInit(const void *pPersistentData)
 {
 	const CPersistentData *pPersistent = (const CPersistentData *)pPersistentData;
@@ -3887,29 +4017,24 @@ void CGameContext::OnInit(const void *pPersistentData)
 	m_Layers.Init(Kernel());
 
 	// MineTee: block definitions drive the mt-break layer behavior, see data/blocks.json
-	void *pBlockData = nullptr;
-	unsigned BlockDataSize = 0;
-	if(Storage()->ReadFile("blocks.json", IStorage::TYPE_ALL, &pBlockData, &BlockDataSize))
-	{
-		if(!m_BlockManager.Init((const char *)pBlockData, (int)BlockDataSize))
-			dbg_msg("blockmanager", "failed to parse blocks.json, blocks will be inert");
-		free(pBlockData);
-	}
-	else
-		dbg_msg("blockmanager", "failed to load blocks.json, blocks will be inert");
+	ReloadBlocks();
 
 	m_Collision.Init(&m_Layers, &m_BlockManager);
 
-	// MineTee: generate the world when the engine had to create the map file (sv_map_generate).
-	// The generated world lives in memory only, so an all-air mt-break layer on a later boot
-	// means the file predates generation and must be filled again, the same seed rebuilds it.
+	// MineTee: generation is a one-time migration. Saved maps carry an explicit
+	// completion marker, including when the player intentionally emptied every tile.
 	m_MapGen.Init(&m_Layers, &m_Collision, &m_BlockManager);
 	char aMapPath[IO_MAX_PATH_LENGTH];
 	str_format(aMapPath, sizeof(aMapPath), "maps/%s.map", Server()->GetMapName());
-	m_MapSaveEnabled = Config()->m_SvMapGenerate && m_Layers.MineTeeLayer() && Storage()->FileExists(aMapPath, IStorage::TYPE_SAVE);
+	m_MapSaveEnabled = str_comp_nocase(Config()->m_SvGametype, "minetee") == 0 && m_Layers.MineTeeLayer() != nullptr;
 	bool FillGeneratedMap = Server()->IsMapGenerated();
 	bool GeneratedMapSaved = false;
-	if(!FillGeneratedMap && Config()->m_SvMapGenerate && m_Layers.MineTeeLayer())
+	char aWorldDataPath[IO_MAX_PATH_LENGTH];
+	str_format(aWorldDataPath, sizeof(aWorldDataPath), "worlds/%s/minetee.dat", Server()->GetMapName());
+	// Original MineTee worlds predate the map marker; their dat file is still
+	// evidence that generation already completed, including an all-air world.
+	const bool HasSavedWorld = Storage()->FileExists(aWorldDataPath, IStorage::TYPE_SAVE);
+	if(!FillGeneratedMap && Config()->m_SvMapGenerate && m_Layers.MineTeeLayer() && !m_MapGen.IsGenerationComplete() && !HasSavedWorld)
 	{
 		const CMapItemLayerTilemap *pMineTeeLayer = m_Layers.MineTeeLayer();
 		const CTile *pTiles = static_cast<const CTile *>(m_Layers.Map()->GetData(pMineTeeLayer->m_Data));
@@ -3951,7 +4076,7 @@ void CGameContext::OnInit(const void *pPersistentData)
 		TuningList()[i].Set("gun_speed", 1400);
 		TuningList()[i].Set("shotgun_curvature", 0);
 		TuningList()[i].Set("shotgun_speed", 500);
-		TuningList()[i].Set("shotgun_speeddiff", 0);
+		TuningList()[i].Set("shotgun_speeddiff", str_comp_nocase(Config()->m_SvGametype, "MineTee") == 0 ? 0.8f : 0.0f);
 	}
 
 	for(int i = 0; i < NUM_TUNEZONES; i++)
@@ -3970,7 +4095,7 @@ void CGameContext::OnInit(const void *pPersistentData)
 		Tuning()->Set("gun_speed", 1400);
 		Tuning()->Set("gun_curvature", 0);
 		Tuning()->Set("shotgun_speed", 500);
-		Tuning()->Set("shotgun_speeddiff", 0);
+		Tuning()->Set("shotgun_speeddiff", str_comp_nocase(Config()->m_SvGametype, "MineTee") == 0 ? 0.8f : 0.0f);
 		Tuning()->Set("shotgun_curvature", 0);
 	}
 
@@ -4386,6 +4511,49 @@ void CGameContext::OnMapChange(char *pNewMapName, int MapNameSize)
 	str_copy(m_aDeleteTempfile, aTemp, sizeof(m_aDeleteTempfile));
 }
 
+bool CGameContext::OnPreMapChange()
+{
+	m_MapSavedForReload = false;
+	if(!m_pController)
+	{
+		m_MapSavedForReload = true;
+		return true;
+	}
+	if(str_comp_nocase(Config()->m_SvGametype, "minetee") != 0)
+	{
+		m_MapSavedForReload = true;
+		return true;
+	}
+
+	// SaveData and SaveMap both use Server()->GetMapName(), which still names
+	// the old loaded map here. Never let the later OnShutdown write A's live
+	// controller data over B after LoadMap(B) has replaced the reader.
+	const bool WorldSaved = m_pController->SaveData();
+	const bool MapSaved = !m_MapSaveEnabled || SaveMap();
+	if(!WorldSaved || !MapSaved)
+	{
+		dbg_msg("minetee", "failed to save MineTee world before map change");
+		return false;
+	}
+	// OnShutdown must not save A twice after B has replaced its reader. This
+	// flag becomes true only after both halves of the pre-save succeeded.
+	m_MapSavedForReload = true;
+	return true;
+}
+
+void CGameContext::OnMapLoadFailed(bool ReaderReplaced)
+{
+	m_MapSavedForReload = false;
+	// A pre-save failure leaves A's reader and all in-memory edits untouched.
+	// Only rebind after LoadMap actually replaced and then restored the reader.
+	if(ReaderReplaced && m_Layers.GameLayer())
+	{
+		m_Layers.Init(Kernel());
+		m_Collision.Init(&m_Layers, &m_BlockManager);
+		m_MapGen.Init(&m_Layers, &m_Collision, &m_BlockManager);
+	}
+}
+
 void CGameContext::OnShutdown(void *pPersistentData)
 {
 	CPersistentData *pPersistent = (CPersistentData *)pPersistentData;
@@ -4415,13 +4583,15 @@ void CGameContext::OnShutdown(void *pPersistentData)
 	Console()->ResetGameSettings();
 	// MineTee: persist the world (chests / signs / spawn) and tile map before
 	// the controller goes away.
-	if(m_pController)
+	if(m_pController && !m_MapSavedForReload)
 	{
 		const bool WorldSaved = m_pController->SaveData();
-		const bool MapSaved = SaveMap();
+		const bool MineTeeMap = str_comp_nocase(Config()->m_SvGametype, "minetee") == 0;
+		const bool MapSaved = !MineTeeMap || !m_MapSaveEnabled || SaveMap();
 		if(!WorldSaved || !MapSaved)
 			dbg_msg("minetee", "failed to save MineTee world during shutdown");
 	}
+	m_MapSavedForReload = false;
 	Collision()->Dest();
 	delete m_pController;
 	m_pController = 0;
@@ -4678,7 +4848,7 @@ void CGameContext::ResetTuning()
 	Tuning()->Set("gun_speed", 1400);
 	Tuning()->Set("gun_curvature", 0);
 	Tuning()->Set("shotgun_speed", 500);
-	Tuning()->Set("shotgun_speeddiff", 0);
+	Tuning()->Set("shotgun_speeddiff", str_comp_nocase(Config()->m_SvGametype, "MineTee") == 0 ? 0.8f : 0.0f);
 	Tuning()->Set("shotgun_curvature", 0);
 	SendTuningParams(-1);
 }

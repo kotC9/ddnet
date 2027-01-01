@@ -8,10 +8,66 @@
 
 #include <game/generated/protocol.h>
 
+// MineTee's original content has nine weapon ids (0..8). DDNet has six weapon
+// sprites, so the two additional hammers use the first two cell ids above the
+// legacy block range. The legacy block encoding remains NUM_WEAPONS + blockId;
+// block ids 242 and 243 are reserved by these two weapon cells and are rejected
+// by IsValidBlockId. This keeps existing saves and old-client cell messages
+// unchanged while making every representable cell id unambiguous.
+inline constexpr int MT_EXTENDED_WEAPON_CELL_STONE = 248;
+inline constexpr int MT_EXTENDED_WEAPON_CELL_IRON = 249;
+inline constexpr int MT_ORIGINAL_NUM_WEAPONS = 9;
+inline constexpr int MT_ORIGINAL_WEAPON_HAMMER_STONE = 7;
+inline constexpr int MT_ORIGINAL_WEAPON_HAMMER_IRON = 8;
+
+inline bool IsExtendedWeaponCell(int ItemId)
+{
+	return ItemId == MT_EXTENDED_WEAPON_CELL_STONE || ItemId == MT_EXTENDED_WEAPON_CELL_IRON;
+}
+
+inline bool IsWeaponCell(int ItemId)
+{
+	return ItemId > 0 && (ItemId <= NUM_WEAPONS || IsExtendedWeaponCell(ItemId));
+}
+
+inline bool IsBlockCell(int ItemId)
+{
+	if(ItemId <= NUM_WEAPONS || IsExtendedWeaponCell(ItemId))
+		return false;
+	const int BlockId = ItemId - NUM_WEAPONS;
+	return BlockId > 0 && BlockId <= 255 - NUM_WEAPONS;
+}
+
+inline bool IsValidBlockId(int BlockId)
+{
+	return BlockId > 0 && BlockId <= 255 - NUM_WEAPONS && IsBlockCell(NUM_WEAPONS + BlockId);
+}
+
+// Translate an internal cell to MineTee's original snapshot/kill-message
+// numbering. Ordinary DDNet weapon ids are already in their wire format.
+inline int MtWireWeaponFromCell(int ItemId)
+{
+	if(ItemId == MT_EXTENDED_WEAPON_CELL_STONE)
+		return MT_ORIGINAL_WEAPON_HAMMER_STONE;
+	if(ItemId == MT_EXTENDED_WEAPON_CELL_IRON)
+		return MT_ORIGINAL_WEAPON_HAMMER_IRON;
+	if(IsBlockCell(ItemId))
+		return ItemId - NUM_WEAPONS + MT_ORIGINAL_NUM_WEAPONS;
+	return ItemId;
+}
+
+// DDNet prediction, ghosts and HUD arrays have six weapon slots. Extended
+// MineTee wire ids use the hammer as their rendering/prediction fallback.
+inline int MtPredictionWeaponFromWire(int Weapon)
+{
+	return Weapon >= 0 && Weapon < NUM_WEAPONS ? Weapon : WEAPON_HAMMER;
+}
+
 // MineTee inventory model: every carried block or item lives in one cell.
 // Item ids 1 through NUM_WEAPONS are one-based DDNet weapon cells (hammer=1),
 // ids above NUM_WEAPONS are block ids from data/blocks.json shifted by
-// NUM_WEAPONS. Cell id 0 means "empty".
+// NUM_WEAPONS, except for the two extended hammer cells above. Cell id 0 means
+// "empty".
 struct CCellData
 {
 	unsigned char m_ItemId;
@@ -246,40 +302,155 @@ enum
 	NUM_MT_CELLS_HOTBAR = 9,
 };
 
-// Match MineTee's portable hard-coded weapon recipes against a 3x3 craft grid.
-// The table uses DDNet's six weapon rows; original stone/iron hammer rows have
-// no DDNet weapon representation and ninja deliberately has no output. Block
-// ingredient ids are shifted by NUM_WEAPONS, while output ids are one-based
-// weapon cells. On failure both outputs are cleared.
-inline bool MatchWeaponRecipe(const CCellData *pCraft, CCellData *pRecipe, CCellData *pResult)
+// Match an inventory against one concrete 3x3 recipe. The caller validates
+// block ids before using this helper; air cells consume no inventory amount.
+inline bool MatchInventoryRecipe(const CCellData *pRecipe, const CCellData *pInventory,
+	int NumInventory, int *pCellIdx, int *pCellAmt)
 {
-	static_assert(NUM_WEAPONS == 6, "MineTee weapon recipes require DDNet's six weapons");
-	if(pCraft == nullptr || pRecipe == nullptr || pResult == nullptr)
+	if(pRecipe == nullptr || pInventory == nullptr || pCellIdx == nullptr || pCellAmt == nullptr ||
+		NumInventory <= 0 || NumInventory > NUM_MT_CELLS_INVENTORY)
 		return false;
 
-	static const CCellData aRecipes[NUM_WEAPONS][NUM_MT_CELLS_CRAFT - 1] = {
+	int aRemain[NUM_MT_CELLS_INVENTORY];
+	for(int Cell = 0; Cell < NumInventory; ++Cell)
+		aRemain[Cell] = pInventory[Cell].m_ItemId == 0 ? 0 : (int)pInventory[Cell].m_Amount;
+
+	for(int GridCell = 0; GridCell < NUM_MT_CELLS_CRAFT - 1; ++GridCell)
+	{
+		pCellIdx[GridCell] = -1;
+		pCellAmt[GridCell] = 0;
+	}
+
+	// A stack may feed several recipe positions, but each position must come
+	// from one stack. First-fit is not sufficient when requirements have
+	// different sizes, so search the small (at most 9 x 27) assignment space.
+	// Keep grid order so an already-valid first-fit assignment stays unchanged.
+	int aGridOrder[NUM_MT_CELLS_CRAFT - 1];
+	int NumConcrete = 0;
+	for(int GridCell = 0; GridCell < NUM_MT_CELLS_CRAFT - 1; ++GridCell)
+	{
+		if(pRecipe[GridCell].m_ItemId != 0)
+			aGridOrder[NumConcrete++] = GridCell;
+	}
+	auto Match = [&](auto &&Self, int Position) -> bool {
+		if(Position == NumConcrete)
+			return true;
+		const int GridCell = aGridOrder[Position];
+		const CCellData &Wanted = pRecipe[GridCell];
+		for(int Cell = 0; Cell < NumInventory; ++Cell)
+		{
+			if(pInventory[Cell].m_ItemId != Wanted.m_ItemId || aRemain[Cell] < Wanted.m_Amount)
+				continue;
+			// Cells with identical remaining capacities are interchangeable for
+			// all remaining positions. Trying both only permutes the assignment.
+			bool Equivalent = false;
+			for(int Previous = 0; Previous < Cell; ++Previous)
+			{
+				if(pInventory[Previous].m_ItemId == Wanted.m_ItemId &&
+					aRemain[Previous] == aRemain[Cell])
+				{
+					Equivalent = true;
+					break;
+				}
+			}
+			if(Equivalent)
+				continue;
+
+			aRemain[Cell] -= Wanted.m_Amount;
+			pCellIdx[GridCell] = Cell;
+			pCellAmt[GridCell] = Wanted.m_Amount;
+			if(Self(Self, Position + 1))
+				return true;
+			aRemain[Cell] += Wanted.m_Amount;
+			pCellIdx[GridCell] = -1;
+			pCellAmt[GridCell] = 0;
+		}
+		return false;
+	};
+	if(Match(Match, 0))
+		return true;
+
+	for(int GridCell = 0; GridCell < NUM_MT_CELLS_CRAFT - 1; ++GridCell)
+	{
+		pCellIdx[GridCell] = -1;
+		pCellAmt[GridCell] = 0;
+	}
+	return false;
+}
+
+// Return one of MineTee's original hard-coded weapon recipes. Cell ids 1..6
+// retain DDNet's one-based weapon numbering; 248/249 are the non-colliding
+// stone/iron hammer cells. Ninja has no output and is deliberately not craftable.
+inline bool GetWeaponRecipe(int CellId, CCellData *pRecipe, CCellData *pResult)
+{
+	static_assert(NUM_WEAPONS == 6, "MineTee weapon recipes require DDNet's six weapons");
+	if(pRecipe == nullptr || pResult == nullptr)
+		return false;
+	for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
+		pRecipe[Cell] = {};
+	*pResult = {};
+
+	static const CCellData aRecipes[8][NUM_MT_CELLS_CRAFT - 1] = {
 		{{4, 1}, {4, 1}, {4, 1}, {0, 0}, {40, 1}, {0, 0}, {0, 0}, {40, 1}, {0, 0}},
 		{{212, 4}, {212, 4}, {212, 4}, {0, 0}, {4, 2}, {0, 0}, {4, 2}, {0, 0}, {0, 0}},
 		{{212, 8}, {212, 8}, {212, 8}, {0, 0}, {4, 2}, {212, 8}, {4, 2}, {0, 0}, {0, 0}},
 		{{212, 4}, {212, 4}, {212, 4}, {212, 4}, {212, 4}, {212, 4}, {31, 2}, {4, 2}, {31, 2}},
 		{{213, 4}, {213, 4}, {213, 4}, {0, 0}, {212, 1}, {0, 0}, {212, 1}, {0, 0}, {0, 0}},
 		{{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}},
+		{{1, 2}, {1, 2}, {1, 2}, {0, 0}, {40, 1}, {0, 0}, {0, 0}, {40, 1}, {0, 0}},
+		{{212, 1}, {212, 1}, {212, 1}, {0, 0}, {40, 1}, {0, 0}, {0, 0}, {40, 1}, {0, 0}},
 	};
-	static const unsigned char aAmounts[NUM_WEAPONS] = {255, 200, 150, 25, 15, 0};
+	static const unsigned char aAmounts[8] = {255, 200, 150, 25, 15, 0, 255, 255};
 
+	int Row = -1;
+	if(CellId >= 1 && CellId <= NUM_WEAPONS)
+		Row = CellId - 1;
+	else if(CellId == MT_EXTENDED_WEAPON_CELL_STONE)
+		Row = 6;
+	else if(CellId == MT_EXTENDED_WEAPON_CELL_IRON)
+		Row = 7;
+	if(Row < 0 || aAmounts[Row] == 0)
+		return false;
+
+	for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
+	{
+		const CCellData &Wanted = aRecipes[Row][Cell];
+		if(Wanted.m_ItemId == 0)
+			continue;
+		if(!IsValidBlockId(Wanted.m_ItemId))
+		{
+			for(int Clear = 0; Clear < NUM_MT_CELLS_CRAFT - 1; ++Clear)
+				pRecipe[Clear] = {};
+			return false;
+		}
+		pRecipe[Cell] = {(unsigned char)(NUM_WEAPONS + Wanted.m_ItemId), Wanted.m_Amount};
+	}
+	pResult->m_ItemId = (unsigned char)CellId;
+	pResult->m_Amount = aAmounts[Row];
+	return true;
+}
+
+// Match MineTee's portable hard-coded weapon recipes against a 3x3 craft grid.
+// On failure both outputs are cleared.
+inline bool MatchWeaponRecipe(const CCellData *pCraft, CCellData *pRecipe, CCellData *pResult)
+{
+	if(pCraft == nullptr || pRecipe == nullptr || pResult == nullptr)
+		return false;
 	for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
 		pRecipe[Cell] = {};
 	*pResult = {};
-	for(int Weapon = WEAPON_HAMMER; Weapon < NUM_WEAPONS; ++Weapon)
-	{
-		if(aAmounts[Weapon] == 0)
-			continue;
 
-		CCellData aCandidate[NUM_MT_CELLS_CRAFT - 1] = {};
+	static const int aCellIds[] = {1, 2, 3, 4, 5, MT_EXTENDED_WEAPON_CELL_STONE, MT_EXTENDED_WEAPON_CELL_IRON};
+	for(int CellId : aCellIds)
+	{
+		CCellData aCandidate[NUM_MT_CELLS_CRAFT - 1];
+		CCellData CandidateResult;
+		if(!GetWeaponRecipe(CellId, aCandidate, &CandidateResult))
+			continue;
 		bool Crafted = true;
 		for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
 		{
-			const CCellData &Wanted = aRecipes[Weapon][Cell];
+			const CCellData &Wanted = aCandidate[Cell];
 			if(Wanted.m_ItemId == 0)
 			{
 				if(pCraft[Cell].m_ItemId != 0 || pCraft[Cell].m_Amount != 0)
@@ -287,24 +458,18 @@ inline bool MatchWeaponRecipe(const CCellData *pCraft, CCellData *pRecipe, CCell
 					Crafted = false;
 					break;
 				}
-				continue;
 			}
-
-			const int ItemId = NUM_WEAPONS + Wanted.m_ItemId;
-			if(ItemId > 255 || pCraft[Cell].m_ItemId != ItemId || pCraft[Cell].m_Amount < Wanted.m_Amount)
+			else if(pCraft[Cell].m_ItemId != Wanted.m_ItemId || pCraft[Cell].m_Amount < Wanted.m_Amount)
 			{
 				Crafted = false;
 				break;
 			}
-			aCandidate[Cell] = {(unsigned char)ItemId, Wanted.m_Amount};
 		}
 		if(!Crafted)
 			continue;
-
 		for(int Cell = 0; Cell < NUM_MT_CELLS_CRAFT - 1; ++Cell)
 			pRecipe[Cell] = aCandidate[Cell];
-		pResult->m_ItemId = (unsigned char)(Weapon + 1);
-		pResult->m_Amount = aAmounts[Weapon];
+		*pResult = CandidateResult;
 		return true;
 	}
 	return false;

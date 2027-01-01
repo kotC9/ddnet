@@ -17,6 +17,7 @@
 #include <game/block_manager.h>
 #include <game/mapitems.h>
 #include <game/mapitems_ex.h>
+#include <game/minetee_render.h>
 
 #include <chrono>
 #include <cmath>
@@ -646,14 +647,10 @@ void CRenderTools::RenderTilemap(CTile *pTiles, int w, int h, float Scale, Color
 			if(Index)
 			{
 				unsigned char Flags = pTiles[c].m_Flags;
-				if(pBlockManager)
+				if(pBlockManager && MtTileNeedsDynamicRender(pTiles, w, h, mx, my, pBlockManager))
 				{
-					const CBlockManager::CBlockInfo *pBlockInfo = pBlockManager->GetBlockInfo(Index);
-					if(pBlockInfo && pBlockInfo->m_Effects.m_Sway)
-					{
-						x += pTiles[c].m_Skip;
-						continue;
-					}
+					x += pTiles[c].m_Skip;
+					continue;
 				}
 
 				bool Render = false;

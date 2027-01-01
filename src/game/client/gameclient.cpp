@@ -14,6 +14,7 @@
 #include <engine/map.h>
 #include <engine/serverbrowser.h>
 #include <engine/shared/config.h>
+#include <engine/shared/protocol_ex.h>
 #include <engine/sound.h>
 #include <engine/storage.h>
 #include <engine/textrender.h>
@@ -34,6 +35,7 @@
 
 #include <game/localization.h>
 #include <game/mapitems.h>
+#include <game/server/cell_data.h>
 #include <game/version.h>
 
 #include "components/background.h"
@@ -702,8 +704,8 @@ void CGameClient::OnRender()
 		}
 	}
 
-	if(!m_MapLayersDirty.empty() && Client()->State() == IClient::STATE_ONLINE && m_Snap.m_pLocalCharacter &&
-		time_get() - m_LastMapLayersRebuild >= time_freq())
+	const bool CanRebuildMapLayers = Client()->State() == IClient::STATE_ONLINE || Client()->State() == IClient::STATE_DEMOPLAYBACK;
+	if(!m_MapLayersDirty.empty() && CanRebuildMapLayers && time_get() - m_LastMapLayersRebuild >= time_freq())
 	{
 		for(const auto &[Group, Layer] : m_MapLayersDirty)
 		{
@@ -826,6 +828,24 @@ void CGameClient::OnRelease()
 void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dummy)
 {
 	// special messages
+	if(MsgId == NETMSGTYPE_SV_EXTRAPROJECTILE)
+	{
+		const int NumProjectiles = pUnpacker->GetInt();
+		if(NumProjectiles < 0 || NumProjectiles > 32)
+			return;
+		CNetObj_Projectile aProjectiles[32] = {};
+		for(int ProjectileIndex = 0; ProjectileIndex < NumProjectiles; ++ProjectileIndex)
+		{
+			int *pInts = (int *)&aProjectiles[ProjectileIndex];
+			for(unsigned IntIndex = 0; IntIndex < sizeof(CNetObj_Projectile) / sizeof(int); ++IntIndex)
+				pInts[IntIndex] = pUnpacker->GetInt();
+			if(pUnpacker->Error())
+				return;
+		}
+		for(int ProjectileIndex = 0; ProjectileIndex < NumProjectiles; ++ProjectileIndex)
+			m_Items.AddExtraProjectile(&aProjectiles[ProjectileIndex]);
+		return;
+	}
 	if(MsgId == NETMSGTYPE_SV_TUNEPARAMS)
 	{
 		// unpack the new tuning
@@ -843,6 +863,9 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 
 			pParams[i] = value;
 		}
+
+		if(Client()->ServerHasCapability(SERVERCAPFLAG_MINETEEEXTENDEDCELLS))
+			NewTuning.m_ShotgunSpeeddiff = 0.8f; // original MineTee spread tuning
 
 		m_ServerMode = SERVERMODE_PURE;
 
@@ -1344,7 +1367,7 @@ void CGameClient::OnNewSnapshot()
 		CTeamsCore TempTeams = CTeamsCore();
 		TempCore.Init(&TempWorld, Collision(), &TempTeams);
 		TempCore.Read(pCharacter);
-		TempCore.m_ActiveWeapon = pCharacter->m_Weapon;
+		TempCore.m_ActiveWeapon = MtPredictionWeaponFromWire(pCharacter->m_Weapon);
 
 		while(pCharacter->m_Tick < Tick)
 		{
@@ -1973,12 +1996,12 @@ void CGameClient::OnPredict()
 		if(m_Snap.m_pLocalCharacter)
 		{
 			m_PredictedChar.Read(m_Snap.m_pLocalCharacter);
-			m_PredictedChar.m_ActiveWeapon = m_Snap.m_pLocalCharacter->m_Weapon;
+			m_PredictedChar.m_ActiveWeapon = MtPredictionWeaponFromWire(m_Snap.m_pLocalCharacter->m_Weapon);
 		}
 		if(m_Snap.m_pLocalPrevCharacter)
 		{
 			m_PredictedPrevChar.Read(m_Snap.m_pLocalPrevCharacter);
-			m_PredictedPrevChar.m_ActiveWeapon = m_Snap.m_pLocalPrevCharacter->m_Weapon;
+			m_PredictedPrevChar.m_ActiveWeapon = MtPredictionWeaponFromWire(m_Snap.m_pLocalPrevCharacter->m_Weapon);
 		}
 		return;
 	}

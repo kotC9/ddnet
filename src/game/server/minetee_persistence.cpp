@@ -37,6 +37,21 @@ bool ValidChest(const CChest &Chest)
 	return true;
 }
 
+// MineTee v1 wrote these native structs directly. The pointer is serialized but
+// never dereferenced; its presence still determines the on-disk chest size.
+struct CV1ChestDisk
+{
+	unsigned m_NumItems;
+	unsigned char m_aOwnerKey[32];
+	void *m_apItems;
+};
+
+struct CV1SignDisk
+{
+	char m_aText[MAX_INPUT_SIZE];
+	unsigned char m_aOwnerKey[32];
+};
+
 bool ValidChestAliases(const std::map<int, CChest> &rChests,
 	const std::map<int, int> &rChestAliases, unsigned NumTiles)
 {
@@ -185,9 +200,9 @@ bool LoadMineteeWorld(IStorage *pStorage, const char *pFilePath, unsigned NumTil
 	CMineteeWorldData Loaded;
 	short Version = 0;
 	bool Success = Read(File, &Version, sizeof(Version));
-	if(Success && Version != MINETEE_SAVE_VERSION && Version != MINETEE_SAVE_VERSION_EXTENDED)
+	if(Success && Version != 1 && Version != MINETEE_SAVE_VERSION && Version != MINETEE_SAVE_VERSION_EXTENDED)
 	{
-		dbg_msg("minetee", "'%s' uses unsupported save version %d (expected %d or %d); world data ignored",
+		dbg_msg("minetee", "'%s' uses unsupported save version %d (expected 1, %d or %d); world data ignored",
 			pFilePath, Version, MINETEE_SAVE_VERSION, MINETEE_SAVE_VERSION_EXTENDED);
 		Success = false;
 	}
@@ -226,23 +241,75 @@ bool LoadMineteeWorld(IStorage *pStorage, const char *pFilePath, unsigned NumTil
 			for(unsigned Index = 0; Index < NumRegs; ++Index)
 			{
 				int ChestId = 0;
-				unsigned NumItems = 0;
-				char aOwner[MINETEE_IDENT_SIZE] = {0};
-				if(!Read(File, &ChestId, sizeof(ChestId)) ||
-					!Read(File, &NumItems, sizeof(NumItems)) ||
-					!Read(File, aOwner, sizeof(aOwner)) ||
-					NumItems > MaxItems || !ValidTileId(ChestId, NumTiles) ||
-					!mem_has_null(aOwner, sizeof(aOwner)))
+				CChest Chest;
+				if(Version == 1)
+				{
+					CV1ChestDisk StoredChest = {};
+					if(!Read(File, &ChestId, sizeof(ChestId)) ||
+						!Read(File, &StoredChest, sizeof(StoredChest)) ||
+						StoredChest.m_NumItems > NUM_MT_CELLS_CHEST_MAX ||
+						!ValidTileId(ChestId, NumTiles))
+					{
+						Success = false;
+						break;
+					}
+					Chest.m_NumItems = StoredChest.m_NumItems;
+					// RSA owner keys have no account-backed string identity in this
+					// port. Keep the world data, but do not invent an owner.
+				}
+				else
+				{
+					char aOwner[MINETEE_IDENT_SIZE] = {0};
+					if(!Read(File, &ChestId, sizeof(ChestId)) ||
+						!Read(File, &Chest.m_NumItems, sizeof(Chest.m_NumItems)) ||
+						!Read(File, aOwner, sizeof(aOwner)) ||
+						Chest.m_NumItems > MaxItems || !ValidTileId(ChestId, NumTiles) ||
+						!mem_has_null(aOwner, sizeof(aOwner)))
+					{
+						Success = false;
+						break;
+					}
+					str_copy(Chest.m_aOwner, aOwner, sizeof(Chest.m_aOwner));
+				}
+				if(!Read(File, Chest.m_apItems, Chest.m_NumItems * (unsigned)sizeof(CCellData)))
 				{
 					Success = false;
 					break;
 				}
-
-				CChest Chest;
-				Chest.m_NumItems = NumItems;
-				str_copy(Chest.m_aOwner, aOwner, sizeof(Chest.m_aOwner));
-				if(!Read(File, Chest.m_apItems, NumItems * (unsigned)sizeof(CCellData)) ||
-					!Loaded.m_Chests.emplace(ChestId, Chest).second)
+				if(Version == 1)
+				{
+					for(unsigned Cell = 0; Cell < Chest.m_NumItems; ++Cell)
+					{
+						CCellData &Item = Chest.m_apItems[Cell];
+						const int OriginalId = Item.m_ItemId;
+						if(OriginalId == 0)
+							continue;
+						if(OriginalId <= MT_ORIGINAL_WEAPON_HAMMER_IRON)
+						{
+							if(OriginalId == MT_ORIGINAL_WEAPON_HAMMER_STONE)
+								Item.m_ItemId = MT_EXTENDED_WEAPON_CELL_STONE;
+							else if(OriginalId == MT_ORIGINAL_WEAPON_HAMMER_IRON)
+								Item.m_ItemId = MT_EXTENDED_WEAPON_CELL_IRON;
+						}
+						else
+						{
+							// Original block cells are 9 + blockId, while the port uses
+							// NUM_WEAPONS + blockId. Block id zero is not representable,
+							// and original block ids 242/243 collide with the extended
+							// hammer cells after the three-id shift.
+							const int MigratedId = OriginalId - (MT_ORIGINAL_NUM_WEAPONS - NUM_WEAPONS);
+							if(OriginalId <= MT_ORIGINAL_NUM_WEAPONS || !IsBlockCell(MigratedId))
+							{
+								Success = false;
+								break;
+							}
+							Item.m_ItemId = (unsigned char)MigratedId;
+						}
+					}
+					if(!Success)
+						break;
+				}
+				if(!Loaded.m_Chests.emplace(ChestId, Chest).second)
 				{
 					Success = false;
 					break;
@@ -284,15 +351,31 @@ bool LoadMineteeWorld(IStorage *pStorage, const char *pFilePath, unsigned NumTil
 			{
 				int SignId = 0;
 				CSign Sign;
-				if(!Read(File, &SignId, sizeof(SignId)) ||
-					!Read(File, Sign.m_aText, sizeof(Sign.m_aText)) ||
-					!Read(File, Sign.m_aOwner, sizeof(Sign.m_aOwner)) ||
-					!ValidTileId(SignId, NumTiles) ||
-					!mem_has_null(Sign.m_aText, sizeof(Sign.m_aText)) ||
-					!mem_has_null(Sign.m_aOwner, sizeof(Sign.m_aOwner)))
+				if(Version == 1)
 				{
-					Success = false;
-					break;
+					CV1SignDisk StoredSign = {};
+					if(!Read(File, &SignId, sizeof(SignId)) ||
+						!Read(File, &StoredSign, sizeof(StoredSign)) ||
+						!ValidTileId(SignId, NumTiles) ||
+						!mem_has_null(StoredSign.m_aText, sizeof(StoredSign.m_aText)))
+					{
+						Success = false;
+						break;
+					}
+					mem_copy(Sign.m_aText, StoredSign.m_aText, sizeof(Sign.m_aText));
+				}
+				else
+				{
+					if(!Read(File, &SignId, sizeof(SignId)) ||
+						!Read(File, Sign.m_aText, sizeof(Sign.m_aText)) ||
+						!Read(File, Sign.m_aOwner, sizeof(Sign.m_aOwner)) ||
+						!ValidTileId(SignId, NumTiles) ||
+						!mem_has_null(Sign.m_aText, sizeof(Sign.m_aText)) ||
+						!mem_has_null(Sign.m_aOwner, sizeof(Sign.m_aOwner)))
+					{
+						Success = false;
+						break;
+					}
 				}
 				if(!Loaded.m_Signs.emplace(SignId, Sign).second)
 				{
@@ -323,7 +406,7 @@ bool LoadMineteeWorld(IStorage *pStorage, const char *pFilePath, unsigned NumTil
 			break;
 	}
 
-	// A current file always contains exactly its three (v2) or four (v3)
+	// A current file always contains exactly its three (v1/v2) or four (v3)
 	// chunks. Requiring them prevents a truncated/partial file from clearing
 	// valid world state.
 	if(Success)

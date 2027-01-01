@@ -106,6 +106,8 @@ public:
 	// in memory, to a temporary datafile. The caller atomically renames it over the
 	// real map and sends the returned malloc'ed copy to clients (ppData/pSize).
 	bool WriteFilledMap(class IStorage *pStorage, const char *pFileName, void **ppData, int *pSize) const;
+	// Whether this map was saved after generation, even if its tiles are all air.
+	bool IsGenerationComplete() const;
 	void Init(CLayers *pLayers, CCollision *pCollision, CBlockManager *pBlockManager);
 	class CPerlinOctave *GetNoise() { return m_pNoise; }
 };

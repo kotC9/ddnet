@@ -127,8 +127,10 @@ public:
 	int AddDataSwapped(size_t Size, const void *pData);
 	int AddDataString(const char *pStr);
 	void Finish();
-	// MineTee: writes an all-air map with the mt-bg/mt-break/mt-fg/mt-light layer setup
-	bool CreateEmptyMineTeeMap(class IStorage *pStorage, const char *pFilename, int Width, int Height);
+	// MineTee: writes an all-air map with the mt-bg/mt-break/mt-fg/mt-light layer setup.
+	// When Tileset is supplied, its pixels are embedded in the map instead of relying on
+	// mapres/minetee.png at runtime. The caller retains ownership of Tileset->m_pData.
+	bool CreateEmptyMineTeeMap(class IStorage *pStorage, const char *pFilename, int Width, int Height, const class CImageInfo *pTileset = nullptr);
 };
 
 #endif

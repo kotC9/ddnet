@@ -187,7 +187,7 @@ int CMinetee::FirstBlockSlot() const
 	if(Wanted >= 1 && Wanted <= NUM_MT_CELLS_HOTBAR)
 	{
 		const int Slot = Wanted - 1;
-		if(m_aCellAmounts[Slot] > 0 && m_aCellItems[Slot] > NUM_WEAPONS)
+		if(m_aCellAmounts[Slot] > 0 && IsBlockCell(m_aCellItems[Slot]))
 			return Slot;
 		// A valid hotbar key selects that cell exactly. In particular, selecting
 		// a weapon must not unexpectedly place a block from another cell.
@@ -195,7 +195,7 @@ int CMinetee::FirstBlockSlot() const
 	}
 	for(int i = 0; i < NUM_MT_CELLS_HOTBAR; i++)
 	{
-		if(m_aCellAmounts[i] > 0 && m_aCellItems[i] > NUM_WEAPONS)
+		if(m_aCellAmounts[i] > 0 && IsBlockCell(m_aCellItems[i]))
 			return i;
 	}
 	return -1;
@@ -205,6 +205,34 @@ void CMinetee::SendInput(int PutBlock, int WantedX, int WantedY, int UseBlock, i
 {
 	if(Client()->State() != IClient::STATE_ONLINE)
 		return;
+
+	const bool LargeCoordinates = WantedX < -1 || WantedX > 1023 || WantedY < -1 || WantedY > 1023;
+	if(LargeCoordinates)
+	{
+		if(!Client()->ServerHasCapability(SERVERCAPFLAG_MINETEE_LARGEINPUT))
+		{
+			// The legacy message cannot represent this tile. Preserve an inventory
+			// pulse, but never place/use a clamped tile by mistake.
+			if(OpenInventory)
+			{
+				CNetMsg_Cl_MtInput Msg = {};
+				Msg.m_OpenInventory = 1;
+				Msg.m_WantedX = -1;
+				Msg.m_WantedY = -1;
+				Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH);
+			}
+			return;
+		}
+		CNetMsg_Cl_MtInputLarge Msg;
+		Msg.m_ActiveBlock = ActiveBlock;
+		Msg.m_OpenInventory = OpenInventory;
+		Msg.m_WantedX = WantedX;
+		Msg.m_WantedY = WantedY;
+		Msg.m_PutBlock = PutBlock;
+		Msg.m_UseBlock = UseBlock;
+		Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL | MSGFLAG_FLUSH);
+		return;
+	}
 
 	CNetMsg_Cl_MtInput Msg;
 	Msg.m_ActiveBlock = ActiveBlock;
@@ -409,7 +437,13 @@ void CMinetee::DrawCellIcon(float X, float Y, float Size, int ItemID)
 			return;
 		Tex = m_pClient->m_GameSkin.m_aSpriteWeapons[ItemID - 1];
 	}
-	else if(ItemID > NUM_WEAPONS)
+	else if(IsExtendedWeaponCell(ItemID))
+	{
+		// The original stone/iron hammers share the wooden hammer sprite in the
+		// DDNet atlas; their distinct inventory ids remain intact on the server.
+		Tex = m_pClient->m_GameSkin.m_aSpriteWeapons[WEAPON_HAMMER];
+	}
+	else if(IsBlockCell(ItemID))
 	{
 		const CMapItemLayerTilemap *pTmap = m_pClient->Layers()->MineTeeLayer();
 		if(!pTmap || pTmap->m_Image < 0)
@@ -459,7 +493,11 @@ void CMinetee::DrawToolTipItemName(int ItemID, const vec2 &Mouse)
 		if(ItemID - 1 < (int)(sizeof(s_apapWeaponNames) / sizeof(s_apapWeaponNames[0])))
 			str_copy(aName, s_apapWeaponNames[ItemID - 1], sizeof(aName));
 	}
-	else if(ItemID > NUM_WEAPONS)
+	else if(ItemID == MT_EXTENDED_WEAPON_CELL_STONE)
+		str_copy(aName, "Hammer Stone", sizeof(aName));
+	else if(ItemID == MT_EXTENDED_WEAPON_CELL_IRON)
+		str_copy(aName, "Hammer Iron", sizeof(aName));
+	else if(IsBlockCell(ItemID))
 	{
 		const CBlockManager::CBlockInfo *pInfoBlock = m_pClient->BlockManager()->GetBlockInfo(ItemID - NUM_WEAPONS);
 		if(pInfoBlock)
@@ -523,7 +561,7 @@ void CMinetee::RenderCellButton(CUIRect Button, int Index, const vec2 &Mouse)
 	{
 		// block tiles need a wider cell than the weapon sprites, MineTee centered
 		// both on the same 16 px square, this port draws 24 UI units
-		const float Scale = ItemID > NUM_WEAPONS ? 24.0f : 16.0f;
+		const float Scale = IsBlockCell(ItemID) ? 24.0f : 16.0f;
 		DrawCellIcon(Button.x + Button.w / 2.0f - Scale / 2.0f, Button.y + Button.h / 2.0f - Scale / 2.0f, Scale,
 			ItemID);
 
@@ -665,7 +703,7 @@ void CMinetee::OnRender()
 		else
 		{
 			const int ItemID = m_aCellItems[m_SelectedCell];
-			const float Scale = ItemID > NUM_WEAPONS ? 24.0f : 16.0f;
+			const float Scale = IsBlockCell(ItemID) ? 24.0f : 16.0f;
 			DrawCellIcon(Mouse.x - Scale / 2.0f, Mouse.y - Scale / 2.0f, Scale, ItemID);
 
 			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.85f);

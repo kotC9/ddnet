@@ -666,6 +666,39 @@ TEST(SQLite, GeneratedMapBackupLifecycle)
 	EXPECT_TRUE(End);
 }
 
+TEST(SQLite, GeneratedMapBackupConflictKeepsRow)
+{
+	auto pConn = CreateSqliteConnection(":memory:", true);
+	ASSERT_NE(pConn, nullptr);
+	char aError[256] = {};
+	ASSERT_FALSE(pConn->Connect(aError, sizeof(aError))) << aError;
+	int NumChanged;
+	ASSERT_FALSE(pConn->PrepareStatement("INSERT INTO record_maps (Map, Server, Mapper, Points, Stars) VALUES ('Conflict Map', 'Main', 'Main mapper', 1, 1)", aError, sizeof(aError))) << aError;
+	ASSERT_FALSE(pConn->ExecuteUpdate(&NumChanged, aError, sizeof(aError))) << aError;
+
+	CSqlGeneratedMapData Data;
+	str_copy(Data.m_aMap, "Conflict Map", sizeof(Data.m_aMap));
+	str_copy(Data.m_aServer, "Backup", sizeof(Data.m_aServer));
+	str_copy(Data.m_aMapper, "Backup mapper", sizeof(Data.m_aMapper));
+	Data.m_Points = 7;
+	Data.m_Stars = 2;
+	ASSERT_FALSE(CScoreWorker::RegisterGeneratedMap(pConn.get(), &Data, Write::BACKUP_FIRST, aError, sizeof(aError))) << aError;
+	// A successful INSERT IGNORE must not delete different backup metadata.
+	ASSERT_FALSE(CScoreWorker::RegisterGeneratedMap(pConn.get(), &Data, Write::NORMAL_SUCCEEDED, aError, sizeof(aError))) << aError;
+	// The main row wins the INSERT IGNORE conflict, so the backup must remain.
+	EXPECT_TRUE(CScoreWorker::RegisterGeneratedMap(pConn.get(), &Data, Write::NORMAL_FAILED, aError, sizeof(aError)));
+
+	ASSERT_FALSE(pConn->PrepareStatement("SELECT Server, Points FROM record_maps_backup WHERE Map = ?", aError, sizeof(aError))) << aError;
+	pConn->BindString(1, Data.m_aMap);
+	bool End = false;
+	ASSERT_FALSE(pConn->Step(&End, aError, sizeof(aError))) << aError;
+	ASSERT_FALSE(End);
+	char aServer[32];
+	pConn->GetString(1, aServer, sizeof(aServer));
+	EXPECT_STREQ(aServer, "Backup");
+	EXPECT_EQ(pConn->GetInt(2), 7);
+}
+
 auto g_pSqliteConn = CreateSqliteConnection(":memory:", true);
 #if defined(CONF_TEST_MYSQL)
 CMysqlConfig gMysqlConfig{

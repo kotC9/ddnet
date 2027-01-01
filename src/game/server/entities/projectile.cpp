@@ -22,6 +22,9 @@ CProjectile::CProjectile(
 	bool Explosive,
 	int SoundImpact,
 	vec2 InitDir,
+	int Damage,
+	float Force,
+	int Weapon,
 	int Layer,
 	int Number) :
 	CEntity(pGameWorld, CGameWorld::ENTTYPE_PROJECTILE)
@@ -31,8 +34,10 @@ CProjectile::CProjectile(
 	m_Direction = Dir;
 	m_LifeSpan = Span;
 	m_Owner = Owner;
-	//m_Damage = Damage;
+	m_Damage = Damage;
 	m_SoundImpact = SoundImpact;
+	m_Weapon = Weapon;
+	m_Force = Force;
 	m_StartTick = Server()->Tick();
 	m_Explosive = Explosive;
 
@@ -156,6 +161,12 @@ void CProjectile::Tick()
 		// keep their explosion (which also digs a diamond, see CreateExplosion)
 		const bool BlockedByBlock = Collide && GameServer()->GetController() &&
 			GameServer()->GetController()->TakeBlockDamage(ColPos, m_Owner, m_Type, m_Type == WEAPON_GUN ? 1 : 0);
+
+		// MineTee projectiles carry their original direct-hit damage and force.
+		// Apply it before the weapon-specific destruction/return paths so every
+		// restored shotgun pellet can hit a character.
+		if(!m_Explosive && pTargetChr && m_Damage > 0)
+			pTargetChr->TakeDamage(m_Direction * maximum(0.001f, m_Force), m_Damage, m_Owner, m_Weapon);
 
 		if(m_Explosive /*??*/ && (!pTargetChr || (pTargetChr && (!m_Freeze || (m_Type == WEAPON_SHOTGUN && Collide)))))
 		{

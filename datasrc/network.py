@@ -52,6 +52,15 @@ EntityClasses = ["PROJECTILE", "DOOR", "DRAGGER_WEAK", "DRAGGER_NORMAL", "DRAGGE
 
 RawHeader = '''
 #include <engine/shared/teehistorian_ex.h>
+#include <game/block_manager.h>
+
+// MineTee's content numbering has nine weapon ids (0..8), including stone and
+// iron hammers. Block cells use the original nine-weapon wire offset even
+// though the inventory storage keeps its legacy six-weapon offset for saves.
+enum
+{
+	MINETEE_NUM_WEAPONS = 9,
+};
 
 enum
 {
@@ -205,7 +214,8 @@ Objects = [
 		NetIntRange("m_Health", 0, 10),
 		NetIntRange("m_Armor", 0, 10),
 		NetIntRange("m_AmmoCount", 0, 10),
-		NetIntRange("m_Weapon", 0, 'NUM_WEAPONS-1'),
+		# MineTee block cells use the original nine-weapon wire offset.
+		NetIntRange("m_Weapon", 0, 'MINETEE_NUM_WEAPONS+CBlockManager::MAX_BLOCKS'),
 		NetIntRange("m_Emote", 0, len(Emotes)),
 		NetIntRange("m_AttackTick", 0, 'max_int'),
 	]),
@@ -397,7 +407,7 @@ Messages = [
 	NetMessage("Sv_KillMsg", [
 		NetIntRange("m_Killer", 0, 'MAX_CLIENTS-1'),
 		NetIntRange("m_Victim", 0, 'MAX_CLIENTS-1'),
-		NetIntRange("m_Weapon", -3, 'NUM_WEAPONS-1'),
+		NetIntRange("m_Weapon", -3, 'MINETEE_NUM_WEAPONS+CBlockManager::MAX_BLOCKS-1'),
 		NetIntAny("m_ModeSpecial"),
 	]),
 
@@ -406,7 +416,9 @@ Messages = [
 	]),
 
 	NetMessage("Sv_TuneParams", []),
-	NetMessage("Unused", []),
+	# MineTee's variable-length direct projectile message. CGameClient unpacks
+	# the raw CNetObj_Projectile array before the generated zero-field unpacker.
+	NetMessage("Sv_ExtraProjectile", []),
 	NetMessage("Sv_ReadyToEnter", []),
 
 	NetMessage("Sv_WeaponPickup", [
@@ -618,5 +630,17 @@ Messages = [
 		NetIntRange("m_From", 0, 72),
 		NetIntRange("m_To", -1, 72),
 		NetIntRange("m_Qty", 1, 255),
+	]),
+
+	# Large generated maps need more than the legacy 10-bit tile coordinates.
+	# Keep Cl_MtInput unchanged for old peers and send this UUID extension only
+	# after the large-input capability has been negotiated.
+	NetMessageEx("Cl_MtInputLarge", "mtinputlarge@msg.minetee.ddnet.tw", [
+		NetIntRange("m_ActiveBlock", 0, 9),
+		NetIntRange("m_OpenInventory", 0, 1),
+		NetIntAny("m_WantedX"),
+		NetIntAny("m_WantedY"),
+		NetIntRange("m_PutBlock", 0, 1),
+		NetIntRange("m_UseBlock", 0, 1),
 	]),
 ]

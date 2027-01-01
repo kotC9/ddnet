@@ -10,6 +10,7 @@
 #include <game/client/components/scoreboard.h>
 #include <game/client/gameclient.h>
 #include <game/collision.h>
+#include <game/server/cell_data.h>
 
 #include <base/vmath.h>
 
@@ -372,23 +373,24 @@ void CControls::OnRender()
 {
 	if(g_Config.m_ClAutoswitchWeaponsOutOfAmmo && !GameClient()->m_GameInfo.m_UnlimitedAmmo && m_pClient->m_Snap.m_pLocalCharacter)
 	{
+		const int CurrentWeapon = MtPredictionWeaponFromWire(m_pClient->m_Snap.m_pLocalCharacter->m_Weapon);
 		// Keep track of ammo count, we know weapon ammo only when we switch to that weapon, this is tracked on server and protocol does not track that
-		m_aAmmoCount[m_pClient->m_Snap.m_pLocalCharacter->m_Weapon % NUM_WEAPONS] = m_pClient->m_Snap.m_pLocalCharacter->m_AmmoCount;
+		m_aAmmoCount[CurrentWeapon] = m_pClient->m_Snap.m_pLocalCharacter->m_AmmoCount;
 		// Autoswitch weapon if we're out of ammo
 		if(m_aInputData[g_Config.m_ClDummy].m_Fire % 2 != 0 &&
 			m_pClient->m_Snap.m_pLocalCharacter->m_AmmoCount == 0 &&
-			m_pClient->m_Snap.m_pLocalCharacter->m_Weapon != WEAPON_HAMMER &&
-			m_pClient->m_Snap.m_pLocalCharacter->m_Weapon != WEAPON_NINJA)
+			CurrentWeapon != WEAPON_HAMMER &&
+			CurrentWeapon != WEAPON_NINJA)
 		{
 			int w;
 			for(w = WEAPON_LASER; w > WEAPON_GUN; w--)
 			{
-				if(w == m_pClient->m_Snap.m_pLocalCharacter->m_Weapon)
+				if(w == CurrentWeapon)
 					continue;
 				if(m_aAmmoCount[w] > 0)
 					break;
 			}
-			if(w != m_pClient->m_Snap.m_pLocalCharacter->m_Weapon)
+			if(w != CurrentWeapon)
 				m_aInputData[g_Config.m_ClDummy].m_WantedWeapon = w + 1;
 		}
 	}

@@ -633,7 +633,7 @@ void CHud::RenderCursor()
 	RenderTools()->MapScreenToInterface(m_pClient->m_Camera.m_Center.x, m_pClient->m_Camera.m_Center.y);
 
 	// render cursor
-	int CurWeapon = m_pClient->m_Snap.m_pLocalCharacter->m_Weapon % NUM_WEAPONS;
+	int CurWeapon = MtPredictionWeaponFromWire(m_pClient->m_Snap.m_pLocalCharacter->m_Weapon);
 	Graphics()->SetColor(1.f, 1.f, 1.f, 1.f);
 	Graphics()->TextureSet(m_pClient->m_GameSkin.m_aSpriteWeaponCursors[CurWeapon]);
 	Graphics()->RenderQuadContainerAsSprite(m_HudQuadContainerIndex, m_aCursorOffset[CurWeapon], m_pClient->m_Controls.m_aTargetPos[g_Config.m_ClDummy].x, m_pClient->m_Controls.m_aTargetPos[g_Config.m_ClDummy].y);
@@ -723,7 +723,7 @@ void CHud::RenderAmmoHealthAndArmor(const CNetObj_Character *pCharacter)
 	{
 		// ammo display
 		float AmmoOffsetY = GameClient()->m_GameInfo.m_HudHealthArmor ? 24 : 0;
-		int CurWeapon = pCharacter->m_Weapon % NUM_WEAPONS;
+		int CurWeapon = MtPredictionWeaponFromWire(pCharacter->m_Weapon);
 		if(m_pClient->m_GameSkin.m_aSpriteWeaponProjectiles[CurWeapon].IsValid())
 		{
 			Graphics()->TextureSet(m_pClient->m_GameSkin.m_aSpriteWeaponProjectiles[CurWeapon]);
@@ -1755,7 +1755,11 @@ void CHud::RenderMineTeeHotbar()
 			if(m_aMtHotbarItems[Selected] - 1 < (int)(sizeof(s_apWeaponNames) / sizeof(s_apWeaponNames[0])))
 				str_copy(aName, s_apWeaponNames[m_aMtHotbarItems[Selected] - 1], sizeof(aName));
 		}
-		else
+		else if(m_aMtHotbarItems[Selected] == MT_EXTENDED_WEAPON_CELL_STONE)
+			str_copy(aName, "HAMMER STONE", sizeof(aName));
+		else if(m_aMtHotbarItems[Selected] == MT_EXTENDED_WEAPON_CELL_IRON)
+			str_copy(aName, "HAMMER IRON", sizeof(aName));
+		else if(IsBlockCell(m_aMtHotbarItems[Selected]))
 		{
 			CBlockManager::CBlockInfo *pInfoBlock = m_pClient->BlockManager()->GetBlockInfo(m_aMtHotbarItems[Selected] - NUM_WEAPONS);
 			if(pInfoBlock)
@@ -1815,11 +1819,12 @@ void CHud::RenderMineTeeHotbar()
 		const float x = CellX0 + i * (CellSize + 3.0f);
 		const float y = CellY0 + (CellH - 16.0f) / 2.0f;
 		const float IconX = x + (CellSize - 16.0f) / 2.0f;
-		if(Item > 0 && Item <= NUM_WEAPONS)
+		if(IsWeaponCell(Item))
 		{
-			if(!m_pClient->m_GameSkin.m_aSpriteWeapons[Item - 1].IsValid())
+			const int Sprite = Item <= NUM_WEAPONS ? Item - 1 : WEAPON_HAMMER;
+			if(!m_pClient->m_GameSkin.m_aSpriteWeapons[Sprite].IsValid())
 				continue;
-			Graphics()->TextureSet(m_pClient->m_GameSkin.m_aSpriteWeapons[Item - 1]);
+			Graphics()->TextureSet(m_pClient->m_GameSkin.m_aSpriteWeapons[Sprite]);
 			Graphics()->QuadsBegin();
 			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 			Graphics()->QuadsSetSubset(0.0f, 0.0f, 1.0f, 1.0f);
@@ -1827,7 +1832,7 @@ void CHud::RenderMineTeeHotbar()
 			Graphics()->QuadsDrawTL(&Icon, 1);
 			Graphics()->QuadsEnd();
 		}
-		else
+		else if(IsBlockCell(Item))
 		{
 			if(!BlockTex.IsValid())
 				continue;
