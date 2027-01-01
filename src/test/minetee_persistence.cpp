@@ -818,6 +818,21 @@ TEST(MineteeProtocol, ExtendedWeaponAndLargeInputRoundTrip)
 	EXPECT_EQ(pInput->m_ActiveBlock, 9);
 }
 
+TEST(MineteeCells, PlacementSelectionUsesServerInventory)
+{
+	CCellData aInventory[NUM_MT_CELLS_INVENTORY] = {};
+	aInventory[0] = {1, 255};
+	aInventory[1] = {(unsigned char)(NUM_WEAPONS + 4), 3};
+	aInventory[2] = {2, 10};
+	EXPECT_EQ(SelectPlacementCell(aInventory, 0), 2);
+	EXPECT_EQ(SelectPlacementCell(aInventory, 2), 2);
+	EXPECT_EQ(SelectPlacementCell(aInventory, 1), 0);
+	EXPECT_EQ(SelectPlacementCell(aInventory, 3), 0);
+	aInventory[1].m_Amount = 0;
+	EXPECT_EQ(SelectPlacementCell(aInventory, 0), 0);
+	EXPECT_EQ(SelectPlacementCell(nullptr, 0), 0);
+}
+
 TEST(MineteeProtocol, LegacyInputStillRejectsLargeCoordinates)
 {
 	CNetMsg_Cl_MtInput Input = {};

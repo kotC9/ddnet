@@ -302,6 +302,27 @@ enum
 	NUM_MT_CELLS_HOTBAR = 9,
 };
 
+// Select the placement cell on the server using the same rules as the client
+// hotbar mirror. Returns a one-based active block, or 0 when placement is not
+// possible. Keeping this decision at the mutation site avoids trusting a
+// client-provided slot while preserving legacy ActiveBlock fallback.
+inline int SelectPlacementCell(const CCellData *pInventory, int Wanted)
+{
+	if(pInventory == nullptr)
+		return 0;
+	if(Wanted >= 1 && Wanted <= NUM_MT_CELLS_HOTBAR)
+	{
+		const CCellData &Cell = pInventory[Wanted - 1];
+		return Cell.m_Amount > 0 && IsBlockCell(Cell.m_ItemId) ? Wanted : 0;
+	}
+	for(int Cell = 0; Cell < NUM_MT_CELLS_HOTBAR; ++Cell)
+	{
+		if(pInventory[Cell].m_Amount > 0 && IsBlockCell(pInventory[Cell].m_ItemId))
+			return Cell + 1;
+	}
+	return 0;
+}
+
 // Match an inventory against one concrete 3x3 recipe. The caller validates
 // block ids before using this helper; air cells consume no inventory amount.
 inline bool MatchInventoryRecipe(const CCellData *pRecipe, const CCellData *pInventory,

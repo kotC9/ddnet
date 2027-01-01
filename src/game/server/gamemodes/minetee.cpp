@@ -2066,13 +2066,17 @@ void CGameControllerMineTee::OnClientPutBlock(int ClientID, ivec2 TilePos, int A
 		return;
 	m_aLastPutTick[ClientID] = Server()->Tick();
 
+	CPlayer *pPlayer = GameServer()->m_apPlayers[ClientID];
+	if(!pPlayer)
+		return;
+	// Capable clients use the server's inventory and latest input as the
+	// authority for placement. Older clients retain their supplied ActiveBlock.
+	if(Server()->ClientHasCapability(ClientID, CLIENTCAPFLAG_MINETEEEXTENDEDCELLS))
+		ActiveBlock = SelectPlacementCell(pPlayer->m_aInventory, GameServer()->GetLastPlayerInput(ClientID).m_WantedWeapon);
 	// MineTee placed out of and consumed from its nine fast-bar cells; here the
 	// fast bar is the first nine inventory cells, so /give fills them and
 	// SyncInventoryCells pushes the shrinking stacks back to the client HUD
 	if(ActiveBlock < 1 || ActiveBlock > NUM_ACTIVE_BLOCKS)
-		return;
-	CPlayer *pPlayer = GameServer()->m_apPlayers[ClientID];
-	if(!pPlayer)
 		return;
 	const CCellData ActiveItem = pPlayer->m_aInventory[ActiveBlock - 1];
 	if(ActiveItem.m_ItemId == 0 || !IsBlockCell(ActiveItem.m_ItemId) || ActiveItem.m_Amount == 0)
