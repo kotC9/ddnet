@@ -4029,12 +4029,10 @@ void CGameContext::OnInit(const void *pPersistentData)
 	m_MapSaveEnabled = str_comp_nocase(Config()->m_SvGametype, "minetee") == 0 && m_Layers.MineTeeLayer() != nullptr;
 	bool FillGeneratedMap = Server()->IsMapGenerated();
 	bool GeneratedMapSaved = false;
-	char aWorldDataPath[IO_MAX_PATH_LENGTH];
-	str_format(aWorldDataPath, sizeof(aWorldDataPath), "worlds/%s/minetee.dat", Server()->GetMapName());
-	// Original MineTee worlds predate the map marker; their dat file is still
-	// evidence that generation already completed, including an all-air world.
-	const bool HasSavedWorld = Storage()->FileExists(aWorldDataPath, IStorage::TYPE_SAVE);
-	if(!FillGeneratedMap && Config()->m_SvMapGenerate && m_Layers.MineTeeLayer() && !m_MapGen.IsGenerationComplete() && !HasSavedWorld)
+	// The explicit map marker is authoritative. A legacy minetee.dat alone must
+	// not suppress regeneration of an all-air generated skeleton; after the
+	// first save the marker preserves intentionally emptied worlds on later boots.
+	if(!FillGeneratedMap && Config()->m_SvMapGenerate && m_Layers.MineTeeLayer() && !m_MapGen.IsGenerationComplete())
 	{
 		const CMapItemLayerTilemap *pMineTeeLayer = m_Layers.MineTeeLayer();
 		const CTile *pTiles = static_cast<const CTile *>(m_Layers.Map()->GetData(pMineTeeLayer->m_Data));

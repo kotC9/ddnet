@@ -1095,8 +1095,71 @@ void CGameControllerMineTee::GenerateRandomSpawn(CSpawnEval *pEval)
 
 	if(!Found)
 	{
+		// The game-layer mirror can be stale after a map reload. Fall back to a
+		// direct MineTee-layer scan for a non-fluid block with air above it.
+		const int Width = GameServer()->Collision()->GetWidth();
+		const int Height = GameServer()->Collision()->GetHeight();
+		for(int X = 1; X < Width - 1 && !Found; ++X)
+		{
+			for(int Y = 1; Y < Height - 1; ++Y)
+			{
+				const int Current = GameServer()->Collision()->MineTeeTileIndexAt(vec2(X * 32.0f + 16.0f, Y * 32.0f + 16.0f));
+				const int Above = GameServer()->Collision()->MineTeeTileIndexAt(vec2(X * 32.0f + 16.0f, (Y - 1) * 32.0f + 16.0f));
+				if(Current > 0 && Above == 0 && !GameServer()->BlockManager()->IsFluid(Current))
+				{
+					P = vec2(X * 32.0f + 16.0f, Y * 32.0f - 8.0f);
+					Found = true;
+					break;
+				}
+			}
+		}
+	}
+
+	if(!Found)
+	{
+		// CanSpawn also calls this function directly. Create the same minimal
+		// fallback platform here so real players and bots can both spawn.
+		const int Width = GameServer()->Collision()->GetWidth();
+		const int Height = GameServer()->Collision()->GetHeight();
+		if(Width >= 3 && Height >= 3)
+		{
+			const int SpawnX = Width / 2;
+			const int PlatformY = Height - 2;
+			for(int Offset = -1; Offset <= 1; ++Offset)
+			{
+				GameServer()->Collision()->ModifTile(ivec2(SpawnX + Offset, PlatformY),
+					GameServer()->Layers()->MineTeeGroupIndex(), GameServer()->Layers()->MineTeeLayerIndex(),
+					CBlockManager::STONE, 0, 20, false, true, nullptr);
+			}
+			P = vec2(SpawnX * 32.0f + 16.0f, (PlatformY - 1) * 32.0f + 16.0f);
+			Found = true;
+			const bool MapSaved = GameServer()->SaveMap();
+			const bool WorldSaved = SaveData();
+			dbg_msg("minetee", "created fallback spawn platform at (%d,%d), map saved=%d world saved=%d",
+				SpawnX, PlatformY, MapSaved, WorldSaved);
+		}
+	}
+
+	if(!Found)
+	{
 		// MineTee kept searching here forever, which hangs the server on a map without dry ground
-		dbg_msg("minetee", "gave up finding a world spawn after %d columns", Attempts);
+		int NumBlocks = 0;
+		int NumFluid = 0;
+		const int Width = GameServer()->Collision()->GetWidth();
+		const int Height = GameServer()->Collision()->GetHeight();
+		for(int Y = 0; Y < Height; ++Y)
+		{
+			for(int X = 0; X < Width; ++X)
+			{
+				const int Current = GameServer()->Collision()->MineTeeTileIndexAt(vec2(X * 32.0f + 16.0f, Y * 32.0f + 16.0f));
+				if(Current > 0)
+				{
+					++NumBlocks;
+					NumFluid += GameServer()->BlockManager()->IsFluid(Current) ? 1 : 0;
+				}
+			}
+		}
+		dbg_msg("minetee", "gave up finding a world spawn after %d columns (map=%dx%d blocks=%d fluid=%d)", Attempts, Width, Height, NumBlocks, NumFluid);
 		pEval->m_Got = false;
 		return;
 	}
