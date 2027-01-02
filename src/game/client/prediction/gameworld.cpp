@@ -29,6 +29,7 @@ CGameWorld::CGameWorld()
 	m_GameTick = 0;
 	m_pParent = 0;
 	m_pChild = 0;
+	m_WorldConfig.m_IsMineTee = false;
 }
 
 CGameWorld::~CGameWorld()

@@ -765,55 +765,71 @@ void CMapGen::DoWaterSteps()
 				const int TileIndexLeftBottom = m_pCollision->MineTeeTileIndexAt(vec2((TilePosX-1)*32, (TilePosY+1)*32));
 				const CBlockManager::CBlockInfo *pBlockBottomInfo = m_pBlockManager->GetBlockInfo(TileIndexBottom);
 
-				// Fall
+				bool FluidHandled = false;
+				auto MoveFluid = [&](ivec2 Destination, int NewIndex, int OldDestination) {
+					if(!ModifTile(Destination, m_pLayers->MineTeeLayerIndex(), NewIndex))
+						return false;
+					if(ModifTile(ivec2(TilePosX, TilePosY), m_pLayers->MineTeeLayerIndex(), 0))
+						return true;
+					// The source is protected: restore the destination rather than
+					// leaving two copies of the same fluid behind.
+					ModifTile(Destination, m_pLayers->MineTeeLayerIndex(), OldDestination);
+					return false;
+				};
+				// Fall: move the fluid and clear its source so the tile count is conserved.
 				if (TileIndexBottom == 0 || (pBlockBottomInfo && !pBlockBottomInfo->m_PlayerCollide) ||
 					(TileIndexBottom >= CBlockManager::WATER_A && TileIndexBottom < CBlockManager::WATER_C) ||
 					(TileIndexBottom >= CBlockManager::LAVA_A && TileIndexBottom < CBlockManager::LAVA_C))
 				{
-					int TileIndexTemp = (FluidType==CBlockManager::FLUID_WATER)?CBlockManager::WATER_C:CBlockManager::LAVA_C;
-					ModifTile(ivec2(TilePosX, TilePosY+1), m_pLayers->MineTeeLayerIndex(), TileIndexTemp);
+					const int TileIndexTemp = (FluidType==CBlockManager::FLUID_WATER)?CBlockManager::WATER_C:CBlockManager::LAVA_C;
+					FluidHandled = MoveFluid(ivec2(TilePosX, TilePosY+1), TileIndexTemp, TileIndexBottom);
 				}
-				// Create Obsidian?
+				// Create Obsidian? Do not also spread the source fluid.
 				else if ((FluidType == CBlockManager::FLUID_LAVA && TileIndexBottom >= CBlockManager::WATER_A && TileIndexBottom <= CBlockManager::WATER_D) ||
 						 (FluidType == CBlockManager::FLUID_WATER && TileIndexBottom >= CBlockManager::LAVA_A && TileIndexBottom <= CBlockManager::LAVA_D))
 				{
-					ModifTile(ivec2(TilePosX, TilePosY+1), m_pLayers->MineTeeLayerIndex(), CBlockManager::OBSIDIAN_A);
+					FluidHandled = ModifTile(ivec2(TilePosX, TilePosY+1), m_pLayers->MineTeeLayerIndex(), CBlockManager::OBSIDIAN_A);
 				}
 
-				// Spread To Right
-				if (TileIndexRight == 0 && TileIndexBottom != 0 &&
-					!m_pBlockManager->IsFluid(TileIndexBottom) &&
-					!m_pBlockManager->IsFluid(TileIndexRightBottom) &&
-					!m_pBlockManager->IsFluid(TileIndexRightTop) &&
-					TileIndexCenter-1 != CBlockManager::WATER_A-1 && TileIndexCenter-1 != CBlockManager::LAVA_A-1)
+				if(!FluidHandled)
 				{
-					ModifTile(ivec2(TilePosX+1, TilePosY), m_pLayers->MineTeeLayerIndex(), TileIndexCenter-1);
-				}
-				// Spread To Left
-				if (TileIndexLeft == 0 && TileIndexBottom != 0 &&
-					!m_pBlockManager->IsFluid(TileIndexBottom) &&
-					!m_pBlockManager->IsFluid(TileIndexLeftBottom) &&
-					!m_pBlockManager->IsFluid(TileIndexLeftTop) &&
-					TileIndexCenter-1 != CBlockManager::WATER_A-1 && TileIndexCenter-1 != CBlockManager::LAVA_A-1)
-				{
-					ModifTile(ivec2(TilePosX-1, TilePosY), m_pLayers->MineTeeLayerIndex(), TileIndexCenter-1);
+					// Spread To Right
+					if (TileIndexRight == 0 && TileIndexBottom != 0 &&
+						!m_pBlockManager->IsFluid(TileIndexBottom) &&
+						!m_pBlockManager->IsFluid(TileIndexRightBottom) &&
+						!m_pBlockManager->IsFluid(TileIndexRightTop) &&
+						TileIndexCenter-1 != CBlockManager::WATER_A-1 && TileIndexCenter-1 != CBlockManager::LAVA_A-1)
+					{
+						FluidHandled = MoveFluid(ivec2(TilePosX+1, TilePosY), TileIndexCenter-1, TileIndexRight);
+					}
+					// Spread To Left
+					if (!FluidHandled && TileIndexLeft == 0 && TileIndexBottom != 0 &&
+						!m_pBlockManager->IsFluid(TileIndexBottom) &&
+						!m_pBlockManager->IsFluid(TileIndexLeftBottom) &&
+						!m_pBlockManager->IsFluid(TileIndexLeftTop) &&
+						TileIndexCenter-1 != CBlockManager::WATER_A-1 && TileIndexCenter-1 != CBlockManager::LAVA_A-1)
+					{
+						FluidHandled = MoveFluid(ivec2(TilePosX-1, TilePosY), TileIndexCenter-1, TileIndexLeft);
+					}
 				}
 
-				// Check for correct tiles FIXME
-				int FluidTypeTop = 0;
-				bool IsFluidTop = m_pBlockManager->IsFluid(TileIndexTop, &FluidTypeTop);
-				if (IsFluidTop && TileIndexCenter < CBlockManager::WATER_C)
+				if(!FluidHandled)
 				{
-					ModifTile(ivec2(TilePosX, TilePosY), m_pLayers->MineTeeLayerIndex(), FluidTypeTop==CBlockManager::FLUID_WATER?CBlockManager::WATER_C:CBlockManager::LAVA_C);
+					// Check for correct tiles FIXME
+					int FluidTypeTop = 0;
+					bool IsFluidTop = m_pBlockManager->IsFluid(TileIndexTop, &FluidTypeTop);
+					if (IsFluidTop && TileIndexCenter < CBlockManager::WATER_C)
+					{
+						ModifTile(ivec2(TilePosX, TilePosY), m_pLayers->MineTeeLayerIndex(), FluidTypeTop==CBlockManager::FLUID_WATER?CBlockManager::WATER_C:CBlockManager::LAVA_C);
+					}
 				}
 			}
 		}
 	}
 }
 
-inline void CMapGen::ModifTile(ivec2 Pos, int Layer, int BlockId, bool limited)
+inline bool CMapGen::ModifTile(ivec2 Pos, int Layer, int BlockId, bool limited)
 {
 	CBlockManager::CBlockInfo *pBlockInfo = m_pCollision->BlockManager()->GetBlockInfo(BlockId);
-	if (pBlockInfo)
-		m_pCollision->ModifTile(Pos, m_pLayers->MineTeeGroupIndex(), Layer, BlockId, 0, pBlockInfo->m_Health, limited, false);
+	return pBlockInfo && m_pCollision->ModifTile(Pos, m_pLayers->MineTeeGroupIndex(), Layer, BlockId, 0, pBlockInfo->m_Health, limited, false);
 }

@@ -1306,7 +1306,13 @@ void CMapLayers::RenderMineTeeDynamicTiles(CMapItemLayerTilemap *pTileLayer, con
 	}
 
 	// Damage overlays stay independent of the base tile pass so they also work
-	// for swaying, rotating and fluid-adjacent MineTee blocks.
+	// for swaying, rotating and fluid-adjacent MineTee blocks. MineTee only
+	// stores damage on mt-break; mt-bg and mt-fg must not get shatter tiles.
+	if(pTileLayer != m_pLayers->MineTeeLayer())
+	{
+		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+		return;
+	}
 	Graphics()->TextureSet(g_pData->m_aImages[IMAGE_MAT_SHATTER].m_Id);
 	Graphics()->QuadsBegin();
 	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.8f * Color.a);
@@ -1933,7 +1939,7 @@ void CMapLayers::OnRender()
 	if(m_Type == TYPE_FOREGROUND && pCameraGroup)
 		RenderTools()->MapScreenToGroup(Center.x, Center.y, pCameraGroup, GetCurCamera()->m_Zoom);
 	Graphics()->GetScreen(&aLightScreen[0], &aLightScreen[1], &aLightScreen[2], &aLightScreen[3]);
-	if(m_Type == TYPE_FOREGROUND && pLightGroup && m_pClient->MtLightLevel() >= 0)
+	if(m_Type == TYPE_FOREGROUND)
 	{
 		std::vector<vec2> vHeldTorches;
 		const int LocalClient = m_pClient->m_Snap.m_LocalClientID;
@@ -1959,11 +1965,13 @@ void CMapLayers::OnRender()
 			if(BlockId == CBlockManager::TORCH)
 				vHeldTorches.push_back(Client.m_RenderPos);
 		}
-		if(m_pClient->Collision()->UpdateLayerLights(aLightScreen[0], aLightScreen[1], aLightScreen[2], aLightScreen[3], m_pClient->MtLightLevel(), &vHeldTorches))
+		if(pLightGroup && m_pClient->MtLightLevel() >= 0 &&
+			m_pClient->Collision()->UpdateLayerLights(aLightScreen[0], aLightScreen[1], aLightScreen[2], aLightScreen[3], m_pClient->MtLightLevel(), &vHeldTorches))
 			RebuildLayer(LightGroup, LightLayer);
-	}
-	if(m_Type == TYPE_FOREGROUND)
 		EmitTorchFlames(aLightScreen);
+		for(const vec2 &Emitter : vHeldTorches)
+			m_pClient->m_Effects.LightFlame(Emitter + vec2(0.0f, -16.0f));
+	}
 
 	bool PassedGameLayer = false;
 	int TileLayerCounter = 0;
@@ -2039,7 +2047,8 @@ void CMapLayers::OnRender()
 				IsEntityLayer = IsTuneLayer = true;
 
 			const bool IsMineTeeLayer = pLayer == (CMapItemLayer *)m_pLayers->MineTeeLayer() ||
-				pLayer == (CMapItemLayer *)m_pLayers->MineTeeBGLayer() || pLayer == (CMapItemLayer *)m_pLayers->MineTeeFGLayer();
+				pLayer == (CMapItemLayer *)m_pLayers->MineTeeBGLayer() || pLayer == (CMapItemLayer *)m_pLayers->MineTeeFGLayer() ||
+				pLayer == (CMapItemLayer *)m_pLayers->MineTeeLightsLayer();
 
 			if(m_Type == -1)
 				Render = true;
@@ -2182,7 +2191,7 @@ void CMapLayers::OnRender()
 							Color = ColorRGBA(pTMap->m_Color.r / 255.0f, pTMap->m_Color.g / 255.0f, pTMap->m_Color.b / 255.0f, pTMap->m_Color.a / 255.0f * (100 - EntityOverlayVal) / 100.0f);
 						if(pLayer == (CMapItemLayer *)m_pLayers->MineTeeBGLayer())
 							Color = ColorRGBA(0.35f, 0.35f, 0.35f, Color.a);
-						if(!Graphics()->IsTileBufferingEnabled())
+						if(!Graphics()->IsTileBufferingEnabled() || IsMineTeeLayer)
 						{
 							Graphics()->BlendNone();
 							RenderTools()->RenderTilemap(pTiles, pTMap->m_Width, pTMap->m_Height, 32.0f, Color, TILERENDERFLAG_EXTEND | LAYERRENDERFLAG_OPAQUE,

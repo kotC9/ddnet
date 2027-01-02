@@ -268,6 +268,8 @@ void CCharacter::FireWeapon()
 		FullAuto = true;
 	if(m_Core.m_Jetpack && m_Core.m_ActiveWeapon == WEAPON_GUN)
 		FullAuto = true;
+	if(GameWorld()->m_WorldConfig.m_IsMineTee && m_Core.m_ActiveWeapon == WEAPON_HAMMER)
+		FullAuto = true;
 	if(m_FrozenLastTick)
 		FullAuto = true;
 

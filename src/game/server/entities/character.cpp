@@ -642,6 +642,8 @@ void CCharacter::FireWeapon()
 		FullAuto = true;
 	if(m_Core.m_Jetpack && m_Core.m_ActiveWeapon == WEAPON_GUN)
 		FullAuto = true;
+	if(str_comp_nocase(GameServer()->GameType(), "MineTee") == 0 && m_Core.m_ActiveWeapon == WEAPON_HAMMER)
+		FullAuto = true;
 	// allow firing directly after coming out of freeze or being unfrozen
 	// by something
 	if(m_FrozenLastTick)
@@ -1398,6 +1400,15 @@ bool CCharacter::TakeDamage(vec2 Force, int Dmg, int From, int Weapon)
 		const int Applied = Dmg > 0 ? Dmg : (Weapon == WEAPON_LASER ? 2 : (Weapon == WEAPON_HAMMER ? 1 : 0));
 		if(Applied > 0)
 		{
+			++m_DamageTaken;
+			if(Server()->Tick() < m_DamageTakenTick + 25)
+				GameServer()->CreateDamageInd(m_Pos, m_DamageTaken * 0.25f, Applied, TeamMask());
+			else
+			{
+				m_DamageTaken = 0;
+				GameServer()->CreateDamageInd(m_Pos, 0, Applied, TeamMask());
+			}
+			m_DamageTakenTick = Server()->Tick();
 			m_Health = maximum(0, m_Health - Applied);
 			if(m_Health <= 0)
 				Die(From >= 0 ? From : m_pPlayer->GetCID(), Weapon);
@@ -1408,15 +1419,7 @@ bool CCharacter::TakeDamage(vec2 Force, int Dmg, int From, int Weapon)
 
 void CCharacter::MineTeeFluidDamage(int Dmg)
 {
-	if(Dmg)
-	{
-		m_EmoteType = EMOTE_PAIN;
-		m_EmoteStop = Server()->Tick() + 500 * Server()->TickSpeed() / 1000;
-	}
-
-	m_Health = maximum(0, m_Health - Dmg);
-	if(m_Health <= 0)
-		Die(m_pPlayer->GetCID(), WEAPON_WORLD);
+	TakeDamage(vec2(0.0f, 0.0f), Dmg, m_pPlayer->GetCID(), WEAPON_WORLD);
 }
 
 // TODO: Move the emote stuff to a function

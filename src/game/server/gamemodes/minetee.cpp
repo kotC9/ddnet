@@ -261,51 +261,67 @@ void CGameControllerMineTee::EnvirionmentTick(CTile *pTempTiles, const int *pTil
 	int FluidType = 0;
 	bool IsFluid = GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_CENTER], &FluidType);
 
-	// Fluids
-	if(IsFluid)
+	// Fluids move instead of being duplicated into empty neighbours.
+	if(IsFluid && CheckBlockPosition(ivec2(x, y)))
 	{
 		const CBlockManager::CBlockInfo *pBlockBottomInfo = GameServer()->BlockManager()->GetBlockInfo(pTileIndex[TILE_BOTTOM]);
+		bool FluidHandled = false;
+		auto MoveFluid = [&](ivec2 Destination, int NewIndex, int OldDestination) {
+			if(!ModifTile(Destination, NewIndex))
+				return false;
+			if(ModifTile(ivec2(x, y), 0))
+				return true;
+			// The source is protected: restore the destination rather than
+			// leaving two copies of the same fluid behind.
+			ModifTile(Destination, OldDestination);
+			return false;
+		};
 
 		// Fall
 		if(pTileIndex[TILE_BOTTOM] == 0 || (pBlockBottomInfo && !pBlockBottomInfo->m_PlayerCollide) ||
 			(pTileIndex[TILE_BOTTOM] >= CBlockManager::WATER_A && pTileIndex[TILE_BOTTOM] < CBlockManager::WATER_C) ||
 			(pTileIndex[TILE_BOTTOM] >= CBlockManager::LAVA_A && pTileIndex[TILE_BOTTOM] < CBlockManager::LAVA_C))
 		{
-			int TileIndexTemp = (FluidType == CBlockManager::FLUID_WATER) ? CBlockManager::WATER_C : CBlockManager::LAVA_C;
-			ModifTile(ivec2(x, y + 1), TileIndexTemp);
+			const int TileIndexTemp = (FluidType == CBlockManager::FLUID_WATER) ? CBlockManager::WATER_C : CBlockManager::LAVA_C;
+			FluidHandled = MoveFluid(ivec2(x, y + 1), TileIndexTemp, pTileIndex[TILE_BOTTOM]);
 		}
-		// Create Obsidian?
+		// Create Obsidian? Keep the source fluid: the reaction consumes the
+		// lower fluid and must not also spawn a horizontal copy.
 		else if((FluidType == CBlockManager::FLUID_LAVA && pTileIndex[TILE_BOTTOM] >= CBlockManager::WATER_A && pTileIndex[TILE_BOTTOM] <= CBlockManager::WATER_D) ||
 			(FluidType == CBlockManager::FLUID_WATER && pTileIndex[TILE_BOTTOM] >= CBlockManager::LAVA_A && pTileIndex[TILE_BOTTOM] <= CBlockManager::LAVA_D))
 		{
-			ModifTile(ivec2(x, y + 1), CBlockManager::OBSIDIAN_A);
+			FluidHandled = ModifTile(ivec2(x, y + 1), CBlockManager::OBSIDIAN_A);
 		}
 
-		// Spread To Right
-		if(pTileIndex[TILE_RIGHT] == 0 && pTileIndex[TILE_BOTTOM] != 0 &&
-			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_BOTTOM]) &&
-			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_RIGHT_BOTTOM]) &&
-			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_RIGHT_TOP]) &&
-			pTileIndex[TILE_CENTER] - 1 != CBlockManager::WATER_A - 1 && pTileIndex[TILE_CENTER] - 1 != CBlockManager::LAVA_A - 1)
+		if(!FluidHandled)
 		{
-			ModifTile(ivec2(x + 1, y), pTiles[Index[TILE_CENTER]].m_Index - 1);
-		}
-		// Spread To Left
-		if(pTileIndex[TILE_LEFT] == 0 && pTileIndex[TILE_BOTTOM] != 0 &&
-			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_BOTTOM]) &&
-			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_LEFT_BOTTOM]) &&
-			!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_LEFT_TOP]) &&
-			pTileIndex[TILE_CENTER] - 1 != CBlockManager::WATER_A - 1 && pTileIndex[TILE_CENTER] - 1 != CBlockManager::LAVA_A - 1)
-		{
-			ModifTile(ivec2(x - 1, y), pTiles[Index[TILE_CENTER]].m_Index - 1);
+			// Spread To Right
+			if(pTileIndex[TILE_RIGHT] == 0 && pTileIndex[TILE_BOTTOM] != 0 &&
+				!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_BOTTOM]) &&
+				!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_RIGHT_BOTTOM]) &&
+				!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_RIGHT_TOP]) &&
+				pTileIndex[TILE_CENTER] - 1 != CBlockManager::WATER_A - 1 && pTileIndex[TILE_CENTER] - 1 != CBlockManager::LAVA_A - 1)
+			{
+				FluidHandled = MoveFluid(ivec2(x + 1, y), pTiles[Index[TILE_CENTER]].m_Index - 1, pTileIndex[TILE_RIGHT]);
+			}
+			// Spread To Left
+			if(!FluidHandled && pTileIndex[TILE_LEFT] == 0 && pTileIndex[TILE_BOTTOM] != 0 &&
+				!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_BOTTOM]) &&
+				!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_LEFT_BOTTOM]) &&
+				!GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_LEFT_TOP]) &&
+				pTileIndex[TILE_CENTER] - 1 != CBlockManager::WATER_A - 1 && pTileIndex[TILE_CENTER] - 1 != CBlockManager::LAVA_A - 1)
+			{
+				FluidHandled = MoveFluid(ivec2(x - 1, y), pTiles[Index[TILE_CENTER]].m_Index - 1, pTileIndex[TILE_LEFT]);
+			}
 		}
 
-		// Check for correct tiles
-		int FluidTypeTop = 0;
-		bool IsFluidTop = GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_TOP], &FluidTypeTop);
-		if(IsFluidTop && pTileIndex[TILE_CENTER] < CBlockManager::WATER_C)
+		if(!FluidHandled)
 		{
-			ModifTile(ivec2(x, y), FluidTypeTop == CBlockManager::FLUID_WATER ? CBlockManager::WATER_C : CBlockManager::LAVA_C);
+			// Check for correct tiles without creating another fluid block.
+			int FluidTypeTop = 0;
+			const bool IsFluidTop = GameServer()->BlockManager()->IsFluid(pTileIndex[TILE_TOP], &FluidTypeTop);
+			if(IsFluidTop && pTileIndex[TILE_CENTER] < CBlockManager::WATER_C)
+				ModifTile(ivec2(x, y), FluidTypeTop == CBlockManager::FLUID_WATER ? CBlockManager::WATER_C : CBlockManager::LAVA_C);
 		}
 	}
 
@@ -909,9 +925,22 @@ bool CGameControllerMineTee::CanSpawn(int Team, vec2 *pOutPos, int DDTeam)
 	if(!GameServer()->Layers()->MineTeeLayer())
 		return IGameController::CanSpawn(Team, pOutPos, DDTeam);
 
+	// Real players always use the saved world spawn. Bots keep their own
+	// randomized spawn rules in CanSpawnBot.
+	if((m_MapSpawn.x != 0.0f || m_MapSpawn.y != 0.0f) &&
+		!GameServer()->Collision()->CheckPoint(m_MapSpawn))
+	{
+		*pOutPos = m_MapSpawn;
+		return true;
+	}
+
 	CSpawnEval Eval;
 	GenerateRandomSpawn(&Eval);
-
+	if(Eval.m_Got && (m_MapSpawn.x != Eval.m_Pos.x || m_MapSpawn.y != Eval.m_Pos.y))
+	{
+		m_MapSpawn = Eval.m_Pos;
+		SaveData();
+	}
 	*pOutPos = Eval.m_Pos;
 	return Eval.m_Got;
 }
@@ -1064,10 +1093,18 @@ void CGameControllerMineTee::GenerateMapSpawn()
 		return;
 	}
 	m_MapSpawn = SpawnEval.m_Pos;
+	SaveData();
 }
 
 void CGameControllerMineTee::GenerateRandomSpawn(CSpawnEval *pEval)
 {
+	const int MapWidth = GameServer()->Collision()->GetWidth();
+	if(MapWidth <= 0)
+	{
+		pEval->m_Got = false;
+		return;
+	}
+	const int StartColumn = (int)((((int64_t)Config()->m_SvMapGenerationSeed * 1103515245 + 12345) % MapWidth + MapWidth) % MapWidth);
 	bool Found = false;
 	vec2 P(0.0f, 0.0f);
 	int Attempts = 0;
@@ -1075,7 +1112,7 @@ void CGameControllerMineTee::GenerateRandomSpawn(CSpawnEval *pEval)
 	{
 		++Attempts;
 		Found = false;
-		P = vec2(rand() % GameServer()->Collision()->GetWidth(), 0);
+		P = vec2((StartColumn + Attempts - 1) % MapWidth, 0);
 		P = vec2(P.x * 32.0f + 16.0f, 16.0f);
 		const int TotalH = (GameServer()->Collision()->GetHeight() - 1) * 32;
 		for(int i = P.y; i < TotalH; i += 32)

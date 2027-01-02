@@ -100,6 +100,7 @@ public:
 	bool m_HudHealthArmor;
 	bool m_HudAmmo;
 	bool m_HudDDRace;
+	bool m_IsMineTee;
 
 	bool m_NoWeakHookAndBounce;
 	bool m_NoSkinChangeForFrozen;

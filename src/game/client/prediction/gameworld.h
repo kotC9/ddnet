@@ -71,6 +71,7 @@ public:
 	struct
 	{
 		bool m_IsDDRace;
+		bool m_IsMineTee;
 		bool m_IsVanilla;
 		bool m_IsFNG;
 		bool m_InfiniteAmmo;

@@ -581,6 +581,9 @@ void CRenderTools::RenderTile(int Index, vec2 Pos, float Scale, float Alpha, flo
 void CRenderTools::RenderTilemap(CTile *pTiles, int w, int h, float Scale, ColorRGBA Color, int RenderFlags,
 	ENVELOPE_EVAL pfnEval, void *pUser, int ColorEnv, int ColorEnvOffset, CBlockManager *pBlockManager)
 {
+	// MineTee uses a 1024px atlas with 64px cells. Sampling the 3D array's
+	// mip levels bleeds neighboring cells; use the original 2D subsets instead.
+	const bool UseTextureArray = Graphics()->HasTextureArraysSupport() && pBlockManager == nullptr;
 	float ScreenX0, ScreenY0, ScreenX1, ScreenY1;
 	Graphics()->GetScreen(&ScreenX0, &ScreenY0, &ScreenX1, &ScreenY1);
 
@@ -595,7 +598,7 @@ void CRenderTools::RenderTilemap(CTile *pTiles, int w, int h, float Scale, Color
 		pfnEval(ColorEnvOffset, ColorEnv, Channels, pUser);
 	}
 
-	if(Graphics()->HasTextureArraysSupport())
+	if(UseTextureArray)
 		Graphics()->QuadsTex3DBegin();
 	else
 		Graphics()->QuadsBegin();
@@ -683,7 +686,7 @@ void CRenderTools::RenderTilemap(CTile *pTiles, int w, int h, float Scale, Color
 					float x3 = Nudge + Px0 / TexSize + Frac;
 					float y3 = Nudge + Py1 / TexSize - Frac;
 
-					if(Graphics()->HasTextureArraysSupport())
+					if(UseTextureArray)
 					{
 						x0 = 0;
 						y0 = 0;
@@ -725,7 +728,7 @@ void CRenderTools::RenderTilemap(CTile *pTiles, int w, int h, float Scale, Color
 						y1 = Tmp;
 					}
 
-					if(Graphics()->HasTextureArraysSupport())
+					if(UseTextureArray)
 					{
 						Graphics()->QuadsSetSubsetFree(x0, y0, x1, y1, x2, y2, x3, y3, Index);
 						IGraphics::CQuadItem QuadItem(x * Scale, y * Scale, Scale, Scale);
@@ -743,7 +746,7 @@ void CRenderTools::RenderTilemap(CTile *pTiles, int w, int h, float Scale, Color
 		}
 	}
 
-	if(Graphics()->HasTextureArraysSupport())
+	if(UseTextureArray)
 		Graphics()->QuadsTex3DEnd();
 	else
 		Graphics()->QuadsEnd();

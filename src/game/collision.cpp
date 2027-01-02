@@ -1711,7 +1711,7 @@ bool CCollision::UpdateLayerLights(float ScreenX0, float ScreenY0, float ScreenX
 	// lights so several players union their light without stale per-frame state.
 	if(pHeldTorches)
 	{
-		constexpr int HeldTorchRadius = 10;
+		constexpr int HeldTorchRadius = 12;
 		for(const vec2 &Emitter : *pHeldTorches)
 		{
 			const int mx = clamp((int)(Emitter.x / Scale), 0, w - 1);
